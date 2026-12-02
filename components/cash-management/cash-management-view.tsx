@@ -30,10 +30,10 @@ import CsvImportModal from './csv-import-modal'
 import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
 import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
 import MonthlyReportsPanel from '@/components/analytics/MonthlyReportsPanel'
+import TablePagination from '@/components/ui/table-pagination'
 import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
 import type { Expense } from '@/types/financials'
-import type { PayrollRecord } from '@/types/payroll'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import {
   Wallet,
@@ -95,7 +95,6 @@ export default function CashManagementView() {
   const [reconciliations, setReconciliations] = useState<CashReconciliation[]>([])
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
-  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([])
   const [summary, setSummary] = useState<CashSummaryStats>({
     totalCashBalance: 0,
     dailyInflows: 0,
@@ -224,6 +223,8 @@ export default function CashManagementView() {
   const [journalFlowFilter, setJournalFlowFilter] = useState<'all' | 'inflow' | 'outflow'>('all')
   const [journalCategoryFilter, setJournalCategoryFilter] = useState<string>('all')
   const [journalMethodFilter, setJournalMethodFilter] = useState<string>('all')
+  const [journalPage, setJournalPage] = useState(1)
+  const [recPage, setRecPage] = useState(1)
 
   const loadData = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true)
@@ -312,14 +313,8 @@ export default function CashManagementView() {
         expensesQuery = expensesQuery.eq('branch', normalizedBranch)
       }
 
-      const payrollQuery = supabase
-        .from('payroll_records')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(300)
-
       // Execute parallel PostgREST queries directly against Supabase
-      const [accsRes, catsRes, txsRes, recsRes, todayRes, salesRes, expRes, payRes] = await Promise.all([
+      const [accsRes, catsRes, txsRes, recsRes, todayRes, salesRes, expRes] = await Promise.all([
         accountsQuery,
         categoriesQuery,
         txQuery,
@@ -327,7 +322,6 @@ export default function CashManagementView() {
         todayStatsQuery,
         salesQuery,
         expensesQuery,
-        payrollQuery,
       ])
 
       if (accsRes.error) throw accsRes.error
@@ -341,7 +335,6 @@ export default function CashManagementView() {
       const todayTxs = todayRes.data || []
       const soList = (salesRes.data || []) as SalesOrder[]
       const expList = (expRes.data || []) as Expense[]
-      const payList = (payRes.data || []) as PayrollRecord[]
 
       // Auto-select latest populated month when current month has no records yet
       if (!hasManualMonthSelect && txs.length > 0) {
@@ -375,7 +368,6 @@ export default function CashManagementView() {
       setTransactions(txs)
       setSalesOrders(soList)
       setExpenses(expList)
-      setPayrollRecords(payList)
       setSummary({
         totalCashBalance,
         dailyInflows,
@@ -434,10 +426,9 @@ export default function CashManagementView() {
       reconciliations,
       salesOrders,
       expenses,
-      payrollRecords,
       filter: analyticsFilter,
     })
-  }, [transactions, accounts, reconciliations, salesOrders, expenses, payrollRecords, analyticsFilter])
+  }, [transactions, accounts, reconciliations, salesOrders, expenses, analyticsFilter])
 
   // Pending Safe Drops
   const pendingSafeDrops = useMemo(() => {
@@ -552,6 +543,20 @@ export default function CashManagementView() {
     })
   }, [transactions, journalFlowFilter, journalCategoryFilter, journalMethodFilter, journalSearch])
 
+  useEffect(() => {
+    setJournalPage(1)
+  }, [journalFlowFilter, journalCategoryFilter, journalMethodFilter, journalSearch, selectedBranch])
+
+  const pagedTransactions = useMemo(() => {
+    const start = (journalPage - 1) * 20
+    return filteredTransactions.slice(start, start + 20)
+  }, [filteredTransactions, journalPage])
+
+  const pagedReconciliations = useMemo(() => {
+    const start = (recPage - 1) * 20
+    return reconciliations.slice(start, start + 20)
+  }, [reconciliations, recPage])
+
   // Account Type Icon Helper
   function getAccountIcon(type: string) {
     switch (type) {
@@ -633,17 +638,14 @@ export default function CashManagementView() {
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-black tracking-tight text-zinc-900">
-                Cash Management & Liquidity
+                Cash &amp; Bank
               </h1>
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Module 3
-              </span>
               <span className="rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-xs font-bold text-emerald-800 shadow-2xs">
-                Live Treasury Monitor
+                Daily Cash &amp; Drawer
               </span>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-zinc-500">
-              Manage your cash containers, track daily inflows and outflows, and control the safe drop workflow.
+              Check your cash drawer balance, log bank deposits or shop expenses, and close each shift cleanly.
             </p>
           </div>
 
@@ -812,7 +814,7 @@ export default function CashManagementView() {
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs text-zinc-500">
               <span>Sales & collections</span>
-              <span className="font-semibold text-emerald-700">CRV Vouchers</span>
+              <span className="font-semibold text-emerald-700">Money In Receipts</span>
             </div>
           </div>
 
@@ -833,7 +835,7 @@ export default function CashManagementView() {
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs text-zinc-500">
               <span>Disbursements & Safe Drops</span>
-              <span className="font-semibold text-rose-700">CDV Vouchers</span>
+              <span className="font-semibold text-rose-700">Paid Out Slips</span>
             </div>
           </div>
 
@@ -916,7 +918,7 @@ export default function CashManagementView() {
                 }`}
               >
                 <Receipt className="h-4 w-4 text-emerald-600" />
-                <span>Transaction Journal (CRV / CDV)</span>
+                <span>Cash In &amp; Paid Out History</span>
               </button>
 
               <button
@@ -1521,7 +1523,7 @@ export default function CashManagementView() {
                         </td>
                       </tr>
                     ) : (
-                      filteredTransactions.map((tx) => {
+                      pagedTransactions.map((tx) => {
                         const isInflow = tx.flow_type === 'inflow'
                         const isReversed = tx.status === 'reversed'
                         const isPendingDrop = tx.status === 'pending'
@@ -1685,6 +1687,13 @@ export default function CashManagementView() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                currentPage={journalPage}
+                totalItems={filteredTransactions.length}
+                pageSize={20}
+                onPageChange={setJournalPage}
+                itemLabel="cash entries"
+              />
             </div>
           )}
 
@@ -1733,7 +1742,7 @@ export default function CashManagementView() {
                         </td>
                       </tr>
                     ) : (
-                      reconciliations.map((rec) => {
+                      pagedReconciliations.map((rec) => {
                         const variance = Number(rec.variance) || 0
                         const isBalanced = Math.abs(variance) < 0.01
                         const isOverage = variance > 0.01
@@ -1796,6 +1805,13 @@ export default function CashManagementView() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                currentPage={recPage}
+                totalItems={reconciliations.length}
+                pageSize={20}
+                onPageChange={setRecPage}
+                itemLabel="shift closings"
+              />
             </div>
           )}
 
@@ -1909,7 +1925,7 @@ export default function CashManagementView() {
           { label: 'Voucher #', value: pendingDeleteTx?.transaction_no || '—' },
           {
             label: 'Type',
-            value: pendingDeleteTx?.flow_type === 'inflow' ? 'Cash In (CRV)' : 'Cash Out (CDV)',
+            value: pendingDeleteTx?.flow_type === 'inflow' ? 'Money In Receipt' : 'Paid Out Slip',
           },
           {
             label: 'Amount',

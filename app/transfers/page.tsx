@@ -4,7 +4,7 @@ import StockTransfersView from '@/components/transfers/stock-transfers-view'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'Inter-Branch Stock Transfers (STO) | JAPA Global',
+  title: 'Branch Stock Transfers | JAPA Global',
   description: 'Manage 4-stage stock transfer manifests between Dagupan Main Store & Manila Operations Hub.',
 }
 

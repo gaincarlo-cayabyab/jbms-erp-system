@@ -309,7 +309,7 @@ export default function StockAdjustmentModal({
               <option value="Physical Inventory Audit">Physical Inventory Audit Discrepancy</option>
               <option value="Damaged / Vendor Return">Damaged / Defective Stock to Quarantine</option>
               <option value="Customer Reservation Allocated">Customer Reservation Allocated</option>
-              <option value="Inter-Branch Transfer In Transit">Inter-Branch STO Dispatch</option>
+              <option value="Inter-Branch Transfer In Transit">Branch Stock Transfer (In Transit)</option>
               <option value="Production Consumption">Consumed in Production</option>
             </select>
           </div>

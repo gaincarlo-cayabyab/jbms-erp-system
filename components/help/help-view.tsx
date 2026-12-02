@@ -11,7 +11,7 @@ import {
   DollarSign,
   Layers,
   ArrowLeftRight,
-  Clock,
+  Users,
   HelpCircle,
   ChevronDown,
   ChevronUp,
@@ -52,38 +52,38 @@ interface HelpSection {
 // ── Role-to-Section Mapping ──────────────────────────────────────────────────
 // Each role only sees documentation for the modules they have permissions for.
 const ROLE_ALLOWED_SECTIONS: Record<string, string[]> = {
-  Admin: ['pos', 'cash', 'financials', 'sales', 'production', 'inventory', 'transfers', 'purchasing', 'payroll'],
-  Manager: ['pos', 'cash', 'sales', 'production', 'inventory', 'transfers', 'purchasing'],
-  Cashier: ['pos'],
+  Admin: ['pos', 'cash', 'financials', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
+  Manager: ['pos', 'cash', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
+  Cashier: ['pos', 'customers'],
   Inventory: ['inventory', 'transfers', 'purchasing', 'production'],
   Staff: ['production', 'inventory'],
 }
 
 const ROLE_INFO: Record<string, { label: string; badgeClass: string; desc: string }> = {
   Admin: {
-    label: 'Administrator (Executive Access)',
+    label: 'Administrator (Full Store Access)',
     badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300',
-    desc: 'You have full administrative authorization across all system modules, P&L reports, payroll, and compliance.',
+    desc: 'Full access to Front Desk (Home Overview, Orders, Customers), Print Shop & Stock, Cash & Bank, Profit & Reports, and Activity History.',
   },
   Manager: {
     label: 'Store Manager',
     badgeClass: 'bg-blue-100 text-blue-800 border-blue-300',
-    desc: 'Showing guides for retail POS, inventory control, cash management, production queues, and stock transfers.',
+    desc: 'Showing guides for POS Counter, Orders & Quotes, Customers, Cash & Bank, Print Jobs, Products & Stock, and Suppliers & Transfers.',
   },
   Cashier: {
-    label: 'Cashier / POS Terminal',
+    label: 'Cashier / POS Counter',
     badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
-    desc: 'Showing guide topics specifically tailored for retail checkout, barcode guns, cart discounts, and cash drawer operations.',
+    desc: 'Showing guides tailored for walk-in checkout, barcode scanning, discounts, customer rewards lookup, and cash drawer counts.',
   },
   Inventory: {
     label: 'Inventory Specialist',
     badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-    desc: 'Showing guide topics for multi-store catalog management, shelf counts (S_avail), and branch STO transfers.',
+    desc: 'Showing guides for Products & Stock counts (S_avail), supplier restocking, and Dagupan–Manila Branch Transfers.',
   },
   Staff: {
-    label: 'Production Staff',
+    label: 'Print Shop & Production Staff',
     badgeClass: 'bg-violet-100 text-violet-800 border-violet-300',
-    desc: 'Showing guide topics for job orders, 7-stage printing workflows, and raw materials stock consumption.',
+    desc: 'Showing guides for Print Jobs workflow stages and shop materials stock.',
   },
 }
 
@@ -141,193 +141,189 @@ const helpSections: HelpSection[] = [
       },
       {
         question: 'How do I record Paid Out (Cash Out) from the POS Cash Drawer?',
-        answer: 'Click the pink "Paid Out / In" button at the top of POS or "Till In/Out" in Cash Management. Choose from 1-tap JAPA presets including Courier SF, Subcontractor / Sewer Fees (Somera, Daisy, Liza), Staff Cash Advance (optionally syncing directly into Payroll), Materials & Supplies, Transportation, Staff Meals, BDO Bank Deposit, or Owner / Mam Bel Draw.',
-        tip: 'BDO Bank Deposits and Owner Draws recorded here are automatically excluded from Store Operating Expenses so your P&L margin stays accurate.',
+        answer: 'Click the pink "Paid Out / In" button at the top of POS or "Till In/Out" in Cash & Bank. Choose from 1-tap JAPA presets including Courier SF, Subcontractor / Sewer Fees (Somera, Daisy, Liza), Staff Cash Advance, Materials & Supplies, Transportation, Staff Meals, BDO Bank Deposit, or Owner / Mam Bel Draw.',
+        tip: 'BDO Bank Deposits and Owner Draws recorded here are automatically excluded from Store Operating Expenses so your monthly profit margin stays accurate.',
       },
     ],
   },
   {
     id: 'inventory',
-    title: 'Multi-Store Inventory & Stock',
-    description: 'Understanding stock levels (S_avail, S_res, S_audit), reorder levels, and categories.',
+    title: 'Products & Stock',
+    description: 'Shelf counts (S_avail, S_res, S_audit), reorder levels, and 20-row table paging.',
     icon: Package,
     color: 'emerald',
     items: [
       {
         question: 'What is S_avail, S_res, and S_audit?',
-        answer: 'These are the three fundamental inventory metrics in JAPA Core ERP:\n• S_avail (Available on Shelves): Physical units present and available for immediate walk-in sale or new production.\n• S_res (Reserved Stock): Units already allocated to an active Job Order or unfulfilled customer quotation.\n• S_audit (Physical Audit Discrepancy): Variance between ERP recorded count and the actual physical stock count.',
-        example: 'If you have 100 Black Shirts on shelf and 30 are reserved for a confirmed printing job order, S_avail is 70 and S_res is 30.',
-        tip: 'Never sell items when S_avail is 0, even if the total physical box has shirts inside—those may be reserved for a printing client!',
+        answer: 'These are the three shelf count numbers in JAPA:\n• S_avail (Available on Shelves): Units ready to sell at POS or use on a new Print Job.\n• S_res (Reserved Stock): Units already set aside for a confirmed Order or Print Job.\n• S_audit (Physical Audit Discrepancy): Difference found after a manual shelf count.',
+        example: 'If you have 100 Black Shirts on shelf and 30 are reserved for a confirmed printing job, S_avail is 70 and S_res is 30.',
+        tip: 'Never sell items when S_avail is 0, even if physical boxes exist — those shirts may already belong to an active job!',
       },
       {
         question: 'What is the difference between Product and SKU?',
-        answer: '• Product: The overarching merchandise concept or style (e.g., "Acid Wash Bucket Hat").\n• SKU (Stock-Keeping Unit): The specific unique barcode/identifier for a particular variant, color, and size (e.g., "CAP-BUCKET-ACID-BLK-MD").\nEach SKU has its own individual stock count, cost price, and barcode.',
+        answer: '• Product: The style or item line (e.g., "Acid Wash Bucket Hat").\n• SKU (Stock-Keeping Unit): The unique barcode/item code for an exact color and size (e.g., "CAP-BUCKET-ACID-BLK-MD").\nEach SKU tracks its own shelf quantity, cost price, and barcode.',
       },
       {
         question: 'How do Reorder Levels and Low Stock Alerts work?',
-        answer: 'Each SKU has a minimum threshold called "Reorder Level" (default is 10 units). Whenever S_avail falls to or below this threshold, the item is automatically flagged with an amber "Low Stock" warning and surfaced on the Executive Dashboard.',
-        tip: 'You can adjust the reorder level per item by clicking the Pencil (Edit) icon in the Multi-Store Inventory catalog.',
+        answer: 'Each SKU has a minimum "Reorder Level" (default is 10 units). Whenever S_avail drops to or below that limit, it shows an amber "Low Stock" badge and appears in your Home Overview alerts.',
+        tip: 'Click the Pencil (Edit) icon on any item inside Products & Stock to change its reorder alert threshold.',
       },
       {
-        question: 'Why does Multi-Store Inventory show 0 stock after resetting demo data?',
-        answer: 'Demo stock balances were cleared so you can conduct an accurate initial physical count. To input your real stock, click "+ Add New Record" or click "Adjust" on any SKU to enter the verified shelf count.',
+        question: 'How many rows do tables show per page?',
+        answer: 'Every table across Products & Stock, Customers, Orders & Quotes, Print Jobs, Suppliers & Transfers, Cash & Bank, Profit & Reports, and Activity History displays up to 20 lines per page with Prev / Next / page number controls so you never have to scroll endlessly.',
       },
       {
-        question: 'How do multi-store branches handle stock?',
-        answer: 'Each branch (Dagupan Main and Manila Branch) maintains its own independent shelf count in the `inventory_stock` table. Use the Store Switcher dropdown in the top header to view branch-specific stock or select "All Stores - Consolidated" for enterprise totals.',
+        question: 'How do Dagupan Main and Manila Hub keep separate stock?',
+        answer: 'Each branch keeps its own shelf count in `inventory_stock`. Use the Store Switcher in the top bar to switch between Dagupan Main, Manila Hub, or All Branches combined.',
       },
     ],
   },
   {
     id: 'cash',
-    title: 'Cash Management & Liquidity',
-    description: 'Vault hierarchy, Safe Drops, CRV/CDV vouchers, and shift reconciliations.',
+    title: 'Cash & Bank',
+    description: 'Cash drawers, Safe Drops, Money In receipts, Paid Out slips, and shift closing counts.',
     icon: Wallet,
     color: 'amber',
     items: [
       {
-        question: 'What is the Vault & Container Hierarchy?',
-        answer: 'JAPA Core ERP organizes cash into a 4-tier security hierarchy:\n• Level 1: Cash Drawer / Register Till (at the front counter, low cash ceiling).\n• Level 2: Manager Safe (intermediate drop safe inside the branch back office).\n• Level 3: Store Vault (primary secure branch safe for large cash reserves).\n• Level 4: Bank Account / Petty Cash / In-Transit (treasury accounts for deposits and payouts).',
-        tip: 'You can add, edit, or delete containers anytime using the Pencil and Trash icons on each container card.',
+        question: 'What is the Cash Drawer & Vault Hierarchy?',
+        answer: 'Cash is grouped into 4 clear tiers:\n• Level 1: Front Counter Cash Drawer / Register Till.\n• Level 2: Manager Safe (intermediate drop safe in back office).\n• Level 3: Store Vault (main secure safe for reserves).\n• Level 4: Bank Account / E-Wallet / Petty Cash (BDO, GCash, Maya, etc.).',
+        tip: 'You can add, edit, or archive any cash container using the Pencil and Trash buttons on each card.',
       },
       {
-        question: 'What are CRV and CDV vouchers?',
-        answer: '• CRV (Cash Receipt Voucher): Formal accounting record for all cash received from non-POS sources (e.g., customer downpayments, supplier refunds, owner equity injection).\n• CDV (Cash Disbursement Voucher): Formal accounting record for money spent (e.g., delivery driver gas, office snacks, store utilities, equipment repair).',
+        question: 'What are Money In Receipts and Paid Out Slips?',
+        answer: '• Money In Receipt: Records cash received outside direct POS checkout (e.g. customer downpayments, balance payments, or drawer top-ups).\n• Paid Out Slip: Records money paid out of the drawer or bank (e.g. sewer payouts, Lalamove riders, utilities, supplies, BDO deposits, or owner draws).',
       },
       {
         question: 'Can I delete a cash container with existing transactions?',
-        answer: 'To protect accounting integrity, containers with historical financial records are safely "Archived" instead of permanently deleted. Archived containers no longer appear in active dropdowns, but their historical audit trail remains intact.',
+        answer: 'To keep your cash totals accurate, containers that already have history are safely "Archived" instead of erased, so historical shift reports stay balanced.',
       },
       {
-        question: 'How do I add a new Cash Account (e.g. Maya or BDO Checking)?',
-        answer: 'In Cash Management, click the "+ New Cash Account" button at the top right. Select the Account Type (e.g. Bank Account or E-Wallet), assign it to a branch, enter the Account Name, and set the initial balance.',
-      },
-      {
-        question: 'Why did cash balances show demo values previously?',
-        answer: 'The system initially loaded simulated sample figures for demonstration. These have been reset to ₱0.00 so your actual store counts can be entered cleanly.',
+        question: 'How do I add a new Cash or Bank Account (e.g. Maya or BDO Checking)?',
+        answer: 'In Cash & Bank, click "+ New Cash Account" at the top right, choose the account type (Cash, Bank Account, or E-Wallet), pick a branch, and enter its starting balance.',
       },
       {
         question: 'What are the 4 Accounting Buckets (and why are BDO Deposits & Owner Draws separated)?',
-        answer: 'Every cash movement is classified into 4 clear buckets so store performance is never distorted:\n1. Operating Inflow (+): POS Retail Sales & Accounts Receivable balance collections.\n2. Operating Outflow (-): True store expenses (Sewers/Subcontractors, Couriers, Materials, Staff CA, Utilities, Food, Transport).\n3. Treasury Transfer: Moving cash between containers (Cash Drawer -> BDO Bank Deposit or Bank Withdrawal -> Drawer). Net cash across JAPA is unchanged, so it does NOT count as a store expense!\n4. Owner / Executive Draw: Cash withdrawn by the owner (e.g. Mam Bel Draw). Shown in the Monthly Waterfall & Reconciliation, but excluded from Store Operating Profit.',
-        example: 'If Dagupan earns ₱879k inflows, spends ₱551k on true store costs, deposits ₱189k to BDO, and logs ₱154k owner draws, your true Store Operating Profit is +₱328k (37.4% margin) — not a fake loss!',
+        answer: 'Every cash entry falls into 4 plain buckets so store profit stays accurate:\n1. Operating Inflow (+): POS sales & customer balance payments.\n2. Operating Outflow (-): True store costs (Sewers, Couriers, Materials, Staff Cash Advances, Utilities, Food, Transport).\n3. Treasury Transfer: Moving money between your own accounts (Cash Drawer -> BDO Bank Deposit or Bank -> Drawer). It is NOT counted as a store expense!\n4. Owner / Executive Draw: Cash taken out by the owner (e.g. Mam Bel Draw). Tracked in your Cashflow Waterfall, separated from store costs.',
+        example: 'If Dagupan earns ₱879k inflows, spends ₱551k on true store costs, deposits ₱189k to BDO, and logs ₱154k owner draws, true Store Profit is +₱328k (37.4% margin).',
       },
       {
         question: 'How do I read the 10 Monthly Cashflow Graphs & Printable Reports?',
-        answer: 'Open the "Analytics & Monthly Z-Read" tab in Cash Management, the Dashboard Monthly Pulse, or Financials -> P&L Tab. Use the Monthly Filter Bar (Monthly / 3M / 6M / All Time / Custom + Dagupan / Manila switcher) to view:\n• Monthly Cashflow Waterfall (POS + Collections - Store Costs = True Operating Profit -> minus Bank Transfers & Owner Draws = Drawer Closing)\n• Daily Cash In vs Store Costs & Running Cash Balance\n• Multi-Month Revenue, Expenses & Net Profit Trend\n• Expense Category Donut & Top Subcontractor/Sewer Ledger\n• Apparel vs Printing vs Sublimation Sales Mix\n• Peak Store Hours & Weekday Demand\n• Unpaid Customer Balances (AR Aging) & Shift Z-Read Variance.\nSwitch to Monthly Statement, Daily Z-Read Log, Sewers & Costs, or Unpaid AR Reports below the charts to export CSV or print.',
+        answer: 'Open the "Analytics & Monthly Z-Read" tab in Cash & Bank, or open Profit & Reports -> Profit Summary & Charts. Use the Monthly Filter Bar (Monthly / 3M / 6M / All Time / Custom + Dagupan / Manila) to inspect Cashflow Waterfall, Daily Cash In vs Store Costs, Multi-Month Trend, Expense Breakdown, Top Sewers, Peak Hours, Unpaid Balances, and Shift Z-Read logs.',
       },
       {
         question: 'How do I import a MultiPrint or POS Cashflow CSV file?',
-        answer: 'In Cash Management, click the green "Import CSV" button. Upload any 2-section POS CSV containing daily Paid In/Out drawer logs and itemized POS receipts. The importer previews total inflows, outflows, receipt count, and duplicate checks before safely inserting them into Supabase.',
+        answer: 'In Cash & Bank, click the green "Import CSV" button, upload your POS daily drawer CSV, review the preview summary and duplicate check, and import cleanly.',
       },
     ],
   },
   {
     id: 'financials',
-    title: 'Financials, Profit & P&L Reports',
-    description: 'Understanding your Gross Revenue, Net Profit, Operating Margin, and Business Health.',
+    title: 'Profit & Reports',
+    description: 'Easy monthly view of Sales Income, Shop Expenses, and Net Store Profit.',
     icon: DollarSign,
     color: 'teal',
     items: [
       {
-        question: 'Where can I see the profit I earned?',
-        answer: 'Open the "Financials & P&L Reports" module from the sidebar. You will see:\n1. Total Gross Revenue: All sales invoices + walk-in POS receipts.\n2. Cost of Goods Sold (COGS): Wholesale cost of blank apparel and materials sold.\n3. Operating Expenses (OpEx): Rent, utilities, payroll, delivery, and miscellaneous disbursements.\n4. Net Operating Profit: Gross Revenue minus (COGS + OpEx).',
+        question: 'Where can I see the profit my shop earned?',
+        answer: 'Open "Profit & Reports" from the sidebar (Money & Reports section). You will see:\n1. Sales Income: All paid orders and POS sales.\n2. Material Costs: Wholesale cost of blank apparel and printing materials sold.\n3. Shop Expenses: Utilities, sewer payouts, riders, supplies, and staff cash advances (excluding BDO deposits & owner draws).\n4. Net Operating Profit: Sales Income minus Shop Costs.',
       },
       {
-        question: 'What is the AI Business Health Rating and how is it scored?',
-        answer: 'The AI Health Rating (visible at the top of the Financials module and Executive Dashboard) analyzes your store financial vital signs on a 0–100 scale:\n• 75–100 (Green): Excellent Health — Strong profit margins and healthy liquidity.\n• 50–74 (Yellow): Stable / Break-Even — Revenues cover overhead, but monitor discretionary spending.\n• 0–49 (Red): Needs Attention — Operating at a net deficit or expenses exceed income.',
+        question: 'What is the AI Business Health Rating?',
+        answer: 'Shown on Home Overview and Profit & Reports on a 0–100 scale:\n• 75–100 (Green): Strong profit margins and healthy cash.\n• 50–74 (Yellow): Break-even — watch expenses closely.\n• 0–49 (Red): Expenses exceeded income for the selected period.',
       },
       {
-        question: 'Are walk-in POS sales included in the P&L reports?',
-        answer: 'Yes! The financial calculation engine unifies both Sales Quotations/Invoices and POS cash/e-wallet transactions to give a complete 360-degree picture of store revenue without double counting.',
+        question: 'Are walk-in POS sales included in Profit & Reports?',
+        answer: 'Yes! Both counter POS sales and custom Orders & Quotes flow automatically into Profit & Reports without double-counting.',
       },
       {
-        question: 'How can I filter financials by branch or date range?',
-        answer: 'At the top of the P&L & Visual Reports tab (and Executive Dashboard), use the Monthly Filter Bar to switch between Monthly, Last 3 Months, Last 6 Months, Custom Dates, or All Time, plus toggle Dagupan Main vs. Manila Hub. The system automatically deduplicates POS drawer expenses so nothing is double-counted.',
+        question: 'How do I filter Profit & Reports by month or branch?',
+        answer: 'At the top of Profit Summary & Charts (and Home Overview), use the Monthly Filter Bar to switch between Monthly, Last 3 Months, Last 6 Months, Custom Dates, or All Time, and toggle between Dagupan Main, Manila Hub, or All Branches.',
       },
     ],
   },
   {
     id: 'sales',
-    title: 'Sales, Quotations & Zero-Retype Workflow',
-    description: 'Draft quotes with estimated margin, convert to orders, dispatch jobs, and collect remaining balances.',
+    title: 'Orders & Quotes (Zero-Retype)',
+    description: 'Create price quotes, convert to confirmed orders, send Print Jobs, and collect balances.',
     icon: Receipt,
     color: 'cyan',
     items: [
       {
-        question: 'How does the Zero-Retype MultiPrint workflow work (Quote -> Order -> Job -> Collect)?',
-        answer: 'You never have to retype customer details or line items:\n1. Draft a Quotation in POS or Sales (quotes NEVER deduct inventory).\n2. Open the Quote and click "Convert to Order" — status becomes Confirmed and stock is allocated.\n3. Click "Send to Job Order" — this creates a linked Production ticket with items & dispatch vehicle pre-filled.\n4. When Production marks the job "Ready" or "Done", the Sales Order automatically updates.\n5. Click "Collect Balance" on any Partial or Unpaid order to receive Cash, GCash, or BDO Bank Transfer into Cash Management.',
+        question: 'How does the 4-Step MultiPrint flow work (Quote -> Order -> Print Job -> Paid)?',
+        answer: 'You never retype customer or item details:\n1. Draft a Quote at POS Counter or Orders & Quotes (quotes do NOT deduct stock).\n2. Click "Convert to Order" to confirm the order and reserve stock.\n3. Click "Send to Job Order" to create a Print Job ticket automatically.\n4. When the shop marks the Print Job "Ready" or "Done", the Order updates automatically — then click "Collect Balance" when the customer pays Cash, GCash, or BDO.',
       },
       {
-        question: 'How do I calculate profit margin while drafting a quotation or order?',
-        answer: 'Inside the Create / Edit Order form, enter your Estimated Material & Sewer Cost alongside the selling price and optional delivery Shipping Fee. The footer automatically calculates Est. Profit (₱) and Gross Margin (%) before you send the quote to the client.',
+        question: 'How do I check profit margin while making a quote?',
+        answer: 'Inside the Create / Edit Order form, enter Estimated Material & Sewer Cost alongside the selling price and delivery fee. The bottom bar shows Estimated Profit (₱) and Margin (%) before saving.',
+      },
+    ],
+  },
+  {
+    id: 'customers',
+    title: 'Customers & Rewards (7,015+ Profiles)',
+    description: 'Search 7,015 Dagupan & Manila customers, rewards points, credit limits, and unpaid balances.',
+    icon: Users,
+    color: 'indigo',
+    items: [
+      {
+        question: 'How do I find an imported customer from Customer Management.xlsx?',
+        answer: 'Open "Customers" under Front Desk in the sidebar. All 7,015 customer profiles (3,397 Dagupan Main + 3,618 Manila Hub) are loaded with fast server-side search and 20 rows per page. Switch between Dagupan Main, Manila Hub, or All Customers using the branch filter pills, or type a name, phone number, or email.',
+      },
+      {
+        question: 'How do loyalty points and customer balances work?',
+        answer: 'Every customer shows their accumulated Rewards Points (from MultiPrint exports + new orders), Total Spent, Total Visits, and Unpaid Balance. Inside POS Counter you can also select an existing customer or quick-add a new walk-in client without leaving checkout.',
       },
     ],
   },
   {
     id: 'production',
-    title: 'Production Queue & Job Orders',
-    description: '7-stage tracking for sublimation, silkscreen, embroidery, UV flatbed, and signage jobs.',
+    title: 'Print Jobs & Shop Floor',
+    description: 'Step-by-step tracking from artwork check and printing to finishing and pickup.',
     icon: Layers,
     color: 'violet',
     items: [
       {
-        question: 'What are the 7 stages of a Production Job Order?',
-        answer: 'Every custom printing job progresses through 7 standardized operational milestones:\n1. Artwork Approval: Graphic artist finalizes client mockups and vector separations.\n2. Film / Pre-Press: Film output, silkscreen burning, or RIP file rasterization.\n3. Blank Prep: Blank garments pulled from inventory and staged in the print room.\n4. Printing / Pressing: Active production (screen printing, heat press, or embroidery run).\n5. QC / Curing: Inspection for print flaws, tunnel dryer curing, and count verification.\n6. Folding & Packing: Garments tagged, polybagged, and packed with job traveler.\n7. Ready for Dispatch: Staged at dispatch dock awaiting client pickup or delivery rider.',
+        question: 'What are the stages of a Print Job ticket?',
+        answer: 'Every custom job moves smoothly across the shop board:\n1. Artwork Approval -> 2. Film / Pre-Press -> 3. Blank Prep -> 4. Printing / Pressing -> 5. QC / Curing -> 6. Folding & Packing -> 7. Ready for Pickup / Delivery.',
       },
       {
-        question: 'How do starting and finishing a Job Order affect Sales & Job Costing?',
-        answer: 'You can track Material Cost and Sewer / Subcontractor Cost right inside each Job Order form and print them on the Machine Routing Ticket (along with the assigned 6-mode Dispatch Vehicle). Whenever an operator moves a job stage to "Ready" or "Done" on the Kanban board, the linked Sales Order automatically updates to Ready / Delivered with zero manual follow-up.',
+        question: 'How do Print Jobs update Orders and Track Sewer Costs?',
+        answer: 'Enter Material Cost and Sewer Cost right inside any Print Job ticket and print the routing slip (with the selected Delivery Vehicle). Moving a job to "Ready" or "Done" automatically marks the linked Sales Order Ready / Delivered.',
       },
     ],
   },
   {
     id: 'transfers',
-    title: 'Stock Transfers (STO)',
-    description: 'Inter-branch merchandise shipments between Dagupan and Manila branches.',
+    title: 'Branch Transfers',
+    description: 'Send shirts and supplies safely between Dagupan Main and Manila Hub.',
     icon: ArrowLeftRight,
     color: 'blue',
     items: [
       {
-        question: 'How do I transfer stock between Dagupan and Manila?',
-        answer: 'Go to Stock Transfers (STO) -> click "+ New Transfer Request" -> choose Source and Destination Branch -> pick one of the 6 Dispatch Vehicles (Motorcycle, Car, Van, Truck, Provincial Bus, Express Courier), courier line & waybill # -> select products -> Dispatch & Confirm Receipt.',
+        question: 'How do I send stock between Dagupan and Manila?',
+        answer: 'Open "Suppliers & Transfers" -> "Branch Stock Transfers" tab (or click "Branch Transfers" from Products & Stock) -> click "+ New Transfer Request" -> pick Source & Destination Branch -> pick one of the 6 Delivery Vehicles (Motorcycle, Car, Van, Truck, Provincial Bus, Express Courier), add products -> Dispatch & Confirm Receipt.',
       },
       {
         question: 'What is In-Transit stock?',
-        answer: 'Stock that has left the originating warehouse but has not yet arrived or been verified at the receiving store. It prevents items from being sold while on a delivery truck or provincial bus.',
+        answer: 'Stock that has left the sending store but has not been confirmed at the receiving store yet. It prevents items from being double-sold while riding on a delivery van or bus.',
       },
     ],
   },
   {
     id: 'purchasing',
-    title: 'Purchasing, Suppliers & Subcontractor Sewers',
-    description: 'Create Purchase Orders, update weighted-average item costs, and settle Dagupan sewer piece-rates.',
+    title: 'Suppliers & Dagupan Sewers',
+    description: 'Order stock from suppliers, auto-update average item cost, and pay Dagupan sewers.',
     icon: ShoppingBag,
     color: 'cyan',
     items: [
       {
-        question: 'How do I record payouts to Dagupan Sewers (Somera, Daisy, Ate Liza, Lyn Vidal, Claire)?',
-        answer: 'Open Purchasing & Suppliers from the sidebar -> click "+ Sewer Job Payout" (or use Paid Out -> Subcontractor / Sewer Fees at the POS drawer). Select the sewer, enter the batch quantity and piece-rate, and click "Receive & Pay" when garments are finished to disburse directly from your Dagupan POS Cash Drawer or BDO Bank.',
+        question: 'How do I pay Dagupan Sewers (Somera, Daisy, Ate Liza, Lyn Vidal, Claire)?',
+        answer: 'Open "Suppliers & Transfers" from the sidebar -> click "+ Sewer Job Payout" (or use Paid Out -> Subcontractor / Sewer Fees at the POS drawer). Pick the sewer, enter pieces & rate, and click "Receive & Pay" to log the payout straight from your Cash Drawer or BDO Bank.',
       },
       {
-        question: 'What happens when I click "Receive & Pay" on a Merchandise Purchase Order?',
-        answer: 'Receiving a Purchase Order runs an atomic database update: it adds ordered quantities to the selected branch stock (inventory_stock & master catalog), automatically recalculates weighted-average cost_price per SKU, and records a treasury outflow voucher if you pay Cash, GCash, or Bank Transfer immediately (or keeps it in Open Payables if received on supplier credit).',
-      },
-    ],
-  },
-  {
-    id: 'payroll',
-    title: 'Attendance & Payroll (DTR)',
-    description: 'Daily time records, biometric clock-in logs, and salary disbursements.',
-    icon: Clock,
-    color: 'indigo',
-    items: [
-      {
-        question: 'What is DTR?',
-        answer: 'DTR stands for Daily Time Record. It tracks employee clock-in and clock-out times, overtime hours, and tardiness for automatic payroll computation.',
-      },
-      {
-        question: 'Where do payroll disbursements record in the financials?',
-        answer: 'Approved payroll payouts automatically generate Cash Disbursement Vouchers (CDVs) in Cash Management categorized under "Payroll & Salaries", directly impacting operating expenses in P&L.',
+        question: 'What happens when I click "Receive & Pay" on a Supplier Order?',
+        answer: 'Receiving a supplier order adds the delivered items directly into that branch\'s stock count, updates the weighted-average cost price automatically, and posts the payment (or adds it to Open Supplier Bills if paid on terms).',
       },
     ],
   },
@@ -370,10 +366,10 @@ function HelpSectionCard({
 
   const filteredItems = searchQuery.trim()
     ? section.items.filter(
-        (item) =>
-          item.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.answer.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+      (item) =>
+        item.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.answer.toLowerCase().includes(searchQuery.toLowerCase())
+    )
     : section.items
 
   if (searchQuery.trim() && filteredItems.length === 0) return null
@@ -525,36 +521,34 @@ export default function HelpView() {
   // Contextual popular search pills based on user's active role
   const popularPills = useMemo(() => {
     const list: { text: string; sectionId: string }[] = [
+      { text: 'How do I find our 7,015 customers?', sectionId: 'customers' },
+      { text: 'How do the 6 Delivery Vehicles work?', sectionId: 'pos' },
       { text: 'What are the 4 Accounting Buckets?', sectionId: 'cash' },
-      { text: 'How do the 6 Delivery Dispatch Vehicles work?', sectionId: 'pos' },
-      { text: 'How do I Collect Balance & Convert Quotes?', sectionId: 'sales' },
-      { text: 'How do I record Sewer & Supplier POs?', sectionId: 'purchasing' },
-      { text: 'How do I read the 10 Monthly Cashflow Graphs?', sectionId: 'cash' },
-      { text: 'How do I import POS Cashflow CSV?', sectionId: 'cash' },
-      { text: 'What is S_avail?', sectionId: 'inventory' },
-      { text: 'How is profit calculated?', sectionId: 'financials' },
+      { text: 'How do I pay Dagupan Sewers?', sectionId: 'purchasing' },
+      { text: 'How many rows are shown per page?', sectionId: 'inventory' },
+      { text: 'How is store profit calculated?', sectionId: 'financials' },
     ]
     return list.filter((p) => allowedSectionIds.includes(p.sectionId)).slice(0, 6)
   }, [allowedSectionIds])
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      {/* ── 1. Page Header (Matching Multi-Store Inventory & Executive Dashboard) ── */}
+      {/* ── 1. Page Header (MultiPrint Plain-English Style) ── */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              System Help & Knowledge Base
+              Help Guide
             </h1>
             <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-              Module 11 · Knowledge Base
+              Quick Start &amp; Workflows
             </span>
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold border ${activeRoleInfo.badgeClass}`}>
               {activeRoleInfo.label}
             </span>
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Role-tailored operational workflows, step-by-step procedures, business calculations, and terminal guides.
+            Plain-English guides for counter POS, customers, orders, print jobs, cash drawers, and monthly profit reports.
           </p>
         </div>
 
@@ -732,11 +726,10 @@ export default function HelpView() {
                   setSelectedRoleView(r)
                   setActiveCatalogTab('ALL')
                 }}
-                className={`rounded-lg px-2.5 py-1 transition ${
-                  selectedRoleView === r
-                    ? 'bg-indigo-600 text-white shadow-2xs font-bold'
-                    : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
-                }`}
+                className={`rounded-lg px-2.5 py-1 transition ${selectedRoleView === r
+                  ? 'bg-indigo-600 text-white shadow-2xs font-bold'
+                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
+                  }`}
               >
                 {r}
               </button>

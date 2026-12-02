@@ -38,7 +38,6 @@ const ROLE_ALLOWED_ROUTES: Record<string, string[]> = {
     '/purchasing',
     '/cash-management',
     '/financials',
-    '/payroll',
     '/audit',
     '/help',
   ],

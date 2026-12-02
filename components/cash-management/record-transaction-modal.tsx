@@ -123,12 +123,12 @@ export default function RecordTransactionModal({
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                {isInflow ? 'Record Cash Inflow (CRV)' : 'Record Cash Outflow (CDV)'}
+                {isInflow ? 'Record Money In' : 'Record Paid Out Expense'}
               </h2>
               <p className="text-xs text-slate-500">
                 {isInflow
-                  ? 'Generate a Cash Receipt Voucher for received funds'
-                  : 'Generate a Cash Disbursement Voucher for paid funds'}
+                  ? 'Log cash received from sales, customer payments, or top-ups'
+                  : 'Log cash paid out for bills, supplies, riders, or bank deposits'}
               </p>
             </div>
           </div>
@@ -293,7 +293,7 @@ export default function RecordTransactionModal({
               }`}
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {isInflow ? 'Post Cash Receipt (CRV)' : 'Post Cash Voucher (CDV)'}
+              {isInflow ? 'Save Money In' : 'Save Paid Out'}
             </button>
           </div>
         </form>

@@ -34,6 +34,7 @@ import {
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import ManagerPinModal from '@/components/ui/manager-pin-modal'
 import CollectBalanceModal from './collect-balance-modal'
+import TablePagination from '@/components/ui/table-pagination'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 
@@ -48,6 +49,7 @@ export default function SalesView() {
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [paymentFilter, setPaymentFilter] = useState<string>('all')
   const [activeTab, setActiveTab] = useState<'all' | 'quotes' | 'orders' | 'pos'>('all')
+  const [currentPage, setCurrentPage] = useState(1)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingOrder, setEditingOrder] = useState<SalesOrder | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<SalesOrder | null>(null)
@@ -315,6 +317,15 @@ export default function SalesView() {
     })
   }, [orders, searchQuery, statusFilter, paymentFilter, activeTab])
 
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, statusFilter, paymentFilter, activeTab])
+
+  const pagedOrders = useMemo(() => {
+    const start = (currentPage - 1) * 20
+    return filteredOrders.slice(start, start + 20)
+  }, [filteredOrders, currentPage])
+
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '—'
     return new Date(dateStr).toLocaleDateString('en-US', {
@@ -372,14 +383,14 @@ export default function SalesView() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                Sales & Quotations
+                Orders &amp; Quotes
               </h1>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Module 2
+                Walk-In &amp; Bulk Orders
               </span>
             </div>
             <p className="mt-1 text-sm text-zinc-500">
-              Manage estimates, sales orders, itemized line items, and payment fulfillment.
+              Create price quotes, track customer orders, and check what is paid or still due.
             </p>
           </div>
 
@@ -652,8 +663,8 @@ export default function SalesView() {
                       </td>
                     </tr>
                   ))
-                ) : filteredOrders.length > 0 ? (
-                  filteredOrders.map((order) => {
+                ) : pagedOrders.length > 0 ? (
+                  pagedOrders.map((order) => {
                     return (
                       <tr
                         key={order.id}
@@ -825,16 +836,14 @@ export default function SalesView() {
             </table>
           </div>
 
-          {/* Table Footer */}
-          <div className="border-t border-zinc-200 px-6 py-3 bg-zinc-50/50 flex items-center justify-between text-xs text-zinc-500">
-            <span>
-              Showing <span className="font-semibold text-zinc-700">{filteredOrders.length}</span> of{' '}
-              <span className="font-semibold text-zinc-700">{orders.length}</span> orders
-            </span>
-            <span className="text-[11px] text-zinc-400">
-              JAPA Core Sales & Quotation Engine
-            </span>
-          </div>
+          {/* Pagination Footer (20 lines max) */}
+          <TablePagination
+            currentPage={currentPage}
+            totalItems={filteredOrders.length}
+            pageSize={20}
+            onPageChange={setCurrentPage}
+            itemLabel="orders & quotes"
+          />
         </div>
       </div>
 

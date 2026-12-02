@@ -8,6 +8,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import ProductionSummaryCards from './production-summary-cards'
 import JobOrderFormModal from './job-order-form-modal'
 import JobTicketModal from './job-ticket-modal'
+import TablePagination from '@/components/ui/table-pagination'
 import { createClient } from '@/lib/supabase/client'
 import { JobOrder, JobStageStatus, JobPriority } from '@/types/production'
 import { SalesOrder } from '@/types/sales'
@@ -63,6 +64,7 @@ export default function ProductionView() {
   const [branchFilter, setBranchFilter] = useState<'all' | 'dagupan_main' | 'manila_branch'>('all')
   const [priorityFilter, setPriorityFilter] = useState<string>('all')
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban')
+  const [tablePage, setTablePage] = useState(1)
   const [activeTabStage, setActiveTabStage] = useState<string>('all')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedJob, setSelectedJob] = useState<JobOrder | null>(null)
@@ -240,6 +242,15 @@ export default function ProductionView() {
     })
   }, [jobs, searchQuery, areaFilter, branchFilter, priorityFilter, viewMode, activeTabStage])
 
+  useEffect(() => {
+    setTablePage(1)
+  }, [searchQuery, areaFilter, branchFilter, priorityFilter, activeTabStage])
+
+  const pagedJobs = useMemo(() => {
+    const start = (tablePage - 1) * 20
+    return filteredJobs.slice(start, start + 20)
+  }, [filteredJobs, tablePage])
+
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return 'No deadline'
     return new Date(dateStr).toLocaleDateString('en-US', {
@@ -354,14 +365,14 @@ export default function ProductionView() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                Production Queue & Job Orders
+                Print Jobs &amp; Shop Floor
               </h1>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Module 8
+                Workflow Board
               </span>
             </div>
             <p className="mt-1 text-sm text-zinc-500">
-              Track manufacturing stages, machine scheduling, operator dispatch, and fulfillment deadlines.
+              Follow every job from artwork check and printing to sewing, finishing, and pickup.
             </p>
           </div>
 
@@ -854,8 +865,8 @@ export default function ProductionView() {
                         <td className="px-5 py-4"><div className="h-6 w-24 rounded bg-zinc-200 mx-auto" /></td>
                       </tr>
                     ))
-                  ) : filteredJobs.length > 0 ? (
-                    filteredJobs.map((job) => {
+                  ) : pagedJobs.length > 0 ? (
+                    pagedJobs.map((job) => {
                       const next = getStageNext(job.stage_status)
                       const prev = getStagePrev(job.stage_status)
                       const overdue = isOverdue(job.deadline)
@@ -987,11 +998,14 @@ export default function ProductionView() {
               </table>
             </div>
 
-            {/* Footer */}
-            <div className="border-t border-zinc-200 px-6 py-3 bg-zinc-50/50 flex items-center justify-between text-xs text-zinc-500">
-              <span>Showing {filteredJobs.length} of {jobs.length} job orders</span>
-              <span className="text-[11px] text-zinc-400">JAPA Core Production Workflow</span>
-            </div>
+            {/* Pagination Footer (20 lines max) */}
+            <TablePagination
+              currentPage={tablePage}
+              totalItems={filteredJobs.length}
+              pageSize={20}
+              onPageChange={setTablePage}
+              itemLabel="print jobs"
+            />
           </div>
         )}
       </div>

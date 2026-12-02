@@ -1,6 +1,5 @@
 import type { CashAccount, CashReconciliation, CashTransaction, AccountingBucket } from '@/types/cash'
 import type { Expense } from '@/types/financials'
-import type { PayrollRecord } from '@/types/payroll'
 import type { SalesOrder, OrderLineItem } from '@/types/sales'
 import { classifyPosProductBucket } from './csv-importer'
 
@@ -218,7 +217,6 @@ export function buildMonthlyCashflowAnalytics(params: {
   salesOrders: SalesOrder[]
   salesOrderItems?: OrderLineItem[]
   expenses?: Expense[]
-  payrollRecords?: PayrollRecord[]
   filter: AnalyticsFilter
 }): MonthlyCashflowAnalytics {
   const {
@@ -227,7 +225,6 @@ export function buildMonthlyCashflowAnalytics(params: {
     reconciliations,
     salesOrders,
     expenses = [],
-    payrollRecords = [],
     filter,
   } = params
 
@@ -353,25 +350,6 @@ export function buildMonthlyCashflowAnalytics(params: {
     curr.amount += amt
     curr.count += 1
     expenseCatMap.set(cat, curr)
-  }
-
-  // Merge paid payroll records not already mirrored in cash_transactions
-  for (const pr of payrollRecords) {
-    if (pr.status !== 'Paid') continue
-    if (!branchMatch(pr.branch)) continue
-    const dStr = pr.payment_date || pr.created_at
-    if (!inSelectedRange(dStr)) continue
-    const hasMirror = periodTxs.some(
-      (t) => t.source_module === 'payroll' && Math.abs(Number(t.amount) - Number(pr.total_net_pay)) < 0.5 && dateKeyFromIso(t.created_at) === dateKeyFromIso(dStr)
-    )
-    if (hasMirror) continue
-    const amt = Number(pr.total_net_pay) || 0
-    if (amt <= 0) continue
-    trueOperatingOutflows += amt
-    const curr = expenseCatMap.get('Payroll Payout') || { amount: 0, count: 0 }
-    curr.amount += amt
-    curr.count += 1
-    expenseCatMap.set('Payroll Payout', curr)
   }
 
   // Also include paid sales_orders that didn't emit a cash_transaction

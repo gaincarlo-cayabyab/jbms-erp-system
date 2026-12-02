@@ -4,7 +4,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'Multi-Store Inventory & Stock',
+  title: 'Products & Stock | JAPA Global',
   description: 'Track materials, media rolls, product catalogs, live stock levels, and automated reorder alerts in JAPA Global — Enterprise Operations.',
 }
 

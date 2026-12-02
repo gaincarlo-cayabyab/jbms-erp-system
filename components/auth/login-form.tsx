@@ -58,7 +58,7 @@ const ROLES: RoleConfig[] = [
   {
     role: 'Admin',
     title: 'Administrator',
-    description: 'Full workspace governance, financials, payroll & configurations',
+    description: 'Full store access across orders, print jobs, stock, cash & reports',
     icon: ShieldCheck,
     badgeText: 'Full Access',
     colorClasses: {

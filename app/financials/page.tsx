@@ -4,7 +4,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'Financials & Expense Management',
+  title: 'Profit & Reports | JAPA Global',
   description: 'Track realized revenue, business expenses, cash flow, and operating profit in JAPA Global — Enterprise Operations.',
 }
 

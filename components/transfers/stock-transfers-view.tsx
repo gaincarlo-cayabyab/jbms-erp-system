@@ -8,6 +8,7 @@ import { useBranch, BRANCH_LIST } from '@/lib/branch-context'
 import { StockTransfer, StockTransferItem, TransferStatus } from '@/types/transfers'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import ShippingVehiclePicker, { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import TablePagination from '@/components/ui/table-pagination'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -91,6 +92,7 @@ export default function StockTransfersView() {
   const [isLoading, setIsLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [currentPage, setCurrentPage] = useState(1)
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -211,6 +213,15 @@ export default function StockTransfersView() {
       return true
     })
   }, [transfers, activeBranchId, statusFilter, searchQuery])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [activeBranchId, statusFilter, searchQuery])
+
+  const pagedTransfers = useMemo(() => {
+    const start = (currentPage - 1) * 20
+    return filteredTransfers.slice(start, start + 20)
+  }, [filteredTransfers, currentPage])
 
   // Metrics
   const metrics = useMemo(() => {
@@ -417,17 +428,17 @@ export default function StockTransfersView() {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              Inter-Branch Stock Transfers (STO)
+              Branch Stock Transfers
             </h1>
             <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-              Module 7 · Logistics & STO
+              Shipping &amp; Delivery
             </span>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
               📍 Dagupan Main ↔ Manila Hub
             </span>
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Multi-branch merchandise movement manifests, custody tracking, and physical receiving reconciliation.
+            Send stock between Dagupan and Manila, pick a delivery vehicle, and confirm when items arrive.
           </p>
         </div>
 
@@ -471,7 +482,7 @@ export default function StockTransfersView() {
           <div className="flex items-start justify-between">
             <div className="min-w-0 flex-1 pr-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
-                TOTAL STO ORDERS
+                TOTAL TRANSFERS
               </p>
               <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
                 {metrics.total}
@@ -646,7 +657,7 @@ export default function StockTransfersView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredTransfers.map((t) => {
+                {pagedTransfers.map((t) => {
                   const cfg = STATUS_CONFIG[t.status] || STATUS_CONFIG.draft
                   const StatusIcon = cfg.icon
                   const totalUnitsSent =
@@ -770,6 +781,13 @@ export default function StockTransfersView() {
                 })}
               </tbody>
             </table>
+            <TablePagination
+              currentPage={currentPage}
+              totalItems={filteredTransfers.length}
+              pageSize={20}
+              onPageChange={setCurrentPage}
+              itemLabel="transfers"
+            />
           </div>
         )}
       </div>
@@ -784,7 +802,7 @@ export default function StockTransfersView() {
                   <ArrowLeftRight className="h-4 w-4" />
                 </span>
                 <h3 className="font-bold text-slate-900 text-sm">
-                  Create Inter-Branch Stock Transfer (STO)
+                  Send Stock to Another Branch
                 </h3>
               </div>
               <button

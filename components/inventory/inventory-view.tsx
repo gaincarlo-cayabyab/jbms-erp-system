@@ -76,9 +76,9 @@ export default function InventoryView() {
   const [brandFilter, setBrandFilter] = useState('all')
   const [sortBy, setSortBy] = useState<'name_asc' | 'sku_asc' | 'stock_asc' | 'stock_desc' | 'audit_desc' | 'value_desc'>('name_asc')
 
-  // Pagination
+  // Pagination (20 lines max per page for fast scanning)
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(50)
+  const [pageSize, setPageSize] = useState(20)
   const [sizeFilter, setSizeFilter] = useState('All')
 
   // Modals state
@@ -414,17 +414,17 @@ export default function InventoryView() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                Multi-Store Inventory & Products
+                Products &amp; Stock
               </h1>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Module 6 · Standardized
+                Shop Catalog
               </span>
               <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
                 📍 {activeBranch.shortCode} — {activeBranch.name.split('(')[0].trim()}
               </span>
             </div>
             <p className="mt-1 text-sm text-zinc-500">
-              Live multi-tab catalog: 2,556 standardized SKUs across apparel brands, digital consumables, and supplies.
+              Browse 2,556 print-shop items, check branch shelf counts, and adjust stock levels.
             </p>
           </div>
 
@@ -433,10 +433,10 @@ export default function InventoryView() {
             <Link
               href="/transfers"
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 transition active:scale-95"
-              title="Manage Inter-Branch Stock Transfers (STO)"
+              title="Send or receive stock between Dagupan and Manila"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
-              <span>Stock Transfers</span>
+              <span>Branch Transfers</span>
             </Link>
 
             <button

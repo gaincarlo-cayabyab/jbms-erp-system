@@ -7,6 +7,12 @@ export interface Customer {
   contact_number: string | null
   email: string | null
   address: string | null
+  branch_id?: string | null
+  loyalty_points?: number
+  source?: string | null
+  date_of_birth?: string | null
+  sms_opt_in?: boolean
+  email_opt_in?: boolean
   customer_type?: CustomerType
   loyalty_tier?: LoyaltyTier
   total_orders?: number
@@ -23,6 +29,7 @@ export interface CustomerFormData {
   contact_number: string
   email: string
   address: string
+  branch_id?: string
   customer_type?: CustomerType
   allow_credit_terms?: boolean
   credit_limit: string | number

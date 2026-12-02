@@ -12,27 +12,26 @@
 
 **JAPA Core ERP (JBMS ERP System)** is a full-stack, multi-branch Enterprise Resource Planning and Point-of-Sale system built specifically for **JAPA Global Trading**'s apparel, printing, sublimation, heat-press, and retail supply operations across **Dagupan City** and **Manila**.
 
-It combines an interactive kiosk-ready **Cashier POS Terminal**, a **7-Stage Custom Production Kanban**, **Multi-Store Inventory & Inter-Branch Stock Transfers (STO)**, a **Multi-Container Cash Treasury Engine**, **CRM Loyalty & Receivables**, **Financial P&L Analytics**, **Payroll/DTR**, and **Audit Trail Logging** backed by **Supabase PostgreSQL + Realtime**.
+It combines an interactive kiosk-ready **POS Counter**, a **Print Jobs Board**, **Products & Branch Stock Transfers**, a **Cash & Bank Drawer Engine**, **7,015+ Imported Customers & Loyalty Directory**, **Profit & Monthly Cashflow Analytics**, and **Activity History Logging** backed by **Supabase PostgreSQL + Realtime**. Every ERP data table enforces **20 rows max per page** for fast scanning, organized into **3 intuitive MultiPrint sidebar groups** (*Front Desk*, *Print Shop & Stock*, *Money & Reports*).
 
 ---
 
-## Core Modules & Routes
+## Core Workspace Sections & Routes
 
-| Module | Route | Roles Allowed | Highlights |
+| Area | Route | Roles Allowed | Highlights |
 |---|---|---|---|
-| **Executive Dashboard** | `/` (`/dashboard`) | `Admin`, `Manager` | Dagupan-first default focus, Total Liquid Treasury deck, Dagupan Cashier Till & Monthly Cashflow Pulse (4 Accounting Buckets + Interactive Recharts Graphs), low-stock alerts across all 2,556 catalog items |
-| **Cashier / POS Terminal** | `/pos` | `Manager`, `Cashier` | Auto-fullscreen kiosk mode, barcode/SKU scan, Cash / GCash / Bank Transfer, 56px touch numpad, discounts, Walk-in / Pickup / Delivery with 6 Dispatch Vehicles & shipping fee totaling, Paid Out / In presets, Save as Quotation |
-| **Module 2 · Sales & Quotations** | `/sales` | `Admin`, `Manager` | Zero-retype persistent `sales_order_items`, estimated cost & profit margin preview, 1-click Quote -> Confirmed Order -> Production Job Order, AR "Collect Balance" settlements, 6 Dispatch Vehicles |
-| **Module 3 · Cash Management** | `/cash-management` | `Admin`, `Manager` | Multi-tier containers, Safe Drops, Dagupan Paid Out/In presets (Sewers, Courier, Staff CA -> Payroll sync, BDO Deposit, Owner Draw), PHP bill/coin denomination counter + auto shift tally, MultiPrint/POS CSV Importer, Analytics & Monthly Z-Read Reports |
-| **Module 4 · Financials & P&L** | `/financials` | `Admin` | 10-chart Recharts Cashflow Suite (Waterfall, Daily In/Out, Multi-Month Trend, Expense Donut, Peak Hours, AR Aging), printable Monthly Statement & Z-Read CSV exports, zero double-counting |
-| **Module 5 · CRM / Customers** | `/customers` (`/crm`) | `Admin`, `Manager` | Auto-registration at POS, customer tiers (`New Customer`, `Repeat Buyer`, `VIP Loyal`, `Corporate`), credit limits, spend/order tracking |
-| **Module 6 · Multi-Store Inventory** | `/inventory` | `Admin`, `Manager`, `Inventory`, `Staff` | Standardized catalog (`Apparel Brands`, `Digital Consumables`, `Silkscreen Supplies`, `Sublimation`, `Media Supplies`), per-branch stock, safe delete & weighted average PO stock-in |
-| **Module 7 · Stock Transfers (STO)** | `/transfers` | `Admin`, `Manager`, `Inventory` | Inter-branch stock transfer workflow between Dagupan & Manila with 6 Dispatch Vehicles, courier & waybill tracking |
-| **Module 7B · Purchasing & Sewers** | `/purchasing` | `Admin`, `Manager`, `Inventory` | Supplier Purchase Orders (`receive_purchase_order` atomic weighted-avg stock-in), Subcontractor / Dagupan Sewer piece-rate payouts (`Somera`, `Daisy`, `Ate Liza`, `Lyn Vidal`, `Claire`), Open AP tracker |
-| **Module 8 · Production Queue** | `/production` | `Admin`, `Manager`, `Inventory`, `Staff` | 7-stage Kanban pipeline, Material & Sewer Job Costing, 6-Vehicle dispatch tag on routing tickets, two-way `Ready`/`Done` sync back to Sales Orders |
-| **Module 9 · Attendance & Payroll** | `/payroll` | `Admin` | Staff attendance logs, daily rate, overtime computation, Staff CA sync from Cash Drawer, net payout tracking |
-| **Module 10 · Audit & Compliance** | `/audit` | `Admin` | Immutable change & authorization ledger (`audit_logs`) with branch, actor, role, and JSON state diffs |
-| **Module 11 · Help & Knowledge Base** | `/help` | All Roles | Role-tailored operational guides covering 4 Accounting Buckets, 10 Cashflow Charts, 6 Dispatch Vehicles, Purchasing & Z-Read workflows |
+| **Home Overview** | `/` (`/dashboard`) | `Admin`, `Manager` | 4-Step MultiPrint workflow bar, Dagupan-first default focus, Total Liquid Treasury deck, Dagupan Cashier Till & Monthly Cashflow Pulse (4 Accounting Buckets + Interactive Recharts Graphs), low-stock alerts across all 2,556 catalog items |
+| **POS Counter** | `/pos` | `Manager`, `Cashier` | Auto-fullscreen kiosk mode, barcode/SKU scan, Cash / GCash / Bank Transfer, 56px touch numpad, discounts, Walk-in / Pickup / Delivery with 6 Dispatch Vehicles & shipping fee totaling, Paid Out / In presets, Save as Quotation |
+| **Orders & Quotes** | `/sales` | `Admin`, `Manager` | Zero-retype persistent `sales_order_items`, estimated cost & margin preview, 1-click Quote -> Confirmed Order -> Print Job Ticket, AR "Collect Balance" settlements, 6 Dispatch Vehicles, 20 rows/page |
+| **Cash & Bank** | `/cash-management` | `Admin`, `Manager` | Multi-tier containers, Safe Drops, Dagupan Paid Out/In presets (Sewers, Courier, Staff Cash Advance, BDO Deposit, Owner Draw), PHP bill/coin denomination counter + auto shift tally, MultiPrint/POS CSV Importer, Analytics & Monthly Z-Read Reports, 20 rows/page |
+| **Profit & Reports** | `/financials` | `Admin` | 10-chart Recharts Cashflow Suite (Waterfall, Daily In/Out, Multi-Month Trend, Expense Donut, Peak Hours, AR Aging), printable Monthly Statement & Z-Read CSV exports, zero double-counting, 20 rows/page |
+| **Customers & Rewards** | `/customers` (`/crm`) | `Admin`, `Manager` | **7,015 real customers** imported from `Customer Management.xlsx` (3,397 Dagupan Main + 3,618 Manila Hub), server-side **20-row pagination**, `get_customer_summary` RPC, loyalty points, instant POS search & balances |
+| **Products & Stock** | `/inventory` | `Admin`, `Manager`, `Inventory`, `Staff` | Standardized 2,556-SKU catalog (`Apparel Brands`, `Digital Consumables`, `Silkscreen Supplies`, `Sublimation`, `Media Supplies`), per-branch stock, weighted average PO stock-in, 20 rows/page |
+| **Branch Stock Transfers** | `/transfers` | `Admin`, `Manager`, `Inventory` | Inter-branch stock transfer workflow between Dagupan & Manila with 6 Dispatch Vehicles, courier & waybill tracking, 20 rows/page |
+| **Suppliers & Transfers** | `/purchasing` | `Admin`, `Manager`, `Inventory` | Supplier Purchase Orders (`receive_purchase_order`), Subcontractor / Dagupan Sewer piece-rate payouts (`Somera`, `Daisy`, `Ate Liza`, `Lyn Vidal`, `Claire`), Open AP tracker, embedded Branch Transfers tab, 20 rows/page |
+| **Print Jobs** | `/production` | `Admin`, `Manager`, `Inventory`, `Staff` | Kanban & paginated list (20 rows/page), Material & Sewer Job Costing, 6-Vehicle dispatch tag on routing tickets, two-way `Ready`/`Done` sync back to Orders |
+| **Activity History** | `/audit` | `Admin` | Immutable change & authorization ledger (`audit_logs`) with branch, actor, role, JSON diffs, and 20-row pagination |
+| **Help Guide** | `/help` | All Roles | Role-tailored plain-English operational guides covering POS Counter, 7,015 Customers, 4 Accounting Buckets, 10 Cashflow Charts, 6 Dispatch Vehicles, Purchasing & Z-Read workflows |
 | **Authentication & 3D Studio** | `/login` | Public | Dual-panel login with Three.js 3D JAPA Print Studio animation, role/branch selector, shift cashier picker, and bcrypt-verified 4-digit PIN pad (`verify_user_pin` RPC) |
 
 ---
@@ -44,7 +43,7 @@ Branch nodes configured in `public.branches`:
 - `manila_branch` — **JAPA Manila Operations Hub** (Morayta St, Sampaloc, Manila)
 
 Route access is enforced at the edge in [`proxy.ts`](proxy.ts) using signed/encoded `japa_session` cookies (from PIN login) or Supabase Auth sessions:
-- **`Admin`**: All ERP & financial/payroll/audit routes (`/`, `/sales`, `/cash-management`, `/financials`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/payroll`, `/audit`, `/help`)
+- **`Admin`**: All Front Desk, Print Shop & Stock, Money & Reports, and Activity History routes (`/`, `/sales`, `/cash-management`, `/financials`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/audit`, `/help`)
 - **`Manager`**: Operations & branch management + POS (`/`, `/pos`, `/sales`, `/cash-management`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/help`)
 - **`Cashier`**: `/pos`, `/help`
 - **`Inventory`**: `/inventory`, `/transfers`, `/purchasing`, `/production`, `/help`
@@ -66,10 +65,11 @@ Route access is enforced at the edge in [`proxy.ts`](proxy.ts) using signed/enco
 
 This repository snapshot includes a complete code, configuration, CSV record, schema, migration, and live Supabase data backup prior to upcoming system changes:
 
-- [`supabase/migrations/`](supabase/migrations/) — All 24 ordered SQL migrations (`01_initial_schema.sql` through `24_suppliers_purchasing_and_subcontractors.sql`)
-- [`supabase/schemas/`](supabase/schemas/) — Declarative schema export (`app_users`, RPC functions `verify_user_pin`, `get_users_by_role`, `create_app_user`, table DDLs)
-- [`supabase/full_database_backup.sql`](supabase/full_database_backup.sql) — Complete self-contained restore script: extensions + core auth schema/RPCs + all 24 migrations + live production data snapshot (including November 2026 Dagupan imported sales & cash ledger + seeded suppliers/sewers)
-- [`supabase/data_backup.sql`](supabase/data_backup.sql) — Live table `INSERT` dump in foreign-key dependency order (`branches`, `products_and_inventory` [2,556 rows], `inventory_stock` [5,112 rows], `cash_accounts` [13 rows], `cash_categories` [23 rows], `audit_logs` [3 rows], `app_users` [13 verified profiles], plus operational tables)
+- [`supabase/migrations/`](supabase/migrations/) — All 25 ordered SQL migrations (`01_initial_schema.sql` through `25_customers_excel_branches_points_and_summary.sql`)
+- [`supabase/schemas/`](supabase/schemas/) — Declarative schema export (`app_users`, RPC functions `verify_user_pin`, `get_users_by_role`, `create_app_user`, `get_customer_summary`, table DDLs)
+- [`supabase/full_database_backup.sql`](supabase/full_database_backup.sql) — Complete self-contained restore script: extensions + core auth schema/RPCs + all 25 migrations + live production data snapshot (including **7,015 imported customers**, November 2026 Dagupan imported sales & cash ledger + seeded suppliers/sewers)
+- [`supabase/data_backup.sql`](supabase/data_backup.sql) — Live table `INSERT` dump in foreign-key dependency order (`branches`, `customers` [7,015 rows], `products_and_inventory` [2,556 rows], `inventory_stock` [5,112 rows], `cash_accounts` [13 rows], `cash_categories` [23 rows], `audit_logs`, `app_users` [13 verified profiles], plus operational tables)
+- [`Customer Management.xlsx`](Customer%20Management.xlsx) — MultiPrint Dagupan & Manila customer export imported via `scripts/import-customers-excel.mjs`
 - [`supabase/live_snapshot.json`](supabase/live_snapshot.json) — Machine-readable JSON snapshot of live REST tables, row counts, and active RPC user roster
 - [`scripts/export-supabase-backup.mjs`](scripts/export-supabase-backup.mjs) — Reusable Node script to pull a fresh live Supabase REST snapshot (`node scripts/export-supabase-backup.mjs`)
 - [`Inventory Records JAPA GLOBAL DAGUPAN.csv`](Inventory%20Records%20JAPA%20GLOBAL%20DAGUPAN.csv) — Historical Dagupan catalog/inventory CSV import

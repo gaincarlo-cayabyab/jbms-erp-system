@@ -1,77 +1,89 @@
 'use client'
 
-import { Users, Crown, Wallet, AlertCircle, ShoppingBag } from 'lucide-react'
+import { Users, Crown, Wallet, AlertCircle } from 'lucide-react'
 import { Customer } from '@/types/customer'
+
+export interface CustomerSummaryData {
+  total: number
+  dagupan: number
+  manila: number
+  repeat_vip: number
+  total_points: number
+  total_spent: number
+  total_balance: number
+}
 
 interface CustomerSummaryCardsProps {
   customers: Customer[]
+  summaryData?: CustomerSummaryData | null
   isLoading?: boolean
 }
 
 export default function CustomerSummaryCards({
   customers,
+  summaryData,
   isLoading = false,
 }: CustomerSummaryCardsProps) {
-  const totalCustomers = customers.length
+  const totalCustomers = summaryData ? summaryData.total : customers.length
 
-  // Repeat & Loyal accounts: 2+ orders or VIP / Repeat tier
-  const repeatLoyalAccounts = customers.filter(
-    (c) =>
-      c.loyalty_tier === 'VIP Loyal' ||
-      c.loyalty_tier === 'Repeat Buyer' ||
-      (Number(c.total_orders) || 0) >= 2
-  ).length
+  const repeatLoyalAccounts = summaryData
+    ? summaryData.repeat_vip
+    : customers.filter(
+        (c) =>
+          c.loyalty_tier === 'VIP Loyal' ||
+          c.loyalty_tier === 'Repeat Buyer' ||
+          (Number(c.total_orders) || 0) >= 2
+      ).length
 
-  // Total customer lifetime spend (real accumulated revenue)
-  const totalLifetimeSpend = customers.reduce(
-    (sum, c) => sum + (Number(c.total_spent) || 0),
-    0
-  )
+  const totalPoints = summaryData
+    ? Number(summaryData.total_points || 0)
+    : customers.reduce((sum, c) => sum + (Number(c.loyalty_points) || 0), 0)
 
-  // Total outstanding balance across all customer job orders
-  const totalOutstandingBalance = customers.reduce(
-    (sum, c) => sum + (Number(c.balance) || 0),
-    0
-  )
+  const totalOutstandingBalance = summaryData
+    ? Number(summaryData.total_balance || 0)
+    : customers.reduce((sum, c) => sum + (Number(c.balance) || 0), 0)
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-PH', {
+  const formatCurrency = (amount: number) =>
+    new Intl.NumberFormat('en-PH', {
       style: 'currency',
       currency: 'PHP',
       minimumFractionDigits: 2,
     }).format(amount)
-  }
 
   const cards = [
     {
-      title: 'Total Client Directory',
-      value: totalCustomers.toString(),
-      subtitle: `${repeatLoyalAccounts} repeat & loyal regular buyers`,
+      title: 'Total Customers',
+      value: totalCustomers.toLocaleString(),
+      subtitle: summaryData
+        ? `Dagupan: ${summaryData.dagupan.toLocaleString()} · Manila: ${summaryData.manila.toLocaleString()}`
+        : `${repeatLoyalAccounts.toLocaleString()} repeat & loyal buyers`,
       icon: Users,
       color: 'bg-blue-600',
     },
     {
-      title: 'Repeat & VIP Buyers',
-      value: repeatLoyalAccounts.toString(),
-      subtitle: totalCustomers > 0
-        ? `${Math.round((repeatLoyalAccounts / totalCustomers) * 100)}% retention rate`
-        : 'Recognized at POS counter',
+      title: 'VIP & Repeat Buyers',
+      value: repeatLoyalAccounts.toLocaleString(),
+      subtitle:
+        totalCustomers > 0
+          ? `${Math.round((repeatLoyalAccounts / totalCustomers) * 100)}% loyal & business accounts`
+          : 'Recognized at POS counter',
       icon: Crown,
       color: 'bg-amber-500',
     },
     {
-      title: 'Client Lifetime Spend',
-      value: formatCurrency(totalLifetimeSpend),
-      subtitle: 'Accumulated revenue from client profiles',
+      title: 'Customer Loyalty Points',
+      value: totalPoints.toLocaleString('en-PH', { maximumFractionDigits: 0 }),
+      subtitle: 'Accumulated rewards points across store branches',
       icon: Wallet,
       color: 'bg-emerald-600',
     },
     {
-      title: 'Uncollected Order Balances',
+      title: 'Unpaid Order Balances',
       value: formatCurrency(totalOutstandingBalance),
-      subtitle: totalOutstandingBalance > 0
-        ? 'Pending balance on downpayments & pickups'
-        : 'All customer balances fully settled',
+      subtitle:
+        totalOutstandingBalance > 0
+          ? 'Pending balance on downpayments & pickups'
+          : 'All customer balances settled',
       icon: AlertCircle,
       color: totalOutstandingBalance > 0 ? 'bg-rose-600' : 'bg-slate-600',
     },
@@ -99,18 +111,12 @@ export default function CustomerSummaryCards({
                   </p>
                 )}
               </div>
-              <div
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${card.color}`}
-              >
+              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${card.color}`}>
                 <Icon className="h-5 w-5" />
               </div>
             </div>
             <div className="mt-4 border-t border-zinc-100 pt-3">
-              {isLoading ? (
-                <div className="h-3 w-32 animate-pulse rounded bg-zinc-100" />
-              ) : (
-                <p className="text-xs text-zinc-500">{card.subtitle}</p>
-              )}
+              <p className="text-xs text-zinc-500 truncate">{card.subtitle}</p>
             </div>
           </div>
         )

@@ -31,13 +31,10 @@ import StatCard from '@/components/stat-card'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { useBranch } from '@/lib/branch-context'
-import { getPayrollRecords, getAttendanceLogs } from '@/lib/payroll/payroll-service'
 import { getExpenses } from '@/lib/financials/expense-service'
 import type { SalesOrder } from '@/types/sales'
 import type { JobOrder } from '@/types/production'
 import type { ProductItem } from '@/types/inventory'
-import type { Customer } from '@/types/customer'
-import type { PayrollRecord } from '@/types/payroll'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import type { Expense } from '@/types/financials'
 import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
@@ -50,7 +47,7 @@ const fmt = (n: number) =>
 
 interface ActivityItem {
   id: string
-  type: 'sale' | 'job' | 'inventory' | 'payroll' | 'customer'
+  type: 'sale' | 'job' | 'inventory' | 'customer'
   title: string
   subtitle: string
   timestamp: string
@@ -75,8 +72,7 @@ export default function ExecutiveDashboard() {
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
   const [jobOrders, setJobOrders] = useState<JobOrder[]>([])
   const [products, setProducts] = useState<ProductItem[]>([])
-  const [customers, setCustomers] = useState<Customer[]>([])
-  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([])
+  const [customerCount, setCustomerCount] = useState<number>(0)
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
   const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([])
@@ -121,8 +117,7 @@ export default function ExecutiveDashboard() {
         p1Res,
         p2Res,
         p3Res,
-        customersRes,
-        payrollRes,
+        customersSumRes,
         expensesRes,
         cashAccountsRes,
         cashTxRes,
@@ -133,8 +128,7 @@ export default function ExecutiveDashboard() {
         supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(0, 999),
         supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(1000, 1999),
         supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(2000, 2999),
-        supabase.from('customers').select('*').order('created_at', { ascending: false }),
-        getPayrollRecords(),
+        supabase.rpc('get_customer_summary', { p_branch_id: activeBranchId || 'all' }),
         getExpenses(),
         supabase.from('cash_accounts').select('*'),
         supabase
@@ -207,12 +201,9 @@ export default function ExecutiveDashboard() {
       }
       setProducts(prods)
 
-      if (customersRes.status === 'fulfilled' && customersRes.value.data) {
-        setCustomers(customersRes.value.data as Customer[])
-      }
-
-      if (payrollRes.status === 'fulfilled') {
-        setPayrollRecords(payrollRes.value)
+      if (customersSumRes.status === 'fulfilled' && customersSumRes.value.data) {
+        const sumData = customersSumRes.value.data as { total?: number }
+        setCustomerCount(Number(sumData?.total) || 0)
       }
 
       if (expensesRes.status === 'fulfilled') {
@@ -322,7 +313,6 @@ export default function ExecutiveDashboard() {
     reconciliations,
     salesOrders,
     expenses,
-    payrollRecords,
     filter: analyticsFilter,
   })
 
@@ -358,16 +348,17 @@ export default function ExecutiveDashboard() {
     0
   )
 
-  const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
-  const netProfit = totalRevenue - totalExpenses
-  const profitMargin = totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 100) : 0
+  const periodRev = cashTransactions.length > 0 ? cashflowAnalytics.kpis.storeRevenue : totalRevenue
+  const periodExp = cashTransactions.length > 0 ? cashflowAnalytics.kpis.trueOperatingOutflows : expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
+  const netProfit = periodRev - periodExp
+  const profitMargin = periodRev > 0 ? Math.round((netProfit / periodRev) * 100) : 0
   const healthScore = Math.max(
     25,
     Math.min(
       99,
       50 +
-        (profitMargin >= 30 ? 30 : profitMargin > 0 ? 15 : totalRevenue === 0 && totalExpenses === 0 ? 10 : -20) +
-        (totalRevenue > 10000 ? 15 : totalRevenue > 0 ? 5 : 0) -
+        (profitMargin >= 30 ? 30 : profitMargin > 0 ? 15 : periodRev === 0 && periodExp === 0 ? 10 : -20) +
+        (periodRev > 10000 ? 15 : periodRev > 0 ? 5 : 0) -
         (accountsReceivable > 25000 ? 15 : 0)
     )
   )
@@ -380,18 +371,14 @@ export default function ExecutiveDashboard() {
     ['Completed', 'Delivered', 'Done'].includes(j.stage_status)
   )
 
-  // 3. Inventory — Low stock warnings (items with active positive stock running low at or below reorder threshold)
+  // 3. Inventory — Low stock warnings
   const lowStockItems = products.filter((p) => {
     const stock = Number(p.stock_quantity) || 0
     const reorder = Number(p.reorder_level) || 10
     return stock > 0 && stock <= reorder
   })
 
-  // 4. Payroll
-  const totalPayrollBudget = payrollRecords.reduce((sum, r) => sum + (Number(r.total_net_pay) || 0), 0)
-  const pendingPayrollCount = payrollRecords.filter((r) => r.status === 'Pending').length
-
-  // 5. Build Unified Recent Activity
+  // 4. Build Unified Recent Activity
   const activities: ActivityItem[] = []
 
   // Add recent sales
@@ -446,114 +433,70 @@ export default function ExecutiveDashboard() {
     })
   })
 
-  // Add recent payroll disbursement
-  payrollRecords.slice(0, 2).forEach((pr) => {
-    activities.push({
-      id: `pr-${pr.id}`,
-      type: 'payroll',
-      title: `Payroll: ${pr.staff_name}`,
-      subtitle: `${pr.role.replace('_', ' ')} • Net Pay: ${fmt(pr.total_net_pay)} (${pr.payment_method})`,
-      timestamp: new Date(pr.created_at).toLocaleDateString([], { month: 'short', day: 'numeric' }),
-      statusBadge: {
-        label: pr.status,
-        colorClass:
-          pr.status === 'Paid'
-            ? 'bg-emerald-100 text-emerald-800'
-            : 'bg-blue-100 text-blue-800',
-      },
-      href: '/payroll',
-    })
-  })
-
   // Seed default activities if fresh database
   if (activities.length === 0) {
     activities.push(
       {
         id: 'seed-1',
         type: 'sale',
-        title: 'Sales Order #SO-2026-001',
-        subtitle: 'Boutique Store Signage — Print & Mount • ₱45,000.00',
-        timestamp: '10:30 AM',
-        statusBadge: { label: 'Paid', colorClass: 'bg-emerald-100 text-emerald-800' },
+        title: 'Orders & Quotes Ready',
+        subtitle: 'Create a customer quote or ring up walk-in orders anytime',
+        timestamp: 'Live',
+        statusBadge: { label: 'Ready', colorClass: 'bg-emerald-100 text-emerald-800' },
         href: '/sales',
       },
       {
         id: 'seed-2',
         type: 'job',
-        title: 'Job Order #JO-1049 (UV Flatbed)',
-        subtitle: 'Acrylic backlit signage fabrication • Stage: In Production',
-        timestamp: '11:15 AM',
-        statusBadge: { label: 'In Production', colorClass: 'bg-violet-100 text-violet-800' },
+        title: 'Print Shop Floor Board',
+        subtitle: 'Track Design, Printing, Sewing, and Ready for Pickup tickets',
+        timestamp: 'Live',
+        statusBadge: { label: 'Active', colorClass: 'bg-violet-100 text-violet-800' },
         href: '/production',
-      },
-      {
-        id: 'seed-3',
-        type: 'payroll',
-        title: 'Payroll Disbursed — Maria Santos',
-        subtitle: 'Store Manager • October Salary ₱22,140 via GCash',
-        timestamp: 'Yesterday',
-        statusBadge: { label: 'Disbursed', colorClass: 'bg-blue-100 text-blue-800' },
-        href: '/payroll',
-      },
-      {
-        id: 'seed-4',
-        type: 'inventory',
-        title: 'Stock Adjustment: Glossy Vinyl (50m)',
-        subtitle: 'Received 20 rolls at Main Warehouse',
-        timestamp: 'Nov 03',
-        statusBadge: { label: 'Restocked', colorClass: 'bg-zinc-100 text-zinc-800' },
-        href: '/inventory',
       }
     )
   }
 
-  // Quick navigation items
+  // Quick navigation items (MultiPrint plain-English flow)
   const quickActions = [
     {
-      label: 'Open Cashier POS',
-      desc: 'Point of sale terminal',
+      label: 'Open POS Counter',
+      desc: 'Walk-in sales & receipts',
       href: '/pos',
       icon: Receipt,
       color: 'bg-rose-50 text-rose-700 hover:bg-rose-100 border-rose-200',
     },
     {
-      label: 'Create Sales Order',
-      desc: 'Quote & invoice client',
-      href: '/sales',
+      label: 'New Order / Quote',
+      desc: 'Create quote & convert',
+      href: '/sales?new=true',
       icon: ShoppingCart,
       color: 'bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-200',
     },
     {
-      label: 'Dispatch Job Order',
-      desc: 'Send artwork to queue',
+      label: 'Start Print Job',
+      desc: 'Send order to workshop',
       href: '/production',
       icon: Layers,
       color: 'bg-violet-50 text-violet-700 hover:bg-violet-100 border-violet-200',
     },
     {
-      label: 'Adjust Inventory',
-      desc: 'Restock or add product',
+      label: 'Cash Paid Out / Drop',
+      desc: 'Couriers, sewers & bank',
+      href: '/cash-management',
+      icon: Wallet,
+      color: 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200',
+    },
+    {
+      label: 'Check Products & Stock',
+      desc: 'Update branch shelf counts',
       href: '/inventory',
       icon: Package,
       color: 'bg-amber-50 text-amber-700 hover:bg-amber-100 border-amber-200',
     },
     {
-      label: 'Process Payroll',
-      desc: 'Log DTR & issue salaries',
-      href: '/payroll',
-      icon: Wallet,
-      color: 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200',
-    },
-    {
-      label: 'Record Expense',
-      desc: 'Log business purchase',
-      href: '/financials',
-      icon: DollarSign,
-      color: 'bg-rose-50 text-rose-700 hover:bg-rose-100 border-rose-200',
-    },
-    {
-      label: 'Register Customer',
-      desc: 'New client credit account',
+      label: 'Find Customer / Points',
+      desc: `${customerCount.toLocaleString()} client profiles`,
       href: '/customers',
       icon: Users,
       color: 'bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border-cyan-200',
@@ -562,13 +505,13 @@ export default function ExecutiveDashboard() {
 
   // Module health summary cards
   const moduleHub = [
-    { label: 'CRM / Customers', count: `${customers.length} clients`, href: '/customers', status: 'Live' },
-    { label: 'Sales & Quotes', count: `${salesOrders.length} orders`, href: '/sales', status: 'Live' },
-    { label: 'Production Queue', count: `${jobOrders.length} jobs`, href: '/production', status: 'Live' },
-    { label: 'Multi-Store Catalog', count: `${products.length.toLocaleString()} items`, href: '/inventory', status: 'Live' },
-    { label: 'Financials & P&L', count: `${expenses.length} expenses`, href: '/financials', status: 'Live' },
-    { label: 'Attendance & Payroll', count: `${payrollRecords.length} records`, href: '/payroll', status: 'Live' },
-    { label: 'Supabase Cloud', count: 'Online & synced', href: '#', status: 'Connected' },
+    { label: 'Customers', count: `${customerCount.toLocaleString()} profiles`, href: '/customers', status: 'Live' },
+    { label: 'Orders & Quotes', count: `${salesOrders.length} orders`, href: '/sales', status: 'Live' },
+    { label: 'Print Jobs', count: `${jobOrders.length} jobs`, href: '/production', status: 'Live' },
+    { label: 'Products & Stock', count: `${products.length.toLocaleString()} items`, href: '/inventory', status: 'Live' },
+    { label: 'Suppliers & POs', count: 'Sewers & Restock', href: '/purchasing', status: 'Live' },
+    { label: 'Cash & Bank', count: `${cashAccounts.length} accounts`, href: '/cash-management', status: 'Live' },
+    { label: 'Profit & Reports', count: cashflowAnalytics.periodLabel, href: '/financials', status: 'Live' },
   ]
 
   return (
@@ -580,7 +523,7 @@ export default function ExecutiveDashboard() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold">Access Restricted</p>
             <p className="text-xs text-amber-700">
-              Financials and Payroll modules are strictly restricted to Admin and Accountant roles. Your current user profile does not have authorization to access that section.
+              Your current profile does not have permission to view Profit &amp; Reports or System History. Ask an Administrator if you need access.
             </p>
           </div>
         </div>
@@ -590,10 +533,10 @@ export default function ExecutiveDashboard() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-900">
-            Executive Dashboard
+            Store Home Overview
           </h1>
           <p className="mt-0.5 text-xs sm:text-sm text-zinc-500">
-            Real-time operational intelligence across sales, production, inventory, and finance.
+            Everything for your print shop in one clear view — orders, cash drawer, print jobs, and profit.
           </p>
         </div>
 
@@ -617,7 +560,34 @@ export default function ExecutiveDashboard() {
         </div>
       </div>
 
-      {/* ── AI Executive Business Health Advisor ─────────────────────────── */}
+      {/* ── MultiPrint-Style Guided Daily Workflow Bar ────────────────────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { step: 'Step 1 · Take Order', title: 'New Quote or POS Sale', sub: 'Price shirts, prints & shipping', href: '/sales?new=true', badge: 'bg-blue-100 text-blue-700', hover: 'hover:border-blue-300' },
+          { step: 'Step 2 · Produce', title: 'Print & Sewer Board', sub: `${activeJobs.length} active print job(s)`, href: '/production', badge: 'bg-violet-100 text-violet-700', hover: 'hover:border-violet-300' },
+          { step: 'Step 3 · Collect Cash', title: 'Collect Remaining Balance', sub: `${fmt(accountsReceivable)} unpaid orders`, href: '/sales', badge: 'bg-emerald-100 text-emerald-700', hover: 'hover:border-emerald-300' },
+          { step: 'Step 4 · Close Day', title: 'Drawer Paid Out & Z-Read', sub: `${fmt(primaryTillBalance)} in active drawer`, href: '/cash-management', badge: 'bg-amber-100 text-amber-800', hover: 'hover:border-amber-300' },
+        ].map((card) => (
+          <Link
+            key={card.title}
+            href={card.href}
+            className={cn(
+              'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:shadow-md active:scale-[0.99] flex flex-col justify-between gap-1.5',
+              card.hover
+            )}
+          >
+            <span className={cn('self-start rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider', card.badge)}>
+              {card.step}
+            </span>
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900">{card.title}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">{card.sub}</p>
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      {/* ── Store Health Summary Card ─────────────────────────── */}
       <div className="rounded-2xl border border-indigo-200 bg-linear-to-r from-indigo-50/90 via-white to-blue-50/90 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -626,7 +596,7 @@ export default function ExecutiveDashboard() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-zinc-900">AI Business Health Rating</span>
+                <span className="text-sm font-bold text-zinc-900">Store Health ({cashflowAnalytics.periodLabel})</span>
                 <span
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold border ${
                     healthScore >= 75
@@ -637,17 +607,17 @@ export default function ExecutiveDashboard() {
                   }`}
                 >
                   {healthScore >= 75
-                    ? '🟢 Excellent Health'
+                    ? '🟢 Strong Profit'
                     : healthScore >= 50
-                    ? '🟡 Stable / Break-Even'
+                    ? '🟡 Steady / Break-Even'
                     : '🔴 Needs Attention'}{' '}
-                  · Score: {healthScore}/100
+                  · {healthScore}/100
                 </span>
               </div>
               <p className="text-xs text-zinc-600 mt-0.5">
                 {netProfit >= 0
-                  ? `Net Operating Profit: +${fmt(netProfit)} (${profitMargin}% margin) · Revenue: ${fmt(totalRevenue)} · Overhead: ${fmt(totalExpenses)}`
-                  : `Operating Deficit: ${fmt(netProfit)} · Overhead: ${fmt(totalExpenses)} exceeds Revenue: ${fmt(totalRevenue)}`}
+                  ? `Store Profit: +${fmt(netProfit)} (${profitMargin}% margin) · Money In: ${fmt(periodRev)} · Store Costs: ${fmt(periodExp)}`
+                  : `Store Deficit: ${fmt(netProfit)} · Store Costs (${fmt(periodExp)}) exceeded Money In (${fmt(periodRev)})`}
               </p>
             </div>
           </div>
@@ -658,7 +628,7 @@ export default function ExecutiveDashboard() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-2xs hover:bg-indigo-50 transition active:scale-95"
             >
               <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
-              <span>P&L & Visual Reports →</span>
+              <span>Profit &amp; Reports →</span>
             </Link>
             <Link
               href="/help"
@@ -810,14 +780,12 @@ export default function ExecutiveDashboard() {
                         act.type === 'sale' && 'bg-blue-100 text-blue-700',
                         act.type === 'job' && 'bg-violet-100 text-violet-700',
                         act.type === 'inventory' && 'bg-amber-100 text-amber-700',
-                        act.type === 'payroll' && 'bg-emerald-100 text-emerald-700',
                         act.type === 'customer' && 'bg-cyan-100 text-cyan-700'
                       )}
                     >
                       {act.type === 'sale' && <ShoppingCart className="h-4 w-4" />}
                       {act.type === 'job' && <Layers className="h-4 w-4" />}
                       {act.type === 'inventory' && <Package className="h-4 w-4" />}
-                      {act.type === 'payroll' && <Wallet className="h-4 w-4" />}
                       {act.type === 'customer' && <Users className="h-4 w-4" />}
                     </div>
                     <div className="min-w-0">
@@ -848,7 +816,7 @@ export default function ExecutiveDashboard() {
 
           <div className="mt-auto border-t border-zinc-100 bg-zinc-50 px-6 py-3 text-center">
             <p className="text-[11px] text-zinc-500">
-              Aggregated across Sales, Production Queue, Inventory, and Payroll tables
+              Live feed across Orders, Print Jobs, Stock &amp; Cash Drawer
             </p>
           </div>
         </div>
@@ -951,9 +919,9 @@ export default function ExecutiveDashboard() {
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
           <div>
-            <h2 className="text-sm font-bold text-slate-800">Integrated System Modules</h2>
+            <h2 className="text-sm font-bold text-slate-800">All Shop Sections</h2>
             <p className="text-xs text-slate-500">
-              Direct access to all 7 core ERP operational subsystems.
+              Jump straight to any workspace in 1 click.
             </p>
           </div>
           <span className="mt-2 sm:mt-0 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">

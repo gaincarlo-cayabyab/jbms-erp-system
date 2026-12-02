@@ -5,7 +5,7 @@ import { SkeletonStatCards, Skeleton } from '@/components/ui/skeleton'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'Executive Dashboard | JAPA Global',
+  title: 'Home Overview | JAPA Global',
   description: 'Executive management portal with real-time analytics across all business operations in JAPA Global — Enterprise Operations.',
 }
 

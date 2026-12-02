@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { recordCashTransaction } from '@/app/actions/cash'
-import { recordPayroll } from '@/lib/payroll/payroll-service'
 import type { AccountingBucket } from '@/types/cash'
 import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 import { soundEffects } from '@/lib/sound-effects'
@@ -45,7 +44,7 @@ interface DrawerCashInOutModalProps {
 const OUTFLOW_CATEGORIES: { name: string; icon: React.ComponentType<{ className?: string }>; sublabel: string; bucket: AccountingBucket }[] = [
   { name: 'Courier & Shipping Dispatch',      icon: Truck,       sublabel: 'Lalamove, Grab, J&T, Bus', bucket: 'operating_outflow' },
   { name: 'Subcontractor / Sewer Fees',       icon: Scissors,    sublabel: 'Somera, Daisy, Piece Rate', bucket: 'operating_outflow' },
-  { name: 'Staff Cash Advance / Payroll',     icon: UserCheck,   sublabel: 'Employee CA / Salary',      bucket: 'operating_outflow' },
+  { name: 'Staff Cash Advance / Payroll',     icon: UserCheck,   sublabel: 'Staff CA / Wages / Salary',  bucket: 'operating_outflow' },
   { name: 'Staff Performance Incentive',      icon: Award,       sublabel: 'Quota / Rush Bonus',        bucket: 'operating_outflow' },
   { name: 'Materials & Supplies',             icon: Package,     sublabel: 'Fabrics, Inks, Apparel',    bucket: 'operating_outflow' },
   { name: 'Transportation & Store Errands',   icon: Car,         sublabel: 'Tricycle / Fuel / Fare',    bucket: 'operating_outflow' },
@@ -82,7 +81,6 @@ export default function DrawerCashInOutModal({
   const [notes, setNotes] = useState('')
   const [staffName, setStaffName] = useState('')
   const [dispatchVehicle, setDispatchVehicle] = useState('motorcycle')
-  const [syncPayrollCa, setSyncPayrollCa] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [targetDrawerId, setTargetDrawerId] = useState(drawerId || '')
   const [liveDrawerBalance, setLiveDrawerBalance] = useState(currentBalance)
@@ -95,7 +93,6 @@ export default function DrawerCashInOutModal({
     setNotes('')
     setStaffName('')
     setDispatchVehicle('motorcycle')
-    setSyncPayrollCa(true)
     setSubmitting(false)
 
     async function loadMeta() {
@@ -236,34 +233,7 @@ export default function DrawerCashInOutModal({
         }
       }
 
-      // 3. Optionally sync Staff CA / Incentive to Payroll ledger
-      if (
-        syncPayrollCa &&
-        mode === 'outflow' &&
-        staffName.trim() &&
-        (selectedCategoryName === 'Staff Cash Advance / Payroll' ||
-          selectedCategoryName === 'Staff Performance Incentive')
-      ) {
-        try {
-          const todayIso = new Date().toISOString().split('T')[0]
-          await recordPayroll({
-            staff_name: staffName.trim(),
-            role: 'Production_Staff',
-            branch: cleanBranch === 'manila_branch' ? 'North' : 'Main',
-            daily_rate: numericAmount,
-            days_worked: 1,
-            overtime_hours: 0,
-            overtime_rate: 0,
-            deductions: 0,
-            status: 'Paid',
-            pay_period_start: todayIso,
-            pay_period_end: todayIso,
-            payment_method: 'Cash',
-          })
-        } catch (payErr) {
-          console.warn('Could not sync Staff CA to payroll:', payErr)
-        }
-      }
+      // 3. No separate Payroll module (staff CA & wages stay tracked cleanly in Cash Journal & Expenses)
 
       soundEffects.success()
       toast.success(
@@ -499,18 +469,6 @@ export default function DrawerCashInOutModal({
                   }
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
-                {(selectedCategoryName === 'Staff Cash Advance / Payroll' ||
-                  selectedCategoryName === 'Staff Performance Incentive') && (
-                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={syncPayrollCa}
-                      onChange={(e) => setSyncPayrollCa(e.target.checked)}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Also record in Attendance &amp; Payroll Cash Advance ledger</span>
-                  </label>
-                )}
               </div>
             )}
 

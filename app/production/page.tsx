@@ -4,7 +4,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'Production Queue & Job Orders',
+  title: 'Print Jobs | JAPA Global',
   description: 'Track manufacturing workflow, job order stages, and printing queues in JAPA Global — Enterprise Operations.',
 }
 

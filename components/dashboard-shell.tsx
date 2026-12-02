@@ -26,20 +26,19 @@ function AccessDeniedNotifier() {
 
 // Map pathnames → readable breadcrumb titles
 const BREADCRUMB_MAP: Record<string, string> = {
-  '/': 'Executive Dashboard',
-  '/pos': 'Cashier / POS Terminal',
-  '/customers': 'CRM / Customers',
-  '/crm': 'CRM / Customers',
-  '/sales': 'Sales & Quotations',
-  '/production': 'Production Queue & Job Orders',
-  '/inventory': 'Multi-Store Inventory',
-  '/transfers': 'Inter-Branch Stock Transfers',
-  '/purchasing': 'Purchasing, Suppliers & Subcontractors',
-  '/cash-management': 'Cash Management & Treasury',
-  '/financials': 'Financials & Expenses',
-  '/payroll': 'Attendance & Payroll',
-  '/audit': 'System Security & Audit Logs',
-  '/help': 'Help & Knowledge Base',
+  '/': 'Home Overview',
+  '/pos': 'POS Counter',
+  '/customers': 'Customers',
+  '/crm': 'Customers',
+  '/sales': 'Orders & Quotes',
+  '/production': 'Print Jobs',
+  '/inventory': 'Products & Stock',
+  '/transfers': 'Branch Stock Transfers',
+  '/purchasing': 'Suppliers & Transfers',
+  '/cash-management': 'Cash & Bank',
+  '/financials': 'Profit & Reports',
+  '/audit': 'Activity History',
+  '/help': 'Help Guide',
 }
 
 export default function DashboardShell({ children }: { children: React.ReactNode }) {

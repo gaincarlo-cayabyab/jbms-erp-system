@@ -3,7 +3,7 @@ import POSView from '@/components/pos/pos-view'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'Cashier / POS',
+  title: 'POS Counter | JAPA Global',
 }
 
 export default function POSPage() {

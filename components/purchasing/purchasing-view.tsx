@@ -6,6 +6,8 @@ import { useBranch } from '@/lib/branch-context'
 import { toast } from 'sonner'
 import { soundEffects } from '@/lib/sound-effects'
 import ShippingVehiclePicker, { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import TablePagination from '@/components/ui/table-pagination'
+import StockTransfersView from '@/components/transfers/stock-transfers-view'
 import type {
   Supplier,
   SupplierType,
@@ -71,13 +73,14 @@ export default function PurchasingView() {
   const { activeBranchId } = useBranch()
   const defaultBranch = activeBranchId === 'manila_branch' ? 'manila_branch' : 'dagupan_main'
 
-  const [activeTab, setActiveTab] = useState<'pos' | 'sewers' | 'suppliers'>('pos')
+  const [activeTab, setActiveTab] = useState<'pos' | 'sewers' | 'suppliers' | 'transfers'>('pos')
   const [loading, setLoading] = useState(true)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([])
   const [catalog, setCatalog] = useState<CatalogMini[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [poPage, setPoPage] = useState(1)
 
   // Create PO Modal
   const [createPoOpen, setCreatePoOpen] = useState(false)
@@ -169,6 +172,15 @@ export default function PurchasingView() {
       )
     })
   }, [purchaseOrders, activeBranchId, activeTab, statusFilter, searchQuery])
+
+  useEffect(() => {
+    setPoPage(1)
+  }, [activeBranchId, activeTab, statusFilter, searchQuery])
+
+  const pagedPOs = useMemo(() => {
+    const start = (poPage - 1) * 20
+    return filteredPOs.slice(start, start + 20)
+  }, [filteredPOs, poPage])
 
   const filteredSuppliers = useMemo(() => {
     const q = searchQuery.toLowerCase().trim()
@@ -398,14 +410,14 @@ export default function PurchasingView() {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-black tracking-tight text-slate-900">
-              Purchasing, Suppliers &amp; Subcontractors
+              Suppliers &amp; Transfers
             </h1>
             <span className="rounded-full bg-cyan-100 px-2.5 py-0.5 text-xs font-bold text-cyan-800">
-              MultiPrint Supply &amp; Sewer Ledger
+              Restock, Sewers &amp; Branch Transfers
             </span>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
-            Restock apparel &amp; consumables with weighted-average cost updates and settle Dagupan sewer piece-rate payouts.
+            Restock shirts and inks from suppliers, record Dagupan sewer payouts, and move stock between branches.
           </p>
         </div>
 
@@ -483,8 +495,9 @@ export default function PurchasingView() {
           <div className="flex items-center gap-1">
             {[
               { id: 'pos', label: `Purchase Orders (${purchaseOrders.length})`, icon: ShoppingBag },
-              { id: 'sewers', label: 'Subcontractor / Sewer Payables', icon: Scissors },
+              { id: 'sewers', label: 'Sewer Payouts', icon: Scissors },
               { id: 'suppliers', label: `Suppliers & Sewers (${suppliers.length})`, icon: Users },
+              { id: 'transfers', label: 'Branch Stock Transfers', icon: Truck },
             ].map((t) => {
               const Icon = t.icon
               const active = activeTab === t.id
@@ -549,14 +562,14 @@ export default function PurchasingView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredPOs.length === 0 ? (
+                {pagedPOs.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
-                      No purchase orders or subcontractor jobs found for this filter.
+                      No purchase orders or sewer payouts found for this filter.
                     </td>
                   </tr>
                 ) : (
-                  filteredPOs.map((po) => {
+                  pagedPOs.map((po) => {
                     const due = Math.max(0, Number(po.total_amount) - Number(po.amount_paid || 0))
                     return (
                       <tr key={po.id} className="hover:bg-slate-50/70">
@@ -624,6 +637,20 @@ export default function PurchasingView() {
                 )}
               </tbody>
             </table>
+            <TablePagination
+              currentPage={poPage}
+              totalItems={filteredPOs.length}
+              pageSize={20}
+              onPageChange={setPoPage}
+              itemLabel="orders"
+            />
+          </div>
+        )}
+
+        {/* Branch Stock Transfers Embedded View */}
+        {activeTab === 'transfers' && (
+          <div className="p-4 sm:p-6">
+            <StockTransfersView />
           </div>
         )}
 

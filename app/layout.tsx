@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     template: "%s | JAPA Core ERP",
   },
   description:
-    "Enterprise Resource Planning System for JAPA Global Trading — Multi-store CRM, 7-Stage Production, Inventory, Financials & Payroll",
+    "Enterprise Resource Planning System for JAPA Global Trading — POS, Orders & Quotes, 7-Stage Print Shop, Stock, Suppliers & Cashflow Analytics",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

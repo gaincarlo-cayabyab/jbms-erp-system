@@ -7,15 +7,14 @@ import { toast } from 'sonner'
 import DashboardShell from '@/components/dashboard-shell'
 import FinancialsSummaryCards from './financials-summary-cards'
 import FinancialsChartsAndAdvisor from './financials-charts-and-advisor'
+import TablePagination from '@/components/ui/table-pagination'
 import ExpenseFormModal from './expense-form-modal'
 import { createClient } from '@/lib/supabase/client'
 import { getExpenses, removeExpense } from '@/lib/financials/expense-service'
-import { getPayrollRecords } from '@/lib/payroll/payroll-service'
 import { useBranch } from '@/lib/branch-context'
 import { Expense } from '@/types/financials'
 import { SalesOrder } from '@/types/sales'
 import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
-import type { PayrollRecord } from '@/types/payroll'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import CollectBalanceModal from '@/components/sales/collect-balance-modal'
@@ -54,13 +53,14 @@ export default function FinancialsView() {
   const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([])
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
   const [reconciliations, setReconciliations] = useState<CashReconciliation[]>([])
-  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([])
   const [posSalesTotal, setPosSalesTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [isUsingMockNotice, setIsUsingMockNotice] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('all')
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all')
+  const [incomePage, setIncomePage] = useState(1)
+  const [expensePage, setExpensePage] = useState(1)
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false)
   const [collectOrder, setCollectOrder] = useState<SalesOrder | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -92,7 +92,7 @@ export default function FinancialsView() {
     try {
       const supabase = createClient()
 
-      const [soRes, expRes, txRes, accRes, recRes, payList] = await Promise.all([
+      const [soRes, expRes, txRes, accRes, recRes] = await Promise.all([
         supabase
           .from('sales_orders')
           .select('*, customers(*), items:sales_order_items(*)')
@@ -106,7 +106,6 @@ export default function FinancialsView() {
           .limit(1000),
         supabase.from('cash_accounts').select('*').eq('is_active', true),
         supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(100),
-        getPayrollRecords(),
       ])
 
       if (soRes.error) console.warn('Sales orders error:', soRes.error.message)
@@ -122,7 +121,6 @@ export default function FinancialsView() {
       setCashTransactions(txList)
       setCashAccounts((accRes.data as CashAccount[]) || [])
       setReconciliations((recRes.data as CashReconciliation[]) || [])
-      setPayrollRecords(payList || [])
 
       const totalPos = txList
         .filter((t) => t.source_module === 'pos' && t.flow_type === 'inflow' && t.status === 'completed')
@@ -237,10 +235,9 @@ export default function FinancialsView() {
       reconciliations,
       salesOrders,
       expenses,
-      payrollRecords,
       filter: analyticsFilter,
     })
-  }, [cashTransactions, cashAccounts, reconciliations, salesOrders, expenses, payrollRecords, analyticsFilter])
+  }, [cashTransactions, cashAccounts, reconciliations, salesOrders, expenses, analyticsFilter])
 
   // Filtered Income (Sales Orders)
   const filteredIncome = useMemo(() => {
@@ -282,6 +279,20 @@ export default function FinancialsView() {
     })
   }, [expenses, searchQuery, expenseCategoryFilter])
 
+  const PAGE_SIZE = 20
+
+  const pagedIncome = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(filteredIncome.length / PAGE_SIZE))
+    const safePage = Math.min(incomePage, totalPages)
+    return filteredIncome.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  }, [filteredIncome, incomePage])
+
+  const pagedExpenses = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(filteredExpenses.length / PAGE_SIZE))
+    const safePage = Math.min(expensePage, totalPages)
+    return filteredExpenses.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  }, [filteredExpenses, expensePage])
+
   // Categories list for filter
   const expenseCategories = useMemo(() => {
     const set = new Set<string>()
@@ -314,14 +325,14 @@ export default function FinancialsView() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                Financials & Expense Management
+                Profit &amp; Reports
               </h1>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Module 4
+                Monthly Summary
               </span>
             </div>
             <p className="mt-1 text-sm text-zinc-500">
-              Track collected revenue, operational expenditures, disbursement vouchers, and cash flow.
+              See how much your shop earned, spent on supplies and bills, and netted each month.
             </p>
           </div>
 
@@ -402,7 +413,7 @@ export default function FinancialsView() {
                 }`}
               >
                 <ArrowUpRight className="h-4 w-4 text-emerald-600" />
-                <span>Income / Sales Orders ({salesOrders.length})</span>
+                <span>Sales Income ({salesOrders.length})</span>
               </button>
 
               <button
@@ -410,6 +421,7 @@ export default function FinancialsView() {
                 onClick={() => {
                   setActiveTab('expenses')
                   setSearchQuery('')
+                  setExpensePage(1)
                 }}
                 className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
                   activeTab === 'expenses'
@@ -418,7 +430,7 @@ export default function FinancialsView() {
                 }`}
               >
                 <ArrowDownRight className="h-4 w-4 text-rose-600" />
-                <span>Operating Expenses ({expenses.length})</span>
+                <span>Shop Expenses ({expenses.length})</span>
               </button>
 
               <button
@@ -431,7 +443,7 @@ export default function FinancialsView() {
                 }`}
               >
                 <Sparkles className="h-4 w-4 text-indigo-600" />
-                <span>P&L, AI Advisor & Visual Reports</span>
+                <span>Profit Summary &amp; Charts</span>
               </button>
             </div>
 
@@ -443,7 +455,11 @@ export default function FinancialsView() {
                   <input
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value)
+                      setIncomePage(1)
+                      setExpensePage(1)
+                    }}
                     placeholder={
                       activeTab === 'income'
                         ? 'Search income by order # or customer...'
@@ -454,7 +470,11 @@ export default function FinancialsView() {
                   {searchQuery && (
                     <button
                       type="button"
-                      onClick={() => setSearchQuery('')}
+                      onClick={() => {
+                        setSearchQuery('')
+                        setIncomePage(1)
+                        setExpensePage(1)
+                      }}
                       className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-600"
                     >
                       <X className="h-4 w-4" />
@@ -468,7 +488,10 @@ export default function FinancialsView() {
                       <Filter className="h-3.5 w-3.5 text-zinc-400" />
                       <select
                         value={paymentStatusFilter}
-                        onChange={(e) => setPaymentStatusFilter(e.target.value)}
+                        onChange={(e) => {
+                          setPaymentStatusFilter(e.target.value)
+                          setIncomePage(1)
+                        }}
                         className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                       >
                         <option value="all">All Payment Statuses</option>
@@ -483,7 +506,10 @@ export default function FinancialsView() {
                       <Filter className="h-3.5 w-3.5 text-zinc-400" />
                       <select
                         value={expenseCategoryFilter}
-                        onChange={(e) => setExpenseCategoryFilter(e.target.value)}
+                        onChange={(e) => {
+                          setExpenseCategoryFilter(e.target.value)
+                          setExpensePage(1)
+                        }}
                         className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                       >
                         <option value="all">All Expense Categories</option>
@@ -503,6 +529,8 @@ export default function FinancialsView() {
                         setSearchQuery('')
                         setPaymentStatusFilter('all')
                         setExpenseCategoryFilter('all')
+                        setIncomePage(1)
+                        setExpensePage(1)
                       }}
                       className="text-xs text-blue-600 hover:text-blue-800 font-medium px-2 py-1"
                     >
@@ -542,8 +570,8 @@ export default function FinancialsView() {
                         <td className="px-6 py-4 text-center"><div className="h-4 w-16 rounded bg-zinc-200 mx-auto" /></td>
                       </tr>
                     ))
-                  ) : filteredIncome.length > 0 ? (
-                    filteredIncome.map((order) => {
+                  ) : pagedIncome.length > 0 ? (
+                    pagedIncome.map((order) => {
                       const isPaid = order.payment_status === 'Paid'
                       return (
                         <tr key={order.id} className="hover:bg-zinc-50/70 transition-colors">
@@ -618,12 +646,18 @@ export default function FinancialsView() {
                   )}
                 </tbody>
               </table>
-              <div className="border-t border-zinc-200 px-6 py-3 bg-zinc-50/50 text-xs text-zinc-500 flex justify-between">
-                <span>Showing {filteredIncome.length} of {salesOrders.length} sales orders</span>
-                <span className="font-semibold text-emerald-700">
-                  Total Realized: {formatCurrency(metrics.grossRevenue)}
-                </span>
-              </div>
+              <TablePagination
+                currentPage={incomePage}
+                totalItems={filteredIncome.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setIncomePage}
+                itemLabel="sales orders"
+                rightSlot={
+                  <span className="font-semibold text-emerald-700">
+                    Total Realized: {formatCurrency(metrics.grossRevenue)}
+                  </span>
+                }
+              />
             </div>
           )}
 
@@ -657,8 +691,8 @@ export default function FinancialsView() {
                         <td className="px-6 py-4 text-center"><div className="h-6 w-8 rounded bg-zinc-200 mx-auto" /></td>
                       </tr>
                     ))
-                  ) : filteredExpenses.length > 0 ? (
-                    filteredExpenses.map((exp) => (
+                  ) : pagedExpenses.length > 0 ? (
+                    pagedExpenses.map((exp) => (
                       <tr key={exp.id} className="hover:bg-zinc-50/70 transition-colors">
                         <td className="px-6 py-4">
                           <span className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-800">
@@ -704,12 +738,18 @@ export default function FinancialsView() {
                   )}
                 </tbody>
               </table>
-              <div className="border-t border-zinc-200 px-6 py-3 bg-zinc-50/50 text-xs text-zinc-500 flex justify-between">
-                <span>Showing {filteredExpenses.length} of {expenses.length} expense items</span>
-                <span className="font-semibold text-rose-700">
-                  Total Disbursed: {formatCurrency(metrics.totalExpenses)}
-                </span>
-              </div>
+              <TablePagination
+                currentPage={expensePage}
+                totalItems={filteredExpenses.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setExpensePage}
+                itemLabel="expense items"
+                rightSlot={
+                  <span className="font-semibold text-rose-700">
+                    Total Disbursed: {formatCurrency(metrics.totalExpenses)}
+                  </span>
+                }
+              />
             </div>
           )}
 

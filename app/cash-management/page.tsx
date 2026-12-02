@@ -4,7 +4,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'Cash Management & Treasury',
+  title: 'Cash & Bank | JAPA Global',
   description: 'Enterprise liquid treasury, cash inflow/outflow vouchers, and register drawer reconciliation.',
 }
 

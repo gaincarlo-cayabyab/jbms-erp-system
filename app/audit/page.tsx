@@ -4,7 +4,7 @@ import AuditLogsView from '@/components/audit/audit-logs-view'
 import { SkeletonModuleView } from '@/components/ui/skeleton'
 
 export const metadata = {
-  title: 'System Audit & Compliance Ledger | JAPA Global',
+  title: 'Activity History | JAPA Global',
   description: 'Enterprise security, multi-branch audit logging and immutable operational tracking.',
 }
 

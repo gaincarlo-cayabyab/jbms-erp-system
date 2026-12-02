@@ -11,13 +11,11 @@ import {
   Layers,
   Package,
   DollarSign,
-  Clock,
   ChevronRight,
   LogOut,
   Lock,
   Receipt,
   Loader2,
-  ArrowLeftRight,
   History,
   Wallet,
   HelpCircle,
@@ -30,125 +28,117 @@ import { performSignOut } from '@/lib/auth'
 import { useAuth } from '@/lib/auth-context'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 
+type NavGroupKey = 'front_desk' | 'shop_stock' | 'money' | 'footer'
+
 interface NavItem {
   label: string
   href: string
   icon: React.ComponentType<{ className?: string }>
+  group: NavGroupKey
   restricted?: boolean
   badge?: string
   badgeClass?: string
   allowedRoles?: string[]
+  alsoActivePrefixes?: string[]
+}
+
+const GROUP_TITLES: Record<Exclude<NavGroupKey, 'footer'>, string> = {
+  front_desk: 'Front Desk',
+  shop_stock: 'Print Shop & Stock',
+  money: 'Money & Reports',
 }
 
 const navItems: NavItem[] = [
-  // ── Core Revenue & Operations ─────────────────────────────────
+  // ── 1. Front Desk ─────────────────────────────────────────────
   {
-    label: 'Dashboard Overview',
+    label: 'Home Overview',
     href: '/',
     icon: LayoutDashboard,
+    group: 'front_desk',
     allowedRoles: ['Admin', 'Manager'],
   },
   {
-    label: 'Sales & Quotations',
-    href: '/sales',
-    icon: ShoppingCart,
-    badge: 'Sales',
-    badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200',
-    allowedRoles: ['Admin', 'Manager'],
-  },
-  {
-    label: 'Cash Management',
-    href: '/cash-management',
-    icon: Wallet,
-    badge: 'Cash',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-    allowedRoles: ['Admin', 'Manager'],
-  },
-  {
-    label: 'Financials & P&L Reports',
-    href: '/financials',
-    icon: DollarSign,
-    restricted: true,
-    badge: 'P&L',
-    badgeClass: 'bg-teal-50 text-teal-700 border border-teal-200',
-    allowedRoles: ['Admin'],
-  },
-  // ── Customer & Inventory ──────────────────────────────────────
-  {
-    label: 'CRM / Customers',
-    href: '/customers',
-    icon: Users,
-    badge: 'CRM',
-    badgeClass: 'bg-blue-50 text-blue-700 border border-blue-200',
-    allowedRoles: ['Admin', 'Manager'],
-  },
-  {
-    label: 'Multi-Store Inventory',
-    href: '/inventory',
-    icon: Package,
-    badge: 'Stock',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-    allowedRoles: ['Admin', 'Manager', 'Inventory', 'Staff'],
-  },
-  {
-    label: 'Stock Transfers (STO)',
-    href: '/transfers',
-    icon: ArrowLeftRight,
-    badge: 'STO',
-    badgeClass: 'bg-blue-50 text-blue-700 border border-blue-200',
-    allowedRoles: ['Admin', 'Manager', 'Inventory'],
-  },
-  {
-    label: 'Purchasing & Suppliers',
-    href: '/purchasing',
-    icon: ShoppingBag,
-    badge: 'POs',
-    badgeClass: 'bg-cyan-50 text-cyan-700 border border-cyan-200',
-    allowedRoles: ['Admin', 'Manager', 'Inventory'],
-  },
-  {
-    label: 'Production Queue',
-    href: '/production',
-    icon: Layers,
-    badge: '7-Stage',
-    badgeClass: 'bg-violet-50 text-violet-700 border border-violet-200',
-    allowedRoles: ['Admin', 'Manager', 'Inventory', 'Staff'],
-  },
-  // ── Admin-Only ────────────────────────────────────────────────
-  {
-    label: 'Attendance & Payroll',
-    href: '/payroll',
-    icon: Clock,
-    restricted: true,
-    badge: 'DTR',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
-    allowedRoles: ['Admin'],
-  },
-  {
-    label: 'Audit & Compliance',
-    href: '/audit',
-    icon: History,
-    restricted: true,
-    badge: 'Audit',
-    badgeClass: 'bg-slate-100 text-slate-700 border border-slate-300',
-    allowedRoles: ['Admin'],
-  },
-  {
-    label: 'Help & Knowledge Base',
-    href: '/help',
-    icon: HelpCircle,
-    badge: 'Guide',
-    badgeClass: 'bg-sky-50 text-sky-700 border border-sky-200',
-    allowedRoles: ['Admin', 'Manager', 'Cashier', 'Inventory', 'Staff'],
-  },
-  // ── POS Terminal (Cashier & Manager only — not Admin) ─────────
-  {
-    label: 'Cashier / POS',
+    label: 'POS Counter',
     href: '/pos',
     icon: Receipt,
+    group: 'front_desk',
     badge: 'POS',
     badgeClass: 'bg-rose-50 text-rose-700 border border-rose-200',
     allowedRoles: ['Manager', 'Cashier'],
+  },
+  {
+    label: 'Orders & Quotes',
+    href: '/sales',
+    icon: ShoppingCart,
+    group: 'front_desk',
+    allowedRoles: ['Admin', 'Manager'],
+  },
+  {
+    label: 'Customers',
+    href: '/customers',
+    icon: Users,
+    group: 'front_desk',
+    badge: '7k+',
+    badgeClass: 'bg-blue-50 text-blue-700 border border-blue-200',
+    allowedRoles: ['Admin', 'Manager'],
+  },
+
+  // ── 2. Print Shop & Stock ─────────────────────────────────────
+  {
+    label: 'Print Jobs',
+    href: '/production',
+    icon: Layers,
+    group: 'shop_stock',
+    allowedRoles: ['Admin', 'Manager', 'Inventory', 'Staff'],
+  },
+  {
+    label: 'Products & Stock',
+    href: '/inventory',
+    icon: Package,
+    group: 'shop_stock',
+    allowedRoles: ['Admin', 'Manager', 'Inventory', 'Staff'],
+  },
+  {
+    label: 'Suppliers & Transfers',
+    href: '/purchasing',
+    icon: ShoppingBag,
+    group: 'shop_stock',
+    alsoActivePrefixes: ['/transfers'],
+    allowedRoles: ['Admin', 'Manager', 'Inventory'],
+  },
+
+  // ── 3. Money & Reports ────────────────────────────────────────
+  {
+    label: 'Cash & Bank',
+    href: '/cash-management',
+    icon: Wallet,
+    group: 'money',
+    allowedRoles: ['Admin', 'Manager'],
+  },
+  {
+    label: 'Profit & Reports',
+    href: '/financials',
+    icon: DollarSign,
+    group: 'money',
+    restricted: true,
+    allowedRoles: ['Admin'],
+  },
+
+  // ── Footer Utility Links ──────────────────────────────────────
+  {
+    label: 'Activity History',
+    href: '/audit',
+    icon: History,
+    group: 'footer',
+    restricted: true,
+    allowedRoles: ['Admin'],
+  },
+  {
+    label: 'Help Guide',
+    href: '/help',
+    icon: HelpCircle,
+    group: 'footer',
+    allowedRoles: ['Admin', 'Manager', 'Cashier', 'Inventory', 'Staff'],
   },
 ]
 
@@ -252,72 +242,114 @@ export default function Sidebar({ userEmail, userInitial, onNavigate }: SidebarP
         </div>
       </div>
 
-      {/* ── Navigation List ──────────────────────────────────────── */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        <div>
-          <p className="mb-2.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-            Operations Modules
-          </p>
-          <ul className="space-y-1">
-            {visibleNavItems.map((item) => {
-              const Icon = item.icon
-              const isActive =
-                pathname === item.href ||
-                (item.href !== '/' && pathname.startsWith(item.href))
+      {/* ── Navigation List (3 Simple MultiPrint Sections) ───────── */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {(['front_desk', 'shop_stock', 'money'] as const).map((groupKey) => {
+          const groupItems = visibleNavItems.filter((item) => item.group === groupKey)
+          if (groupItems.length === 0) return null
 
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={() => {
-                      if (item.href === '/pos') {
-                        requestAppFullscreen()
-                      }
-                      onNavigate?.(item.href)
-                    }}
-                    className={cn(
-                      'group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150',
-                      isActive
-                        ? 'bg-indigo-50 text-indigo-700 border-l-4 border-indigo-600 font-semibold shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 hover:translate-x-1'
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        'h-4 w-4 shrink-0 transition-colors',
-                        isActive
-                          ? 'text-indigo-600'
-                          : 'text-slate-600 group-hover:text-slate-900'
-                      )}
-                    />
-                    <span className="flex-1 truncate">{item.label}</span>
+          return (
+            <div key={groupKey}>
+              <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {GROUP_TITLES[groupKey]}
+              </p>
+              <ul className="space-y-1">
+                {groupItems.map((item) => {
+                  const Icon = item.icon
+                  const isActive =
+                    pathname === item.href ||
+                    (item.href !== '/' && pathname.startsWith(item.href)) ||
+                    Boolean(
+                      item.alsoActivePrefixes?.some((prefix) =>
+                        pathname.startsWith(prefix)
+                      )
+                    )
 
-                    {/* Module Badge Accent */}
-                    {item.badge && (
-                      <span
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => {
+                          if (item.href === '/pos') {
+                            requestAppFullscreen()
+                          }
+                          onNavigate?.(item.href)
+                        }}
                         className={cn(
-                          'rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wide transition-transform group-hover:scale-105',
-                          item.badgeClass
+                          'group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150',
+                          isActive
+                            ? 'bg-indigo-50 text-indigo-700 border-l-4 border-indigo-600 font-semibold shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 hover:translate-x-1'
                         )}
                       >
-                        {item.badge}
-                      </span>
-                    )}
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 shrink-0 transition-colors',
+                            isActive
+                              ? 'text-indigo-600'
+                              : 'text-slate-600 group-hover:text-slate-900'
+                          )}
+                        />
+                        <span className="flex-1 truncate">{item.label}</span>
 
-                    {item.restricted && !isActive && !item.badge && (
-                      <Lock className="h-3.5 w-3.5 text-amber-500/80" />
-                    )}
+                        {item.badge && (
+                          <span
+                            className={cn(
+                              'rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wide transition-transform group-hover:scale-105',
+                              item.badgeClass
+                            )}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
 
-                    {isActive && (
-                      <ChevronRight className="h-4 w-4 text-indigo-500 shrink-0" />
-                    )}
-                  </Link>
-                </li>
+                        {item.restricted && !isActive && !item.badge && (
+                          <Lock className="h-3.5 w-3.5 text-amber-500/80" />
+                        )}
+
+                        {isActive && (
+                          <ChevronRight className="h-4 w-4 text-indigo-500 shrink-0" />
+                        )}
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )
+        })}
+      </nav>
+
+      {/* ── Compact Footer Utilities (Activity History & Help) ─── */}
+      {visibleNavItems.some((item) => item.group === 'footer') && (
+        <div className="px-3 py-2 border-t border-slate-100 bg-slate-50/50 space-y-1">
+          {visibleNavItems
+            .filter((item) => item.group === 'footer')
+            .map((item) => {
+              const Icon = item.icon
+              const isActive = pathname === item.href || pathname.startsWith(item.href)
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => onNavigate?.(item.href)}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                    isActive
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  )}
+                >
+                  <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-indigo-600' : 'text-slate-500')} />
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {item.restricted && !isActive && (
+                    <Lock className="h-3 w-3 text-amber-500/80" />
+                  )}
+                </Link>
               )
             })}
-          </ul>
         </div>
-      </nav>
+      )}
 
       {/* ── Footer: User Card + Sign Out ─────────────────────────── */}
       <div className="p-3 border-t border-slate-200 bg-white">

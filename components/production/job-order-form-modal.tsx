@@ -166,13 +166,13 @@ export default function JobOrderFormModal({
         <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4 bg-zinc-50/70">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-black text-zinc-900">Create Production Job Order</h2>
+              <h2 className="text-lg font-black text-zinc-900">New Print Job Ticket</h2>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-800">
-                Module 8 · 7-Stage
+                Shop Ticket
               </span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Dispatch a work ticket to machine queues, assign operators, and track shop floor progress.
+              Send a job to your print team, assign a staff member, and pick a due date.
             </p>
           </div>
           <button

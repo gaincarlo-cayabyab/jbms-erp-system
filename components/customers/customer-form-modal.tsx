@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { X, User, Phone, Mail, MapPin, Building2, CreditCard, Loader2, AlertCircle, Sparkles } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { useBranch } from '@/lib/branch-context'
 import { Customer, CustomerFormData, CustomerType } from '@/types/customer'
 
 interface CustomerFormModalProps {
@@ -16,11 +17,13 @@ export default function CustomerFormModal({
   onClose,
   onSuccess,
 }: CustomerFormModalProps) {
+  const { activeBranchId } = useBranch()
   const [formData, setFormData] = useState<CustomerFormData>({
     name: '',
     contact_number: '',
     email: '',
     address: '',
+    branch_id: activeBranchId === 'manila_branch' ? 'manila_branch' : 'dagupan_main',
     customer_type: 'Individual',
     allow_credit_terms: false,
     credit_limit: '0',
@@ -72,6 +75,8 @@ export default function CustomerFormModal({
         contact_number: formData.contact_number.trim() || null,
         email: formData.email.trim() || null,
         address: formData.address.trim() || null,
+        branch_id: formData.branch_id || 'dagupan_main',
+        source: 'Manual',
         customer_type: newType,
         loyalty_tier: initialTier,
         allow_credit_terms: Boolean(formData.allow_credit_terms),

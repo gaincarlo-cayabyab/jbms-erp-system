@@ -4,7 +4,10 @@ import { useState } from 'react'
 import { FileSpreadsheet, Printer, CheckCircle2, AlertTriangle, Users, DollarSign } from 'lucide-react'
 import type { MonthlyCashflowAnalytics } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
+import TablePagination from '@/components/ui/table-pagination'
 import { cn } from '@/lib/utils'
+
+const REPORT_PAGE_SIZE = 20
 
 const PHP = (n: number) =>
   new Intl.NumberFormat('en-PH', {
@@ -22,7 +25,11 @@ export default function MonthlyReportsPanel({
   onCollectBalance?: (order: SalesOrder) => void
 }) {
   const [reportTab, setReportTab] = useState<'statement' | 'zread' | 'subcontractors' | 'ar'>('statement')
+  const [zreadPage, setZreadPage] = useState(1)
+  const [arPage, setArPage] = useState(1)
   const { kpis, dailyZReadRows, expenseBreakdown, subcontractorLedger, unpaidOrders, periodLabel } = analytics
+  const pagedZRead = dailyZReadRows.slice((zreadPage - 1) * REPORT_PAGE_SIZE, zreadPage * REPORT_PAGE_SIZE)
+  const pagedUnpaid = unpaidOrders.slice((arPage - 1) * REPORT_PAGE_SIZE, arPage * REPORT_PAGE_SIZE)
 
   const handleExportZReadCsv = () => {
     const headers = [
@@ -217,14 +224,14 @@ export default function MonthlyReportsPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {dailyZReadRows.length === 0 ? (
+              {pagedZRead.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
                     No daily records in {periodLabel}.
                   </td>
                 </tr>
               ) : (
-                dailyZReadRows.map((row) => (
+                pagedZRead.map((row) => (
                   <tr key={row.date} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 font-mono font-bold text-slate-800">{row.date}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">{PHP(row.opening)}</td>
@@ -252,6 +259,13 @@ export default function MonthlyReportsPanel({
               )}
             </tbody>
           </table>
+          <TablePagination
+            currentPage={zreadPage}
+            totalItems={dailyZReadRows.length}
+            pageSize={REPORT_PAGE_SIZE}
+            onPageChange={setZreadPage}
+            itemLabel="days"
+          />
         </div>
       )}
 
@@ -316,14 +330,14 @@ export default function MonthlyReportsPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {unpaidOrders.length === 0 ? (
+              {pagedUnpaid.length === 0 ? (
                 <tr>
                   <td colSpan={onCollectBalance ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                     All customer orders are fully settled — zero open balances!
                   </td>
                 </tr>
               ) : (
-                unpaidOrders.map((o) => {
+                pagedUnpaid.map((o) => {
                   const due = o.balance_due !== undefined && o.balance_due !== null
                     ? Number(o.balance_due)
                     : Math.max(0, Number(o.total_amount) - Number(o.amount_paid || 0))
@@ -356,6 +370,13 @@ export default function MonthlyReportsPanel({
               )}
             </tbody>
           </table>
+          <TablePagination
+            currentPage={arPage}
+            totalItems={unpaidOrders.length}
+            pageSize={REPORT_PAGE_SIZE}
+            onPageChange={setArPage}
+            itemLabel="unpaid orders"
+          />
         </div>
       )}
     </div>

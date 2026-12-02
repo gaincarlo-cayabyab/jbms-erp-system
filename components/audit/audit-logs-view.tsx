@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import TablePagination from '@/components/ui/table-pagination'
 
 export interface AuditLogItem {
   id: string
@@ -63,6 +64,7 @@ export default function AuditLogsView() {
   const [branchFilter, setBranchFilter] = useState('all')
   const [actionFilter, setActionFilter] = useState('all')
   const [activeCategoryTab, setActiveCategoryTab] = useState<'ALL' | 'STO' | 'STOCK' | 'PRICE' | 'SECURITY'>('ALL')
+  const [currentPage, setCurrentPage] = useState(1)
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null)
 
   const fetchAuditLogs = useCallback(async () => {
@@ -153,6 +155,15 @@ export default function AuditLogsView() {
     })
   }, [logs, branchFilter, actionFilter, searchQuery, activeCategoryTab])
 
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [branchFilter, actionFilter, searchQuery, activeCategoryTab])
+
+  const pagedLogs = useMemo(() => {
+    const start = (currentPage - 1) * 20
+    return filteredLogs.slice(start, start + 20)
+  }, [filteredLogs, currentPage])
+
   // Distinct action types for dropdown filter
   const actionTypes = useMemo(() => {
     const set = new Set(logs.map((l) => l.action_type))
@@ -194,17 +205,17 @@ export default function AuditLogsView() {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              System Audit &amp; Compliance Ledger
+              Activity History
             </h1>
             <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-semibold text-white">
-              Module 10 · Audit Ledger
+              Store Change Log
             </span>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-              Immutable Chronological Trail · Level 1
+              Always Saved &amp; Tracked
             </span>
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Immutable chronological record of all multi-branch operations, STO dispatches, overrides, and security events.
+            Complete record of branch stock transfers, price edits, cash drawer counts, and staff logins.
           </p>
         </div>
 
@@ -260,7 +271,7 @@ export default function AuditLogsView() {
           <div className="flex items-start justify-between">
             <div className="min-w-0 flex-1 pr-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
-                STO &amp; LOGISTICS
+                BRANCH TRANSFERS
               </p>
               <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
                 {tabCounts.sto}
@@ -320,7 +331,7 @@ export default function AuditLogsView() {
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         {[
           { id: 'ALL', label: 'ALL EVENTS', count: tabCounts.all },
-          { id: 'STO', label: 'STO TRANSFERS', count: tabCounts.sto },
+          { id: 'STO', label: 'TRANSFERS', count: tabCounts.sto },
           { id: 'STOCK', label: 'STOCK ADJUSTMENTS', count: tabCounts.stock },
           { id: 'PRICE', label: 'PRICE OVERRIDES', count: tabCounts.price },
           { id: 'SECURITY', label: 'SECURITY & SESSIONS', count: tabCounts.security },
@@ -420,7 +431,7 @@ export default function AuditLogsView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
-                {filteredLogs.map((log) => {
+                {pagedLogs.map((log) => {
                   const actionStyle =
                     ACTION_COLORS[log.action_type] || {
                       bg: 'bg-slate-100',
@@ -505,6 +516,13 @@ export default function AuditLogsView() {
                 })}
               </tbody>
             </table>
+            <TablePagination
+              currentPage={currentPage}
+              totalItems={filteredLogs.length}
+              pageSize={20}
+              onPageChange={setCurrentPage}
+              itemLabel="events"
+            />
           </div>
         )}
       </div>
