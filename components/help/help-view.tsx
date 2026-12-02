@@ -244,18 +244,18 @@ const helpSections: HelpSection[] = [
   },
   {
     id: 'reports',
-    title: 'Business Reports (Daily, Weekly, Monthly, Yearly & Compare)',
-    description: 'Full time-period reports, Period A vs Period B comparisons, branch matchups, and top items/customers.',
+    title: 'Business Reports & AI Health',
+    description: 'AI Store Health Doctor (0–100 Grade), Daily/Weekly/Monthly/Yearly reports, 12 graphs & comparisons.',
     icon: DollarSign,
     color: 'blue',
     items: [
       {
-        question: 'How do I view Daily, Weekly, Monthly, or Yearly Business Reports?',
-        answer: 'Open "Business Reports" under Money & Reports in the sidebar. Pick Daily (hour-by-hour), Weekly (Mon–Sun), Monthly (day-by-day + Week 1–5), or Yearly (Jan–Dec), then choose Dagupan Main, Manila Hub, or All Branches.',
+        question: 'What does the AI Business Teller & Store Health Doctor do?',
+        answer: 'At the top of Business Reports (/reports), the AI Teller checks 6 vital shop pillars (Profitability, Sales Growth, Cost Control, Cash Reserve Runway, Collections/AR, and Shop & Drawer Accuracy) to score your store 0–100 (Grade A+ to D), explains your performance in plain English (including "For every ₱100 earned"), flags risks, and suggests smart next moves.',
       },
       {
-        question: 'How does Comparison Mode work (Period vs Period & Dagupan vs Manila)?',
-        answer: 'Keep "Compare: ON" in the top bar and pick:\n• vs Previous Day / Week / Month / Year\n• vs 4 Weeks Ago (Same Weekday)\n• vs Same Period Last Year\n• vs Other Branch (Dagupan vs Manila)\n• vs Custom Period B (any date, month, or year).\nEvery KPI card, timeline graph, expense chart, and Side-by-Side Scorecard updates automatically with exact ₱ and % differences.',
+        question: 'How do I view Daily, Weekly, Monthly, or Yearly Business Reports & Comparisons?',
+        answer: 'Open "Business Reports" under Money & Reports in the sidebar. Pick Daily (hour-by-hour), Weekly (Mon–Sun), Monthly (day-by-day + Week 1–5 pace), or Yearly (Jan–Dec), choose Dagupan Main / Manila Hub / All Branches, and keep "Compare: ON" to compare vs Previous Period, Same Weekday Last Month, Last Year, Dagupan vs Manila, or Custom Period B across all 12 graphs (Waterfall, Cumulative Pace, Rush Hours Heatmap, AR Aging, Shift Z-Reads, Top Items/Customers/Sewers, and Inventory Valuation).',
       },
       {
         question: 'How do I download or print a report?',

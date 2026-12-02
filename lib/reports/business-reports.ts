@@ -3,6 +3,8 @@ import type { Expense } from '@/types/financials'
 import type { SalesOrder } from '@/types/sales'
 import type { PurchaseOrder } from '@/types/purchasing'
 import type { Customer } from '@/types/customer'
+import type { ProductItem } from '@/types/inventory'
+import type { JobOrder } from '@/types/production'
 import {
   dateKeyFromIso,
   formatMonthLabel,
@@ -88,6 +90,42 @@ export interface ActivityDetailRow {
   signedAmount: number
 }
 
+export interface WaterfallStep {
+  name: string
+  amount: number
+  displayValue: number
+  offset: number
+  barSize: number
+  fill: string
+  isSummary?: boolean
+}
+
+export interface HeatmapHourCell {
+  hourLabel: string
+  hourNum: number
+  amount: number
+  count: number
+}
+
+export interface HeatmapWeekdayRow {
+  day: string
+  hours: HeatmapHourCell[]
+  totalAmount: number
+  totalCount: number
+}
+
+export interface ZReadRow {
+  date: string
+  opening: number
+  posIn: number
+  otherIn: number
+  operatingOut: number
+  bankNet: number
+  ownerDraw: number
+  closing: number
+  variance: number
+}
+
 export interface PeriodSnapshot {
   label: string
   shortLabel: string
@@ -111,11 +149,13 @@ export interface PeriodSnapshot {
   netBankTransfer: number
   ownerDraws: number
   netDrawerChange: number
+  openingCash: number
+  closingCash: number
   ordersCount: number
   quotesCount: number
   quoteConversionPct: number
   avgOrderValue: number
-  unpaidArBalance: number
+  unpaidArCreatedInPeriod: number
   newCustomersCount: number
   shiftCount: number
   shiftVarianceTotal: number
@@ -124,15 +164,26 @@ export interface PeriodSnapshot {
   poOpenPayable: number
   timeSlots: TimeSlotPoint[]
   weeklyRollup?: TimeSlotPoint[]
+  waterfallSteps: WaterfallStep[]
   expenseByCategory: Array<{ name: string; amount: number; count: number; pct: number; fill: string }>
   paymentChannels: Array<{ channel: string; amount: number; count: number; pct: number; fill: string }>
   fulfillmentMix: Array<{ type: string; label: string; amount: number; count: number; fill: string }>
   vehicleMix: Array<{ vehicle: string; amount: number; count: number }>
   salesMix: Array<{ category: string; amount: number; count: number; pct: number; fill: string }>
+  heatmapMatrix: HeatmapWeekdayRow[]
   topItems: RankedItemRow[]
   topCustomers: RankedCustomerRow[]
   supplierPayouts: SupplierPayoutRow[]
   activityRows: ActivityDetailRow[]
+  dailyZReadRows: ZReadRow[]
+  shiftVarianceRows: Array<{
+    date: string
+    label: string
+    expected: number
+    actual: number
+    variance: number
+    status: string
+  }>
 }
 
 export interface ComparisonOverlayPoint {
@@ -146,6 +197,10 @@ export interface ComparisonOverlayPoint {
   compareProfit: number
   primaryOrders: number
   compareOrders: number
+  primaryCumIn: number
+  compareCumIn: number
+  primaryCumProfit: number
+  compareCumProfit: number
 }
 
 export interface ScorecardRow {
@@ -158,6 +213,77 @@ export interface ScorecardRow {
   pctChange: number | null
   format: 'currency' | 'percent' | 'number'
   favorableWhenUp: boolean | null
+}
+
+export interface HealthRadarPillar {
+  pillar: string
+  fullMark: number
+  primaryScore: number
+  compareScore: number
+  rawDetail: string
+}
+
+export interface BusinessHealthDiagnosis {
+  overallScore: number
+  compareOverallScore: number | null
+  grade: 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D'
+  statusTone: 'excellent' | 'healthy' | 'caution' | 'critical'
+  verdictBadge: string
+  headline: string
+  summaryParagraph: string
+  per100: {
+    costPesos: number
+    profitPesos: number
+    deficitPesos: number
+  }
+  pillars: HealthRadarPillar[]
+  strengths: Array<{ title: string; detail: string }>
+  warnings: Array<{
+    severity: 'high' | 'medium'
+    title: string
+    detail: string
+    actionHref?: string
+    actionLabel?: string
+  }>
+  nextMoves: Array<{
+    title: string
+    impact: string
+    href: string
+    ctaLabel: string
+  }>
+}
+
+export interface CashPositionSummary {
+  totalLiquidCash: number
+  dagupanCash: number
+  manilaCash: number
+  dagupanDrawerCash: number
+  daysRunway: number | null
+  avgDailyStoreCost: number
+  openArTotal: number
+  openArCount: number
+  arAgingBuckets: Array<{ bucket: string; amount: number; count: number; fill: string }>
+  openArOrders: SalesOrder[]
+}
+
+export interface InventoryHealthSummary {
+  totalSkus: number
+  totalUnits: number
+  inventoryCostValue: number
+  inventoryRetailValue: number
+  potentialGrossProfit: number
+  lowStockCount: number
+  outOfStockCount: number
+  lowStockItems: ProductItem[]
+}
+
+export interface ProductionHealthSummary {
+  totalJobs: number
+  activeJobs: number
+  readyJobs: number
+  completedJobs: number
+  overdueJobs: number
+  totalJobCost: number
 }
 
 export interface ReportInsight {
@@ -181,11 +307,17 @@ export interface BusinessReportResult {
   }>
   scorecardRows: ScorecardRow[]
   insights: ReportInsight[]
+  aiDiagnosis: BusinessHealthDiagnosis
+  cashPosition: CashPositionSummary
+  inventorySummary: InventoryHealthSummary
+  productionSummary: ProductionHealthSummary
   availableYears: string[]
   availableMonths: Array<{ value: string; label: string }>
   latestActiveDate: string | null
   latestActiveMonth: string | null
 }
+
+export type CustomerDateSample = Pick<Customer, 'id' | 'branch_id' | 'created_at'>
 
 const CHART_COLORS = [
   '#4F46E5', '#0D9488', '#D97706', '#E11D48', '#2563EB',
@@ -194,6 +326,7 @@ const CHART_COLORS = [
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const JS_DAY_TO_MON_IDX = [6, 0, 1, 2, 3, 4, 5]
 
 const BRANCH_LABELS: Record<string, string> = {
   dagupan_main: 'Dagupan Main',
@@ -201,7 +334,7 @@ const BRANCH_LABELS: Record<string, string> = {
   all: 'All Branches',
 }
 
-// ── Calendar Math Helpers (UTC safe on YYYY-MM-DD) ────────────────────────────
+// ── Calendar Math Helpers ─────────────────────────────────────────────────────
 
 function parseYmd(ymd: string): Date {
   const [y, m, d] = ymd.split('-').map(Number)
@@ -223,7 +356,7 @@ export function addDaysYmd(ymd: string, days: number): string {
 
 export function getWeekBounds(ymd: string): { start: string; end: string; label: string } {
   const dt = parseYmd(ymd)
-  const day = dt.getUTCDay() // 0 = Sun, 1 = Mon...
+  const day = dt.getUTCDay()
   const diffToMon = day === 0 ? -6 : 1 - day
   const startDt = new Date(dt.getTime())
   startDt.setUTCDate(dt.getUTCDate() + diffToMon)
@@ -285,7 +418,7 @@ function formatTimeManila(iso?: string | null): string {
   })
 }
 
-// ── Resolve Primary & Comparison Period Window Specs ──────────────────────────
+// ── Window Resolution ─────────────────────────────────────────────────────────
 
 interface WindowSpec {
   startDate: string
@@ -348,10 +481,7 @@ function resolveCompareWindow(config: BusinessReportConfig, primary: WindowSpec)
   if (!config.compareEnabled) return null
 
   if (config.comparePreset === 'branch_vs_branch') {
-    return {
-      ...primary,
-      branchId: 'manila_branch',
-    }
+    return { ...primary, branchId: 'manila_branch' }
   }
 
   const branchId = config.branchId
@@ -361,7 +491,6 @@ function resolveCompareWindow(config: BusinessReportConfig, primary: WindowSpec)
     if (config.comparePreset === 'same_last_month') targetDate = addDaysYmd(primary.startDate, -28)
     else if (config.comparePreset === 'same_last_year') targetDate = shiftYearInYmd(primary.startDate, -1)
     else if (config.comparePreset === 'custom' && config.compareCustomDate) targetDate = config.compareCustomDate
-
     return {
       startDate: targetDate,
       endDate: targetDate,
@@ -376,7 +505,6 @@ function resolveCompareWindow(config: BusinessReportConfig, primary: WindowSpec)
     if (config.comparePreset === 'same_last_month') anchor = addDaysYmd(primary.startDate, -28)
     else if (config.comparePreset === 'same_last_year') anchor = shiftYearInYmd(primary.startDate, -1)
     else if (config.comparePreset === 'custom' && config.compareCustomDate) anchor = config.compareCustomDate
-
     const wk = getWeekBounds(anchor)
     return {
       startDate: wk.start,
@@ -391,7 +519,6 @@ function resolveCompareWindow(config: BusinessReportConfig, primary: WindowSpec)
     let ym = shiftMonthYm(config.anchorMonth, -1)
     if (config.comparePreset === 'same_last_year') ym = shiftMonthYm(config.anchorMonth, -12)
     else if (config.comparePreset === 'custom' && config.compareCustomMonth) ym = config.compareCustomMonth
-
     const mb = getMonthBounds(ym)
     return {
       startDate: mb.start,
@@ -403,7 +530,6 @@ function resolveCompareWindow(config: BusinessReportConfig, primary: WindowSpec)
     }
   }
 
-  // Yearly
   const pYear = Number(config.anchorYear) || 2026
   const cmpYear =
     config.comparePreset === 'custom' && config.compareCustomYear
@@ -421,8 +547,6 @@ function resolveCompareWindow(config: BusinessReportConfig, primary: WindowSpec)
 
 // ── Snapshot Computation for One Window ───────────────────────────────────────
 
-type CustomerDateSample = Pick<Customer, 'id' | 'branch_id' | 'created_at'>
-
 function computeWindowSnapshot(params: {
   granularity: ReportGranularity
   spec: WindowSpec
@@ -433,16 +557,7 @@ function computeWindowSnapshot(params: {
   purchaseOrders: PurchaseOrder[]
   customers: CustomerDateSample[]
 }): PeriodSnapshot {
-  const {
-    granularity,
-    spec,
-    transactions,
-    reconciliations,
-    salesOrders,
-    expenses,
-    purchaseOrders,
-    customers,
-  } = params
+  const { granularity, spec, transactions, reconciliations, salesOrders, expenses, purchaseOrders, customers } = params
 
   const matchesBranch = (b?: string | null) =>
     spec.branchId === 'all' || normalizeBranch(b) === spec.branchId
@@ -467,7 +582,6 @@ function computeWindowSnapshot(params: {
     (p) => matchesBranch(p.branch_id) && p.status !== 'Cancelled' && inWindow(p.received_at || p.created_at)
   )
 
-  // Time slot initialization aligned across Period A & Period B
   const slotMap = new Map<string, TimeSlotPoint>()
   const orderedKeys: string[] = []
 
@@ -476,67 +590,28 @@ function computeWindowSnapshot(params: {
       const key = String(h).padStart(2, '0')
       const lbl = `${h > 12 ? h - 12 : h}${h >= 12 ? 'PM' : 'AM'}`
       orderedKeys.push(key)
-      slotMap.set(key, {
-        slotKey: key,
-        slotLabel: lbl,
-        moneyIn: 0,
-        storeCosts: 0,
-        netProfit: 0,
-        bankDeposits: 0,
-        ownerDraws: 0,
-        ordersCount: 0,
-      })
+      slotMap.set(key, { slotKey: key, slotLabel: lbl, moneyIn: 0, storeCosts: 0, netProfit: 0, bankDeposits: 0, ownerDraws: 0, ordersCount: 0 })
     }
   } else if (granularity === 'weekly') {
     for (let i = 0; i < 7; i++) {
       const dk = addDaysYmd(spec.startDate, i)
       const key = WEEKDAY_SHORT[i]
       orderedKeys.push(key)
-      slotMap.set(key, {
-        slotKey: dk,
-        slotLabel: key,
-        subLabel: dk.slice(5),
-        moneyIn: 0,
-        storeCosts: 0,
-        netProfit: 0,
-        bankDeposits: 0,
-        ownerDraws: 0,
-        ordersCount: 0,
-      })
+      slotMap.set(key, { slotKey: dk, slotLabel: key, subLabel: dk.slice(5), moneyIn: 0, storeCosts: 0, netProfit: 0, bankDeposits: 0, ownerDraws: 0, ordersCount: 0 })
     }
   } else if (granularity === 'monthly') {
     const days = getMonthBounds(spec.anchorMonth || spec.startDate.slice(0, 7)).daysInMonth
     for (let d = 1; d <= days; d++) {
       const key = String(d).padStart(2, '0')
       orderedKeys.push(key)
-      slotMap.set(key, {
-        slotKey: `${spec.startDate.slice(0, 7)}-${key}`,
-        slotLabel: `Day ${d}`,
-        subLabel: `${Number(spec.startDate.slice(5, 7))}/${d}`,
-        moneyIn: 0,
-        storeCosts: 0,
-        netProfit: 0,
-        bankDeposits: 0,
-        ownerDraws: 0,
-        ordersCount: 0,
-      })
+      slotMap.set(key, { slotKey: `${spec.startDate.slice(0, 7)}-${key}`, slotLabel: `Day ${d}`, subLabel: `${Number(spec.startDate.slice(5, 7))}/${d}`, moneyIn: 0, storeCosts: 0, netProfit: 0, bankDeposits: 0, ownerDraws: 0, ordersCount: 0 })
     }
   } else {
     const yr = spec.anchorYear || spec.startDate.slice(0, 4)
     for (let m = 1; m <= 12; m++) {
       const key = String(m).padStart(2, '0')
       orderedKeys.push(key)
-      slotMap.set(key, {
-        slotKey: `${yr}-${key}`,
-        slotLabel: MONTH_SHORT[m - 1],
-        subLabel: yr,
-        moneyIn: 0,
-        storeCosts: 0,
-        netProfit: 0,
-        bankDeposits: 0,
-        ownerDraws: 0,
-        ordersCount: 0,
-      })
+      slotMap.set(key, { slotKey: `${yr}-${key}`, slotLabel: MONTH_SHORT[m - 1], subLabel: yr, moneyIn: 0, storeCosts: 0, netProfit: 0, bankDeposits: 0, ownerDraws: 0, ordersCount: 0 })
     }
   }
 
@@ -548,15 +623,12 @@ function computeWindowSnapshot(params: {
     const dk = dateKeyFromIso(iso)
     if (granularity === 'weekly') {
       const day = parseYmd(dk).getUTCDay()
-      return WEEKDAY_SHORT[day === 0 ? 6 : day - 1]
+      return WEEKDAY_SHORT[JS_DAY_TO_MON_IDX[day]]
     }
-    if (granularity === 'monthly') {
-      return dk.slice(8, 10)
-    }
+    if (granularity === 'monthly') return dk.slice(8, 10)
     return dk.slice(5, 7)
   }
 
-  // Buckets & Cost Totals
   let posSales = 0
   let arCollections = 0
   let otherOperatingIn = 0
@@ -568,6 +640,7 @@ function computeWindowSnapshot(params: {
   let bankDeposits = 0
   let bankWithdrawals = 0
   let ownerDraws = 0
+  let transfersNetTotal = 0
 
   const expenseCatMap = new Map<string, { amount: number; count: number }>()
   const paymentMap: Record<string, { channel: string; amount: number; count: number; fill: string }> = {
@@ -581,6 +654,39 @@ function computeWindowSnapshot(params: {
   const txOrderIds = new Set<string>()
   const activityRows: ActivityDetailRow[] = []
 
+  // Daily breakdown map for Z-Read ledger
+  const zDayMap = new Map<string, { in: number; otherIn: number; out: number; bankNet: number; draw: number; transfersNet: number }>()
+
+  // Heatmap matrix: Mon..Sun x 8AM..8PM (13 hour columns)
+  const HEAT_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+  const heatmapGrid: HeatmapWeekdayRow[] = WEEKDAY_SHORT.map((day) => ({
+    day,
+    hours: HEAT_HOURS.map((hr) => ({
+      hourLabel: `${hr > 12 ? hr - 12 : hr}${hr >= 12 ? 'P' : 'A'}`,
+      hourNum: hr,
+      amount: 0,
+      count: 0,
+    })),
+    totalAmount: 0,
+    totalCount: 0,
+  }))
+
+  const touchHeatmap = (iso: string | null | undefined, amt: number) => {
+    if (!iso || amt <= 0) return
+    const dk = dateKeyFromIso(iso)
+    if (!dk) return
+    const wIdx = JS_DAY_TO_MON_IDX[parseYmd(dk).getUTCDay()]
+    const hr = Math.min(20, Math.max(8, hourFromIso(iso)))
+    const hIdx = hr - 8
+    const cell = heatmapGrid[wIdx]?.hours[hIdx]
+    if (cell) {
+      cell.amount += amt
+      cell.count += 1
+      heatmapGrid[wIdx].totalAmount += amt
+      heatmapGrid[wIdx].totalCount += 1
+    }
+  }
+
   for (const tx of periodTxs) {
     if (tx.reference_no) txRefs.add(tx.reference_no)
     if (tx.sales_order_id) txOrderIds.add(tx.sales_order_id)
@@ -590,6 +696,7 @@ function computeWindowSnapshot(params: {
     const sk = slotKeyForIso(tx.created_at)
     const slot = slotMap.get(sk)
     const dk = dateKeyFromIso(tx.created_at)
+    const zRow = zDayMap.get(dk) || { in: 0, otherIn: 0, out: 0, bankNet: 0, draw: 0, transfersNet: 0 }
 
     let rowKind: ActivityDetailRow['kind'] = 'Cash In'
     let signedAmount = amt
@@ -599,14 +706,17 @@ function computeWindowSnapshot(params: {
       else if (tx.source_module === 'sales' || catName.includes('Receivable')) arCollections += amt
       else otherOperatingIn += amt
 
+      zRow.in += amt
       if (slot) slot.moneyIn += amt
       const ch = paymentMap[tx.payment_method] || paymentMap.cash
       ch.amount += amt
       ch.count += 1
+      touchHeatmap(tx.created_at, amt)
       rowKind = 'Cash In'
       signedAmount = amt
     } else if (bucket === 'operating_outflow') {
       storeCosts += amt
+      zRow.out += amt
       if (slot) slot.storeCosts += amt
 
       const lowCat = catName.toLowerCase()
@@ -633,28 +743,35 @@ function computeWindowSnapshot(params: {
         if (dk > prev.lastDate) prev.lastDate = dk
         subMap.set(payee, prev)
       }
-
       rowKind = 'Paid Out'
       signedAmount = -amt
     } else if (bucket === 'owner_draw') {
       ownerDraws += amt
+      zRow.draw += amt
       if (slot) slot.ownerDraws += amt
       rowKind = 'Owner Draw'
       signedAmount = -amt
     } else {
       rowKind = 'Bank Transfer'
+      const signedTr = tx.flow_type === 'inflow' ? amt : -amt
+      transfersNetTotal += signedTr
+      zRow.transfersNet += signedTr
       if (catName.includes('Deposit') || (tx.flow_type === 'outflow' && catName.includes('Transfer Out'))) {
         bankDeposits += amt
+        zRow.bankNet += amt
         if (slot) slot.bankDeposits += amt
         signedAmount = -amt
       } else if (catName.includes('Withdrawal') || catName.includes('Injection') || (tx.flow_type === 'inflow' && catName.includes('Float'))) {
         bankWithdrawals += amt
+        zRow.otherIn += amt
+        zRow.bankNet -= amt
         signedAmount = amt
       } else {
-        signedAmount = tx.flow_type === 'inflow' ? amt : -amt
+        signedAmount = signedTr
       }
     }
 
+    zDayMap.set(dk, zRow)
     activityRows.push({
       id: `tx-${tx.id}`,
       date: dk,
@@ -670,7 +787,6 @@ function computeWindowSnapshot(params: {
     })
   }
 
-  // Un-mirrored manual expenses
   for (const exp of expenses) {
     if (!matchesBranch(exp.branch) || !inWindow(exp.date || exp.created_at)) continue
     if (exp.reference_no && txRefs.has(exp.reference_no)) continue
@@ -678,9 +794,14 @@ function computeWindowSnapshot(params: {
     if (amt <= 0) continue
     storeCosts += amt
     utilitiesRentSupplies += amt
+    const dk = dateKeyFromIso(exp.date || exp.created_at)
     const sk = slotKeyForIso(exp.date || exp.created_at)
     const slot = slotMap.get(sk)
     if (slot) slot.storeCosts += amt
+    const zRow = zDayMap.get(dk) || { in: 0, otherIn: 0, out: 0, bankNet: 0, draw: 0, transfersNet: 0 }
+    zRow.out += amt
+    zDayMap.set(dk, zRow)
+
     const cat = exp.category || 'Utilities & OpEx'
     const curr = expenseCatMap.get(cat) || { amount: 0, count: 0 }
     curr.amount += amt
@@ -689,7 +810,7 @@ function computeWindowSnapshot(params: {
 
     activityRows.push({
       id: `exp-${exp.id}`,
-      date: dateKeyFromIso(exp.date || exp.created_at),
+      date: dk,
       timeLabel: 'Expense',
       kind: 'Paid Out',
       refNo: exp.reference_no || 'EXP',
@@ -702,9 +823,8 @@ function computeWindowSnapshot(params: {
     })
   }
 
-  // Orders: extra un-mirrored revenue, order stats, fulfillment, vehicles, top items, top customers
   let extraOrderRev = 0
-  let unpaidArBalance = 0
+  let unpaidArCreatedInPeriod = 0
   const fulfillmentMap: Record<string, { type: string; label: string; amount: number; count: number; fill: string }> = {
     walk_in: { type: 'walk_in', label: 'Walk-In Counter', amount: 0, count: 0, fill: '#4F46E5' },
     pickup: { type: 'pickup', label: 'Store Pickup', amount: 0, count: 0, fill: '#0D9488' },
@@ -733,15 +853,20 @@ function computeWindowSnapshot(params: {
     const due = ord.balance_due !== undefined && ord.balance_due !== null
       ? Number(ord.balance_due)
       : Math.max(0, (Number(ord.total_amount) || 0) - paid)
-    unpaidArBalance += due
+    unpaidArCreatedInPeriod += due
 
     const hasLinkedTx = txOrderIds.has(ord.id) || Boolean(ord.order_number && txRefs.has(ord.order_number))
     if (!hasLinkedTx && paid > 0) {
       extraOrderRev += paid
       if (slot) slot.moneyIn += paid
+      const dk = dateKeyFromIso(ord.created_at)
+      const zRow = zDayMap.get(dk) || { in: 0, otherIn: 0, out: 0, bankNet: 0, draw: 0, transfersNet: 0 }
+      zRow.in += paid
+      zDayMap.set(dk, zRow)
+      touchHeatmap(ord.created_at, paid)
       activityRows.push({
         id: `ord-${ord.id}`,
-        date: dateKeyFromIso(ord.created_at),
+        date: dk,
         timeLabel: formatTimeManila(ord.created_at),
         kind: 'Order',
         refNo: ord.order_number,
@@ -809,7 +934,6 @@ function computeWindowSnapshot(params: {
     custMap.set(cId, prevC)
   }
 
-  // Purchase orders & Sewer summary
   let poTotalOrdered = 0
   let poPaidTotal = 0
   let poOpenPayable = 0
@@ -834,19 +958,98 @@ function computeWindowSnapshot(params: {
     (c) => matchesBranch(c.branch_id) && inWindow(c.created_at)
   ).length
 
-  const shiftVarianceTotal = periodRecs.reduce(
-    (sum, r) => sum + (Number(r.actual_amount || 0) - Number(r.expected_amount || 0)),
-    0
-  )
+  // Reconciliations & Z-Read rows
+  const sortedRecs = [...periodRecs].sort((a, b) => a.shift_opened_at.localeCompare(b.shift_opened_at))
+  const openingCash = sortedRecs.length > 0 ? Number(sortedRecs[0].opening_balance) || 0 : 0
+  const recByDate = new Map(sortedRecs.map((r) => [dateKeyFromIso(r.shift_opened_at), r]))
+  const zDates = [...new Set([...zDayMap.keys(), ...recByDate.keys()])].sort()
+  let runningZCash = openingCash
+  const dailyZReadRows: ZReadRow[] = []
+
+  for (const dk of zDates) {
+    const r = zDayMap.get(dk) || { in: 0, otherIn: 0, out: 0, bankNet: 0, draw: 0, transfersNet: 0 }
+    const rec = recByDate.get(dk)
+    runningZCash += r.in - r.out - r.draw + r.transfersNet
+    dailyZReadRows.push({
+      date: dk,
+      opening: rec ? Number(rec.opening_balance) : 0,
+      posIn: Number(r.in.toFixed(2)),
+      otherIn: Number(r.otherIn.toFixed(2)),
+      operatingOut: Number(r.out.toFixed(2)),
+      bankNet: Number(r.bankNet.toFixed(2)),
+      ownerDraw: Number(r.draw.toFixed(2)),
+      closing: Number((rec ? Number(rec.actual_amount) : runningZCash).toFixed(2)),
+      variance: rec ? Number(rec.variance ?? Number(rec.actual_amount) - Number(rec.expected_amount)) : 0,
+    })
+  }
+  const closingCash = dailyZReadRows.length > 0 ? dailyZReadRows[dailyZReadRows.length - 1].closing : openingCash
+
+  const shiftVarianceRows = sortedRecs.map((r) => {
+    const dk = dateKeyFromIso(r.shift_opened_at)
+    const [, m, d] = dk.split('-')
+    const expected = Number(r.expected_amount) || 0
+    const actual = Number(r.actual_amount) || 0
+    return {
+      date: dk,
+      label: `${Number(m)}/${Number(d)}`,
+      expected: Number(expected.toFixed(2)),
+      actual: Number(actual.toFixed(2)),
+      variance: Number((actual - expected).toFixed(2)),
+      status: r.status || 'approved',
+    }
+  })
+  const shiftVarianceTotal = shiftVarianceRows.reduce((s, r) => s + r.variance, 0)
 
   const moneyIn = posSales + arCollections + otherOperatingIn + extraOrderRev
   const netProfit = moneyIn - storeCosts
   const profitMarginPct = moneyIn > 0 ? (netProfit / moneyIn) * 100 : 0
   const netBankTransfer = bankDeposits - bankWithdrawals
-  const netDrawerChange = netProfit - netBankTransfer - ownerDraws
+  const netDrawerChange = netProfit - netBankTransfer - ownerDraws + transfersNetTotal - (bankWithdrawals - bankDeposits)
   const ordersCount = periodOrders.length || periodTxs.filter((t) => getBucket(t) === 'operating_inflow').length
   const totalQuotesPlusOrders = ordersCount + periodQuotes.length
   const quoteConversionPct = totalQuotesPlusOrders > 0 ? (ordersCount / totalQuotesPlusOrders) * 100 : 0
+
+  // Waterfall Bridge Steps
+  const suppliesOps = Math.max(0, storeCosts - sewerAndVendorCosts - staffAdvances - shippingAndErrands)
+  const waterfallRaw: Array<{ name: string; delta: number; isSummary?: boolean; fill: string }> = [
+    { name: 'Opening', delta: openingCash, isSummary: true, fill: '#64748B' },
+    { name: '+ POS Sales', delta: posSales + extraOrderRev, fill: '#10B981' },
+    ...(arCollections + otherOperatingIn > 0
+      ? [{ name: '+ Collections', delta: arCollections + otherOperatingIn, fill: '#14B8A6' }]
+      : []),
+    ...(sewerAndVendorCosts > 0 ? [{ name: '- Sewers / PO', delta: -sewerAndVendorCosts, fill: '#F97316' }] : []),
+    ...(shippingAndErrands > 0 ? [{ name: '- Shipping', delta: -shippingAndErrands, fill: '#F59E0B' }] : []),
+    ...(staffAdvances > 0 ? [{ name: '- Staff Adv', delta: -staffAdvances, fill: '#F43F5E' }] : []),
+    ...(suppliesOps > 0 ? [{ name: '- Bills/Supplies', delta: -suppliesOps, fill: '#EC4899' }] : []),
+    { name: '= Store Profit', delta: 0, isSummary: true, fill: '#4F46E5' },
+    ...(netBankTransfer !== 0
+      ? [{ name: netBankTransfer > 0 ? '- BDO Deposit' : '+ From BDO', delta: -netBankTransfer, fill: '#3B82F6' }]
+      : []),
+    ...(ownerDraws > 0 ? [{ name: '- Owner Draw', delta: -ownerDraws, fill: '#8B5CF6' }] : []),
+    { name: 'Closing Cash', delta: 0, isSummary: true, fill: '#0F172A' },
+  ]
+  let wfCursor = 0
+  const waterfallSteps: WaterfallStep[] = waterfallRaw.map((step, i) => {
+    if (step.isSummary) {
+      if (i === 0) {
+        wfCursor = step.delta
+        return { name: step.name, amount: step.delta, displayValue: step.delta, offset: 0, barSize: Math.max(0, step.delta), fill: step.fill, isSummary: true }
+      }
+      return { name: step.name, amount: wfCursor, displayValue: wfCursor, offset: 0, barSize: Math.max(0, wfCursor), fill: step.fill, isSummary: true }
+    }
+    const prev = wfCursor
+    const next = prev + step.delta
+    wfCursor = next
+    return {
+      name: step.name,
+      amount: step.delta,
+      displayValue: next,
+      offset: Math.max(0, Math.min(prev, next)),
+      barSize: Math.abs(step.delta),
+      fill: step.fill,
+      isSummary: false,
+    }
+  })
 
   const timeSlots = orderedKeys.map((k) => {
     const s = slotMap.get(k)!
@@ -860,7 +1063,6 @@ function computeWindowSnapshot(params: {
     }
   })
 
-  // Weekly rollup for Monthly reports (Week 1..5)
   let weeklyRollup: TimeSlotPoint[] | undefined
   if (granularity === 'monthly') {
     const weeks = Array.from({ length: 5 }, (_, idx) => ({
@@ -928,8 +1130,7 @@ function computeWindowSnapshot(params: {
       sharePct: totalItemRev > 0 ? Number(((info.revenue / totalItemRev) * 100).toFixed(1)) : 0,
     }))
 
-  const topCustomers = [...custMap.values()]
-    .sort((a, b) => b.totalPaid - a.totalPaid)
+  const topCustomers = [...custMap.values()].sort((a, b) => b.totalPaid - a.totalPaid)
 
   const supplierPayouts = [...subMap.entries()]
     .sort((a, b) => b[1].amountPaid + b[1].poOpenBalance - (a[1].amountPaid + a[1].poOpenBalance))
@@ -959,12 +1160,14 @@ function computeWindowSnapshot(params: {
     bankWithdrawals: Number(bankWithdrawals.toFixed(2)),
     netBankTransfer: Number(netBankTransfer.toFixed(2)),
     ownerDraws: Number(ownerDraws.toFixed(2)),
-    netDrawerChange: Number(netDrawerChange.toFixed(2)),
+    netDrawerChange: Number((netProfit - netBankTransfer - ownerDraws).toFixed(2)),
+    openingCash: Number(openingCash.toFixed(2)),
+    closingCash: Number(closingCash.toFixed(2)),
     ordersCount,
     quotesCount: periodQuotes.length,
     quoteConversionPct: Number(quoteConversionPct.toFixed(1)),
     avgOrderValue: ordersCount > 0 ? Number((moneyIn / ordersCount).toFixed(2)) : 0,
-    unpaidArBalance: Number(unpaidArBalance.toFixed(2)),
+    unpaidArCreatedInPeriod: Number(unpaidArCreatedInPeriod.toFixed(2)),
     newCustomersCount,
     shiftCount: periodRecs.length,
     shiftVarianceTotal: Number(shiftVarianceTotal.toFixed(2)),
@@ -973,31 +1176,361 @@ function computeWindowSnapshot(params: {
     poOpenPayable: Number(poOpenPayable.toFixed(2)),
     timeSlots,
     weeklyRollup,
+    waterfallSteps,
     expenseByCategory,
     paymentChannels,
     fulfillmentMix: Object.values(fulfillmentMap).filter((f) => f.count > 0),
-    vehicleMix: [...vehicleMap.entries()]
-      .sort((a, b) => b[1].count - a[1].count)
-      .map(([vehicle, v]) => ({ vehicle, ...v })),
+    vehicleMix: [...vehicleMap.entries()].sort((a, b) => b[1].count - a[1].count).map(([vehicle, v]) => ({ vehicle, ...v })),
     salesMix,
+    heatmapMatrix: heatmapGrid,
     topItems,
     topCustomers,
     supplierPayouts,
     activityRows,
+    dailyZReadRows,
+    shiftVarianceRows,
   }
 }
 
-// ── Public Main Builder ───────────────────────────────────────────────────────
+// ── AI Business Teller & Store Health Doctor ──────────────────────────────────
 
 function calcDeltaPct(a: number, b: number): number | null {
   if (Math.abs(b) < 0.01) return null
   return Number((((a - b) / Math.abs(b)) * 100).toFixed(1))
 }
 
+function scoreSnapshotPillars(
+  snap: PeriodSnapshot,
+  compareSnap: PeriodSnapshot | null,
+  cashPos: CashPositionSummary,
+  inv: InventoryHealthSummary
+) {
+  // Each pillar is 0..100 for Radar Chart + Weighted Composite Overall Score
+  const profitScore =
+    snap.moneyIn === 0 && snap.storeCosts === 0
+      ? 60
+      : snap.profitMarginPct >= 35
+      ? 96
+      : snap.profitMarginPct >= 25
+      ? 86
+      : snap.profitMarginPct >= 15
+      ? 72
+      : snap.profitMarginPct > 0
+      ? 55
+      : 22
+
+  const growthPct = compareSnap && compareSnap.moneyIn > 0
+    ? ((snap.moneyIn - compareSnap.moneyIn) / compareSnap.moneyIn) * 100
+    : null
+  const growthScore =
+    growthPct === null
+      ? snap.moneyIn > 0
+        ? 75
+        : 55
+      : growthPct >= 20
+      ? 96
+      : growthPct >= 5
+      ? 85
+      : growthPct >= -5
+      ? 70
+      : growthPct >= -20
+      ? 50
+      : 30
+
+  const costRatio = snap.moneyIn > 0 ? (snap.storeCosts / snap.moneyIn) * 100 : 100
+  const drawOvershoot = snap.ownerDraws > Math.max(0, snap.netProfit) && snap.ownerDraws > 0
+  let costScore =
+    snap.moneyIn === 0 && snap.storeCosts === 0
+      ? 65
+      : costRatio <= 55
+      ? 94
+      : costRatio <= 70
+      ? 80
+      : costRatio <= 85
+      ? 64
+      : costRatio <= 100
+      ? 45
+      : 25
+  if (drawOvershoot) costScore = Math.max(20, costScore - 15)
+
+  const cashScore =
+    cashPos.daysRunway === null
+      ? cashPos.totalLiquidCash > 0
+        ? 85
+        : 50
+      : cashPos.daysRunway >= 30
+      ? 95
+      : cashPos.daysRunway >= 14
+      ? 80
+      : cashPos.daysRunway >= 7
+      ? 62
+      : 35
+
+  const arPctOfSales = snap.moneyIn > 0 ? (cashPos.openArTotal / Math.max(snap.moneyIn, cashPos.openArTotal)) * 100 : 0
+  const arScore =
+    cashPos.openArTotal === 0
+      ? 98
+      : arPctOfSales <= 8
+      ? 90
+      : arPctOfSales <= 20
+      ? 74
+      : arPctOfSales <= 35
+      ? 55
+      : 32
+
+  let opsScore = 88
+  if (snap.shiftCount > 0 && Math.abs(snap.shiftVarianceTotal) > 500) opsScore -= 18
+  if (inv.lowStockCount > 25) opsScore -= 12
+  if (inv.outOfStockCount > 15) opsScore -= 10
+  opsScore = Math.max(25, Math.min(98, opsScore))
+
+  const overall = Math.round(
+    profitScore * 0.25 +
+      growthScore * 0.2 +
+      costScore * 0.15 +
+      cashScore * 0.15 +
+      arScore * 0.15 +
+      opsScore * 0.1
+  )
+
+  return { profitScore, growthScore, costScore, cashScore, arScore, opsScore, overall }
+}
+
+function buildAiDiagnosis(params: {
+  primary: PeriodSnapshot
+  compare: PeriodSnapshot | null
+  cashPosition: CashPositionSummary
+  inventorySummary: InventoryHealthSummary
+  productionSummary: ProductionHealthSummary
+}): BusinessHealthDiagnosis {
+  const { primary, compare, cashPosition, inventorySummary, productionSummary } = params
+  const fmtP = (n: number) => `₱${Math.round(Math.abs(n)).toLocaleString('en-PH')}`
+
+  const pScores = scoreSnapshotPillars(primary, compare, cashPosition, inventorySummary)
+  const cScores = compare ? scoreSnapshotPillars(compare, null, cashPosition, inventorySummary) : null
+
+  const overallScore = pScores.overall
+  const grade: BusinessHealthDiagnosis['grade'] =
+    overallScore >= 90
+      ? 'A+'
+      : overallScore >= 82
+      ? 'A'
+      : overallScore >= 74
+      ? 'B+'
+      : overallScore >= 65
+      ? 'B'
+      : overallScore >= 52
+      ? 'C'
+      : 'D'
+
+  const statusTone: BusinessHealthDiagnosis['statusTone'] =
+    overallScore >= 80
+      ? 'excellent'
+      : overallScore >= 66
+      ? 'healthy'
+      : overallScore >= 50
+      ? 'caution'
+      : 'critical'
+
+  const verdictBadge =
+    statusTone === 'excellent'
+      ? 'Thriving & Profitable'
+      : statusTone === 'healthy'
+      ? 'Solid & Steady'
+      : statusTone === 'caution'
+      ? 'Needs Cost / AR Watch'
+      : 'Urgent Attention Needed'
+
+  let headline = `Your ${primary.branchLabel} store is ${verdictBadge.toLowerCase()} in ${primary.label}`
+  if (primary.moneyIn === 0 && primary.storeCosts === 0) {
+    headline = `No transactions logged yet for ${primary.label} — click Latest Data above to inspect active records`
+  } else if (primary.netProfit >= 0 && primary.profitMarginPct >= 25) {
+    headline = `Strong Profitable Period: Keeping ₱${Math.round(primary.profitMarginPct)} of every ₱100 earned in ${primary.label}`
+  } else if (primary.netProfit < 0) {
+    headline = `Cash Alert: Store costs exceeded sales by ${fmtP(primary.netProfit)} in ${primary.label}`
+  }
+
+  // Plain-English AI Executive Teller Story
+  const growthDiff = compare ? primary.moneyIn - compare.moneyIn : 0
+  const growthPct = compare ? calcDeltaPct(primary.moneyIn, compare.moneyIn) : null
+  let summaryParagraph = ''
+  if (primary.moneyIn === 0 && primary.storeCosts === 0) {
+    summaryParagraph = `There are zero sales or store expenses recorded inside ${primary.label} for ${primary.branchLabel}. Use the "Latest Data" button at the top right or switch dates to review your historical MultiPrint records.`
+  } else {
+    const compareSentence = compare
+      ? growthPct !== null
+        ? growthDiff >= 0
+          ? ` Revenue grew +${growthPct}% (+${fmtP(growthDiff)}) compared to ${compare.branchLabel} (${compare.shortLabel}).`
+          : ` Revenue dipped ${growthPct}% (-${fmtP(growthDiff)}) compared to ${compare.branchLabel} (${compare.shortLabel}).`
+        : ''
+      : ''
+
+    const profitSentence =
+      primary.netProfit >= 0
+        ? `${primary.branchLabel} brought in ${fmtP(primary.moneyIn)} across ${primary.ordersCount} orders and spent ${fmtP(primary.storeCosts)} on true store costs (sewers, suppliers, shipping, bills, and staff advances), leaving +${fmtP(primary.netProfit)} net profit (${primary.profitMarginPct}% margin).`
+        : `${primary.branchLabel} collected ${fmtP(primary.moneyIn)} across ${primary.ordersCount} orders, while store costs reached ${fmtP(primary.storeCosts)} — creating a -${fmtP(primary.netProfit)} net shortfall for the window.`
+
+    const cashSentence =
+      cashPosition.daysRunway !== null
+        ? ` With ${fmtP(cashPosition.totalLiquidCash)} total liquid cash across drawers, safes, and BDO, you hold roughly ${cashPosition.daysRunway} days of operating runway.`
+        : ` Total live liquid cash across store drawers, vaults, and bank accounts sits at ${fmtP(cashPosition.totalLiquidCash)}.`
+
+    summaryParagraph = `${profitSentence}${compareSentence}${cashSentence}`
+  }
+
+  // Per-₱100 Visual Ratio
+  const costRatio = primary.moneyIn > 0 ? Math.min(100, Math.round((primary.storeCosts / primary.moneyIn) * 100)) : 0
+  const profitPesos = primary.moneyIn > 0 && primary.netProfit > 0 ? Math.max(0, 100 - costRatio) : 0
+  const deficitPesos = primary.moneyIn > 0 && primary.netProfit < 0 ? Math.round((Math.abs(primary.netProfit) / primary.moneyIn) * 100) : 0
+
+  // Strengths & Warnings
+  const strengths: BusinessHealthDiagnosis['strengths'] = []
+  const warnings: BusinessHealthDiagnosis['warnings'] = []
+  const nextMoves: BusinessHealthDiagnosis['nextMoves'] = []
+
+  if (primary.profitMarginPct >= 20 && primary.netProfit > 0) {
+    strengths.push({
+      title: `Healthy ${primary.profitMarginPct}% Profit Margin`,
+      detail: `After sewers, materials, bills, and staff cash advances, you kept +${fmtP(primary.netProfit)}.`,
+    })
+  }
+  if (compare && growthPct !== null && growthPct > 0) {
+    strengths.push({
+      title: `Sales Up +${growthPct}% vs ${compare.shortLabel}`,
+      detail: `Extra +${fmtP(growthDiff)} in counter sales and customer collections.`,
+    })
+  }
+  if (cashPosition.totalLiquidCash >= 20000) {
+    strengths.push({
+      title: `${fmtP(cashPosition.totalLiquidCash)} Cash Cushion Ready`,
+      detail: `Combined drawers, manager safes, vaults, and bank balances cover day-to-day restocks comfortably.`,
+    })
+  }
+  if (primary.bankDeposits > 0) {
+    strengths.push({
+      title: `${fmtP(primary.bankDeposits)} Safely Deposited to BDO`,
+      detail: 'Bank transfers are separated cleanly from store expenses so your true profit stays accurate.',
+    })
+  }
+  if (strengths.length === 0 && primary.moneyIn > 0) {
+    strengths.push({
+      title: `${primary.ordersCount} Orders Processed`,
+      detail: `Average order size sits at ${fmtP(primary.avgOrderValue)} with ${primary.paymentChannels[0]?.channel || 'Cash'} leading collections.`,
+    })
+  }
+
+  if (primary.netProfit < 0) {
+    warnings.push({
+      severity: 'high',
+      title: `Costs Exceeded Sales by ${fmtP(primary.netProfit)}`,
+      detail: primary.expenseByCategory[0]
+        ? `Largest cost was ${primary.expenseByCategory[0].name} (${fmtP(primary.expenseByCategory[0].amount)}). Review whether bulk stock buys or one-off sewer batches hit this window.`
+        : 'Review recent Paid Out vouchers in Cash & Bank.',
+      actionHref: '/cash-management',
+      actionLabel: 'Inspect Paid Outs',
+    })
+  }
+  if (primary.ownerDraws > Math.max(0, primary.netProfit) && primary.ownerDraws > 0) {
+    warnings.push({
+      severity: 'medium',
+      title: `Owner Draws (${fmtP(primary.ownerDraws)}) Exceeded Net Profit`,
+      detail: 'More cash was withdrawn by the owner than the shop earned in this period, reducing drawer buffer.',
+      actionHref: '/cash-management',
+      actionLabel: 'View Cash Drawer',
+    })
+  }
+  if (cashPosition.openArTotal > 5000) {
+    warnings.push({
+      severity: cashPosition.openArTotal > 30000 ? 'high' : 'medium',
+      title: `${fmtP(cashPosition.openArTotal)} Unpaid Customer Balances`,
+      detail: `${cashPosition.openArCount} orders still have unpaid balances. Collecting even half boosts cash right away.`,
+      actionHref: '/sales',
+      actionLabel: 'Collect Balances',
+    })
+  }
+  if (inventorySummary.outOfStockCount > 0 || inventorySummary.lowStockCount > 0) {
+    warnings.push({
+      severity: inventorySummary.outOfStockCount > 20 ? 'medium' : 'medium',
+      title: `${inventorySummary.lowStockCount} Low Stock & ${inventorySummary.outOfStockCount} Out-of-Stock SKUs`,
+      detail: 'Restock fast-moving blank shirts and sublimation inks before rush jobs arrive.',
+      actionHref: '/inventory',
+      actionLabel: 'Check Stock',
+    })
+  }
+  if (Math.abs(primary.shiftVarianceTotal) >= 100 && primary.shiftCount > 0) {
+    warnings.push({
+      severity: 'medium',
+      title: `Shift Drawer Variance: ${primary.shiftVarianceTotal >= 0 ? '+' : '-'}${fmtP(primary.shiftVarianceTotal)}`,
+      detail: 'Check daily shift close counts in Cash & Bank to confirm drawer reconciliation.',
+      actionHref: '/cash-management',
+      actionLabel: 'Check Z-Reads',
+    })
+  }
+
+  // Actionable Next Moves
+  if (cashPosition.openArTotal > 0) {
+    nextMoves.push({
+      title: `Follow Up ${cashPosition.openArCount} Unpaid Orders`,
+      impact: `Unlock up to ${fmtP(cashPosition.openArTotal)} cash into your drawer`,
+      href: '/sales',
+      ctaLabel: 'Open Orders & Quotes',
+    })
+  }
+  if (primary.expenseByCategory[0]) {
+    nextMoves.push({
+      title: `Review Top Cost: ${primary.expenseByCategory[0].name}`,
+      impact: `Accounts for ${primary.expenseByCategory[0].pct}% (${fmtP(primary.expenseByCategory[0].amount)}) of store costs`,
+      href: '/purchasing',
+      ctaLabel: 'Check Suppliers & Sewers',
+    })
+  }
+  if (productionSummary.activeJobs > 0 || inventorySummary.lowStockCount > 0) {
+    nextMoves.push({
+      title:
+        productionSummary.activeJobs > 0
+          ? `Clear ${productionSummary.activeJobs} Active Print Jobs`
+          : `Restock ${inventorySummary.lowStockCount} Low Items`,
+      impact:
+        productionSummary.overdueJobs > 0
+          ? `${productionSummary.overdueJobs} print jobs need priority finishing`
+          : 'Keeps turnaround fast and customer repeat rates high',
+      href: productionSummary.activeJobs > 0 ? '/production' : '/inventory',
+      ctaLabel: productionSummary.activeJobs > 0 ? 'Open Print Jobs' : 'Open Products & Stock',
+    })
+  }
+
+  const pillars: HealthRadarPillar[] = [
+    { pillar: 'Profitability', fullMark: 100, primaryScore: pScores.profitScore, compareScore: cScores?.profitScore ?? 75, rawDetail: `${primary.profitMarginPct}% margin` },
+    { pillar: 'Sales Growth', fullMark: 100, primaryScore: pScores.growthScore, compareScore: cScores?.growthScore ?? 75, rawDetail: growthPct !== null ? `${growthPct >= 0 ? '+' : ''}${growthPct}%` : 'Baseline' },
+    { pillar: 'Cost Control', fullMark: 100, primaryScore: pScores.costScore, compareScore: cScores?.costScore ?? 75, rawDetail: `${costRatio}% cost ratio` },
+    { pillar: 'Cash Reserve', fullMark: 100, primaryScore: pScores.cashScore, compareScore: cScores?.cashScore ?? 75, rawDetail: cashPosition.daysRunway !== null ? `${cashPosition.daysRunway}d runway` : fmtP(cashPosition.totalLiquidCash) },
+    { pillar: 'Collections (AR)', fullMark: 100, primaryScore: pScores.arScore, compareScore: cScores?.arScore ?? 75, rawDetail: `${cashPosition.openArCount} unpaid` },
+    { pillar: 'Shop & Drawer', fullMark: 100, primaryScore: pScores.opsScore, compareScore: cScores?.opsScore ?? 75, rawDetail: `${primary.shiftCount} shifts` },
+  ]
+
+  return {
+    overallScore,
+    compareOverallScore: cScores?.overall ?? null,
+    grade,
+    statusTone,
+    verdictBadge,
+    headline,
+    summaryParagraph,
+    per100: {
+      costPesos: costRatio,
+      profitPesos,
+      deficitPesos,
+    },
+    pillars,
+    strengths: strengths.slice(0, 4),
+    warnings: warnings.slice(0, 4),
+    nextMoves: nextMoves.slice(0, 3),
+  }
+}
+
 function buildInsights(primary: PeriodSnapshot, compare: PeriodSnapshot | null): ReportInsight[] {
   const insights: ReportInsight[] = []
-  const fmtPeso = (n: number) =>
-    `₱${Math.abs(n).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`
+  const fmtPeso = (n: number) => `₱${Math.abs(n).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`
 
   if (compare) {
     const revDiff = primary.moneyIn - compare.moneyIn
@@ -1006,45 +1539,42 @@ function buildInsights(primary: PeriodSnapshot, compare: PeriodSnapshot | null):
       insights.push({
         tone: 'info',
         title: 'No Sales Recorded in Selected Window',
-        detail: 'Pick an active date/month or use the Latest Active Data jump button to inspect live records.',
+        detail: 'Pick an active date/month or click Latest Data to inspect live transactions.',
       })
     } else if (revDiff >= 0) {
       insights.push({
         tone: 'positive',
         title: `Money In Up ${revPct !== null ? `+${revPct}%` : ''} vs ${compare.shortLabel}`,
-        detail: `${primary.branchLabel} brought in ${fmtPeso(revDiff)} more (${fmtPeso(primary.moneyIn)} vs ${fmtPeso(compare.moneyIn)}).`,
+        detail: `${primary.branchLabel} earned ${fmtPeso(revDiff)} more (${fmtPeso(primary.moneyIn)} vs ${fmtPeso(compare.moneyIn)}).`,
       })
     } else {
       insights.push({
         tone: 'warning',
         title: `Money In Down ${revPct !== null ? `${revPct}%` : ''} vs ${compare.shortLabel}`,
-        detail: `${primary.branchLabel} was ${fmtPeso(revDiff)} lower than ${compare.shortLabel} (${fmtPeso(primary.moneyIn)} vs ${fmtPeso(compare.moneyIn)}).`,
+        detail: `${primary.branchLabel} was ${fmtPeso(revDiff)} lower than ${compare.shortLabel}.`,
       })
     }
 
     const profitDiff = primary.netProfit - compare.netProfit
-    if (Math.abs(profitDiff) > 0) {
-      insights.push({
-        tone: profitDiff >= 0 ? 'positive' : 'warning',
-        title: `Net Store Profit ${profitDiff >= 0 ? 'Improved' : 'Dipped'} by ${fmtPeso(profitDiff)}`,
-        detail: `Operating margin is ${primary.profitMarginPct}% compared to ${compare.profitMarginPct}% in ${compare.shortLabel}.`,
-      })
-    }
+    insights.push({
+      tone: profitDiff >= 0 ? 'positive' : 'warning',
+      title: `Net Profit ${profitDiff >= 0 ? 'Up' : 'Down'} by ${fmtPeso(profitDiff)}`,
+      detail: `Margin is ${primary.profitMarginPct}% compared to ${compare.profitMarginPct}% in ${compare.shortLabel}.`,
+    })
   } else {
     insights.push({
       tone: primary.netProfit >= 0 ? 'positive' : 'warning',
       title: `Net Store Profit: ${primary.netProfit >= 0 ? '+' : '-'}${fmtPeso(primary.netProfit)}`,
-      detail: `${primary.ordersCount} orders completed with a ${primary.profitMarginPct}% margin (excluding BDO deposits & owner draws).`,
+      detail: `${primary.ordersCount} orders with ${primary.profitMarginPct}% margin.`,
     })
   }
 
-  // Top cost category & peak slot
   if (primary.expenseByCategory.length > 0) {
     const topCost = primary.expenseByCategory[0]
     insights.push({
       tone: 'info',
-      title: `Biggest Cost: ${topCost.name}`,
-      detail: `${fmtPeso(topCost.amount)} across ${topCost.count} payouts (${topCost.pct}% of store costs).`,
+      title: `Top Cost: ${topCost.name}`,
+      detail: `${fmtPeso(topCost.amount)} (${topCost.pct}% of store costs).`,
     })
   }
 
@@ -1052,13 +1582,15 @@ function buildInsights(primary: PeriodSnapshot, compare: PeriodSnapshot | null):
   if (bestSlot && bestSlot.moneyIn > 0) {
     insights.push({
       tone: 'positive',
-      title: `Peak Activity: ${bestSlot.slotLabel}`,
-      detail: `Highest sales slot brought in ${fmtPeso(bestSlot.moneyIn)} across ${bestSlot.ordersCount} orders.`,
+      title: `Peak Slot: ${bestSlot.slotLabel}`,
+      detail: `${fmtPeso(bestSlot.moneyIn)} earned across ${bestSlot.ordersCount} orders.`,
     })
   }
 
   return insights.slice(0, 4)
 }
+
+// ── Public Main Builder ───────────────────────────────────────────────────────
 
 export function buildBusinessReport(params: {
   config: BusinessReportConfig
@@ -1069,10 +1601,22 @@ export function buildBusinessReport(params: {
   expenses: Expense[]
   purchaseOrders: PurchaseOrder[]
   customers: CustomerDateSample[]
+  products?: ProductItem[]
+  jobOrders?: JobOrder[]
 }): BusinessReportResult {
-  const { config, transactions, reconciliations, salesOrders, expenses, purchaseOrders, customers } = params
+  const {
+    config,
+    transactions,
+    accounts,
+    reconciliations,
+    salesOrders,
+    expenses,
+    purchaseOrders,
+    customers,
+    products = [],
+    jobOrders = [],
+  } = params
 
-  // Collect available months/years and latest active date across data
   const monthSet = new Set<string>([monthKeyFromIso(new Date().toISOString())])
   const yearSet = new Set<string>([new Date().getFullYear().toString()])
   let latestActiveDate: string | null = null
@@ -1089,10 +1633,7 @@ export function buildBusinessReport(params: {
   transactions.forEach((t) => touchIso(t.created_at))
   salesOrders.forEach((o) => touchIso(o.created_at))
 
-  const availableMonths = [...monthSet]
-    .sort()
-    .reverse()
-    .map((m) => ({ value: m, label: formatMonthLabel(m) }))
+  const availableMonths = [...monthSet].sort().reverse().map((m) => ({ value: m, label: formatMonthLabel(m) }))
   const availableYears = [...yearSet].sort().reverse()
   const latestActiveMonth = latestActiveDate ? (latestActiveDate as string).slice(0, 7) : null
 
@@ -1123,9 +1664,17 @@ export function buildBusinessReport(params: {
       })
     : null
 
-  // Align timeSlots index-for-index for overlay chart
+  // Overlay + Cumulative Race Series
+  let pCumIn = 0
+  let cCumIn = 0
+  let pCumProfit = 0
+  let cCumProfit = 0
   const overlaySeries: ComparisonOverlayPoint[] = primary.timeSlots.map((slot, idx) => {
     const cSlot = compare?.timeSlots[idx]
+    pCumIn += slot.moneyIn
+    cCumIn += cSlot ? cSlot.moneyIn : 0
+    pCumProfit += slot.netProfit
+    cCumProfit += cSlot ? cSlot.netProfit : 0
     return {
       slotLabel: slot.slotLabel,
       subLabel: slot.subLabel,
@@ -1137,10 +1686,14 @@ export function buildBusinessReport(params: {
       compareProfit: cSlot ? cSlot.netProfit : 0,
       primaryOrders: slot.ordersCount,
       compareOrders: cSlot ? cSlot.ordersCount : 0,
+      primaryCumIn: Number(pCumIn.toFixed(2)),
+      compareCumIn: Number(cCumIn.toFixed(2)),
+      primaryCumProfit: Number(pCumProfit.toFixed(2)),
+      compareCumProfit: Number(cCumProfit.toFixed(2)),
     }
   })
 
-  // Category comparison union
+  // Category comparison
   const catNames = new Set<string>([
     ...primary.expenseByCategory.map((e) => e.name),
     ...(compare ? compare.expenseByCategory.map((e) => e.name) : []),
@@ -1164,7 +1717,128 @@ export function buildBusinessReport(params: {
     })
     .sort((a, b) => b.primaryAmount - a.primaryAmount)
 
-  // Standardized Scorecard Comparison Table
+  // Cash Position, Runway & Global Open AR Aging for the selected branch
+  const matchActiveBranch = (b?: string | null) =>
+    primarySpec.branchId === 'all' || normalizeBranch(b) === primarySpec.branchId
+  const activeAccounts = accounts.filter((a) => !a.is_archived)
+  const dagupanCash = activeAccounts
+    .filter((a) => normalizeBranch(a.branch_id) === 'dagupan_main')
+    .reduce((s, a) => s + (Number(a.current_balance) || 0), 0)
+  const manilaCash = activeAccounts
+    .filter((a) => normalizeBranch(a.branch_id) === 'manila_branch')
+    .reduce((s, a) => s + (Number(a.current_balance) || 0), 0)
+  const totalLiquidCash =
+    primarySpec.branchId === 'dagupan_main'
+      ? dagupanCash
+      : primarySpec.branchId === 'manila_branch'
+      ? manilaCash
+      : dagupanCash + manilaCash
+  const dagupanDrawerCash = activeAccounts
+    .filter((a) => normalizeBranch(a.branch_id) === 'dagupan_main' && a.account_type === 'cash_drawer')
+    .reduce((s, a) => s + (Number(a.current_balance) || 0), 0)
+
+  const daysInWindow = Math.max(
+    1,
+    Math.round((parseYmd(primarySpec.endDate).getTime() - parseYmd(primarySpec.startDate).getTime()) / 86400000) + 1
+  )
+  const avgDailyStoreCost = primary.storeCosts / daysInWindow
+  const daysRunway = avgDailyStoreCost > 50 ? Math.min(365, Math.round(totalLiquidCash / avgDailyStoreCost)) : null
+
+  const openArOrders = salesOrders.filter(
+    (o) =>
+      matchActiveBranch(o.branch) &&
+      o.order_type !== 'quotation' &&
+      o.order_status !== 'Cancelled' &&
+      o.payment_status !== 'Paid' &&
+      (Number(o.balance_due) > 0 || Number(o.total_amount) > Number(o.amount_paid || 0))
+  )
+  const arBuckets = [
+    { bucket: '0–7 Days', amount: 0, count: 0, fill: '#10B981' },
+    { bucket: '8–14 Days', amount: 0, count: 0, fill: '#F59E0B' },
+    { bucket: '15–30 Days', amount: 0, count: 0, fill: '#F97316' },
+    { bucket: '30+ Days Overdue', amount: 0, count: 0, fill: '#E11D48' },
+  ]
+  const nowMs = Date.now()
+  let openArTotal = 0
+  for (const ord of openArOrders) {
+    const due = ord.balance_due !== undefined && ord.balance_due !== null
+      ? Number(ord.balance_due)
+      : Math.max(0, Number(ord.total_amount) - Number(ord.amount_paid || 0))
+    openArTotal += due
+    const ageDays = Math.floor((nowMs - new Date(ord.created_at).getTime()) / 86400000)
+    const idx = ageDays <= 7 ? 0 : ageDays <= 14 ? 1 : ageDays <= 30 ? 2 : 3
+    arBuckets[idx].amount += due
+    arBuckets[idx].count += 1
+  }
+
+  const cashPosition: CashPositionSummary = {
+    totalLiquidCash: Number(totalLiquidCash.toFixed(2)),
+    dagupanCash: Number(dagupanCash.toFixed(2)),
+    manilaCash: Number(manilaCash.toFixed(2)),
+    dagupanDrawerCash: Number(dagupanDrawerCash.toFixed(2)),
+    daysRunway,
+    avgDailyStoreCost: Number(avgDailyStoreCost.toFixed(2)),
+    openArTotal: Number(openArTotal.toFixed(2)),
+    openArCount: openArOrders.length,
+    arAgingBuckets: arBuckets.map((b) => ({ ...b, amount: Number(b.amount.toFixed(2)) })),
+    openArOrders,
+  }
+
+  // Inventory Summary
+  let totalUnits = 0
+  let inventoryCostValue = 0
+  let inventoryRetailValue = 0
+  const lowStockItems: ProductItem[] = []
+  let outOfStockCount = 0
+  let lowStockCount = 0
+  for (const p of products) {
+    const qty = Math.max(0, Number(p.stock_quantity) || 0)
+    const cost = Math.max(0, Number(p.cost_price) || 0)
+    const unit = Math.max(0, Number(p.unit_price) || 0)
+    const reorder = Number(p.reorder_level ?? 10)
+    totalUnits += qty
+    inventoryCostValue += qty * cost
+    inventoryRetailValue += qty * unit
+    if (qty === 0) outOfStockCount += 1
+    else if (qty <= reorder) {
+      lowStockCount += 1
+      lowStockItems.push(p)
+    }
+  }
+  lowStockItems.sort((a, b) => (Number(a.stock_quantity) || 0) - (Number(b.stock_quantity) || 0))
+
+  const inventorySummary: InventoryHealthSummary = {
+    totalSkus: products.length,
+    totalUnits,
+    inventoryCostValue: Number(inventoryCostValue.toFixed(2)),
+    inventoryRetailValue: Number(inventoryRetailValue.toFixed(2)),
+    potentialGrossProfit: Number((inventoryRetailValue - inventoryCostValue).toFixed(2)),
+    lowStockCount,
+    outOfStockCount,
+    lowStockItems,
+  }
+
+  // Production Jobs Summary
+  const todayIso = dateKeyFromIso(new Date().toISOString())
+  const filteredJobs = jobOrders.filter((j) => matchActiveBranch(j.branch_id) && j.stage_status !== 'Cancelled')
+  const completedSet = new Set(['Done', 'Completed'])
+  const readySet = new Set(['Ready', 'Ready_For_Pickup'])
+  const productionSummary: ProductionHealthSummary = {
+    totalJobs: filteredJobs.length,
+    activeJobs: filteredJobs.filter((j) => !completedSet.has(j.stage_status) && !readySet.has(j.stage_status)).length,
+    readyJobs: filteredJobs.filter((j) => readySet.has(j.stage_status)).length,
+    completedJobs: filteredJobs.filter((j) => completedSet.has(j.stage_status)).length,
+    overdueJobs: filteredJobs.filter(
+      (j) => !completedSet.has(j.stage_status) && Boolean(j.deadline && j.deadline.slice(0, 10) < todayIso)
+    ).length,
+    totalJobCost: Number(
+      filteredJobs
+        .reduce((s, j) => s + (Number(j.material_cost) || 0) + (Number(j.sewer_cost) || 0), 0)
+        .toFixed(2)
+    ),
+  }
+
+  // Scorecard
   const bVal = (fn: (s: PeriodSnapshot) => number) => (compare ? fn(compare) : 0)
   const makeRow = (
     key: string,
@@ -1206,9 +1880,17 @@ export function buildBusinessReport(params: {
     makeRow('netDrawer', 'Profit & Drawer', 'Net Cash Remaining After Transfers', (s) => s.netDrawerChange, 'currency', true),
     makeRow('ordersCount', 'Orders & Shop Activity', 'Orders Completed', (s) => s.ordersCount, 'number', true),
     makeRow('avgTicket', 'Orders & Shop Activity', 'Average Order Sale', (s) => s.avgOrderValue, 'currency', true),
-    makeRow('unpaidAr', 'Orders & Shop Activity', 'Unpaid Collectibles Added', (s) => s.unpaidArBalance, 'currency', false),
+    makeRow('unpaidAr', 'Orders & Shop Activity', 'Unpaid Collectibles Added', (s) => s.unpaidArCreatedInPeriod, 'currency', false),
     makeRow('newCust', 'Orders & Shop Activity', 'New Customers Registered', (s) => s.newCustomersCount, 'number', true),
   ]
+
+  const aiDiagnosis = buildAiDiagnosis({
+    primary,
+    compare,
+    cashPosition,
+    inventorySummary,
+    productionSummary,
+  })
 
   return {
     granularity: config.granularity,
@@ -1218,6 +1900,10 @@ export function buildBusinessReport(params: {
     categoryComparison,
     scorecardRows,
     insights: buildInsights(primary, compare),
+    aiDiagnosis,
+    cashPosition,
+    inventorySummary,
+    productionSummary,
     availableYears,
     availableMonths,
     latestActiveDate,
@@ -1230,13 +1916,13 @@ export function exportBusinessReportCsv(report: BusinessReportResult) {
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
 
   lines.push(esc(`JAPA Global Business Report (${report.granularity.toUpperCase()})`))
+  lines.push([esc('AI Health Score'), esc(`${report.aiDiagnosis.overallScore}/100 (Grade ${report.aiDiagnosis.grade})`), esc(report.aiDiagnosis.headline)].join(','))
   lines.push([esc('Primary Period'), esc(report.primary.label), esc('Branch'), esc(report.primary.branchLabel)].join(','))
   if (report.compare) {
     lines.push([esc('Compare Period'), esc(report.compare.label), esc('Compare Branch'), esc(report.compare.branchLabel)].join(','))
   }
   lines.push('')
 
-  // Section 1: Scorecard
   lines.push(esc('SECTION 1: PROFIT & PERFORMANCE SCORECARD'))
   lines.push(
     report.compare
@@ -1245,14 +1931,7 @@ export function exportBusinessReportCsv(report: BusinessReportResult) {
   )
   for (const r of report.scorecardRows) {
     const vals = report.compare
-      ? [
-          r.group,
-          r.label,
-          r.primaryVal.toFixed(2),
-          r.compareVal.toFixed(2),
-          r.diff.toFixed(2),
-          r.pctChange !== null ? `${r.pctChange}%` : '—',
-        ]
+      ? [r.group, r.label, r.primaryVal.toFixed(2), r.compareVal.toFixed(2), r.diff.toFixed(2), r.pctChange !== null ? `${r.pctChange}%` : '—']
       : [r.group, r.label, r.primaryVal.toFixed(2)]
     lines.push(vals.map(esc).join(','))
   }
@@ -1267,24 +1946,8 @@ export function exportBusinessReportCsv(report: BusinessReportResult) {
   report.overlaySeries.forEach((row, idx) => {
     const pSlot = report.primary.timeSlots[idx]
     const cols = report.compare
-      ? [
-          row.slotLabel,
-          row.primaryMoneyIn.toFixed(2),
-          row.compareMoneyIn.toFixed(2),
-          row.primaryCosts.toFixed(2),
-          row.primaryProfit.toFixed(2),
-          row.primaryOrders,
-          row.compareOrders,
-        ]
-      : [
-          row.slotLabel,
-          pSlot.moneyIn.toFixed(2),
-          pSlot.storeCosts.toFixed(2),
-          pSlot.netProfit.toFixed(2),
-          pSlot.bankDeposits.toFixed(2),
-          pSlot.ownerDraws.toFixed(2),
-          pSlot.ordersCount,
-        ]
+      ? [row.slotLabel, row.primaryMoneyIn.toFixed(2), row.compareMoneyIn.toFixed(2), row.primaryCosts.toFixed(2), row.primaryProfit.toFixed(2), row.primaryOrders, row.compareOrders]
+      : [row.slotLabel, pSlot.moneyIn.toFixed(2), pSlot.storeCosts.toFixed(2), pSlot.netProfit.toFixed(2), pSlot.bankDeposits.toFixed(2), pSlot.ownerDraws.toFixed(2), pSlot.ordersCount]
     lines.push(cols.map(esc).join(','))
   })
 
@@ -1292,11 +1955,7 @@ export function exportBusinessReportCsv(report: BusinessReportResult) {
   lines.push(esc('SECTION 3: EXPENSE CATEGORY BREAKDOWN'))
   lines.push(['Category', 'Primary Amount', 'Compare Amount', 'Difference', '% of Store Costs'].map(esc).join(','))
   for (const cat of report.categoryComparison) {
-    lines.push(
-      [cat.category, cat.primaryAmount.toFixed(2), cat.compareAmount.toFixed(2), cat.diff.toFixed(2), `${cat.pctShare}%`]
-        .map(esc)
-        .join(',')
-    )
+    lines.push([cat.category, cat.primaryAmount.toFixed(2), cat.compareAmount.toFixed(2), cat.diff.toFixed(2), `${cat.pctShare}%`].map(esc).join(','))
   }
 
   const csvContent = '\uFEFF' + lines.join('\n')

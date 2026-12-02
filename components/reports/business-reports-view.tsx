@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import Link from 'next/link'
+import { ResponsiveContainer, AreaChart, Area } from 'recharts'
 import {
   FileBarChart2,
   Calendar,
@@ -14,17 +16,17 @@ import {
   Sparkles,
   Award,
   Search,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
   Wallet,
   ShoppingCart,
   Users,
   Scissors,
   Layers,
+  Package,
   X,
+  AlertTriangle,
 } from 'lucide-react'
 import DashboardShell from '@/components/dashboard-shell'
+import AiBusinessTeller from './ai-business-teller'
 import BusinessReportsCharts from './business-reports-charts'
 import TablePagination from '@/components/ui/table-pagination'
 import { createClient } from '@/lib/supabase/client'
@@ -33,13 +35,15 @@ import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/c
 import type { Expense } from '@/types/financials'
 import type { SalesOrder } from '@/types/sales'
 import type { PurchaseOrder } from '@/types/purchasing'
-import type { Customer } from '@/types/customer'
+import type { ProductItem } from '@/types/inventory'
+import type { JobOrder } from '@/types/production'
 import {
   addDaysYmd,
   buildBusinessReport,
   exportBusinessReportCsv,
   type BusinessReportConfig,
   type ComparePreset,
+  type CustomerDateSample,
   type ReportGranularity,
 } from '@/lib/reports/business-reports'
 import { cn } from '@/lib/utils'
@@ -70,7 +74,6 @@ function todayYmdManila(): string {
   }).format(new Date())
 }
 
-// Fetch all matching rows safely past PostgREST 1,000-row default cap
 async function fetchPagedQuery<T>(
   buildPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
   maxRows = 5000
@@ -142,7 +145,9 @@ export default function BusinessReportsView() {
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([])
-  const [customers, setCustomers] = useState<Pick<Customer, 'id' | 'branch_id' | 'created_at'>[]>([])
+  const [customers, setCustomers] = useState<CustomerDateSample[]>([])
+  const [products, setProducts] = useState<ProductItem[]>([])
+  const [jobOrders, setJobOrders] = useState<JobOrder[]>([])
 
   const [config, setConfig] = useState<BusinessReportConfig>({
     granularity: 'monthly',
@@ -157,13 +162,16 @@ export default function BusinessReportsView() {
     compareCustomYear: '2025',
   })
 
-  const [activeTab, setActiveTab] = useState<'charts' | 'scorecard' | 'breakdown' | 'rankings' | 'activity'>('charts')
+  const [activeTab, setActiveTab] = useState<'charts' | 'scorecard' | 'breakdown' | 'rankings' | 'operations'>('charts')
 
   // 20-row Pagination states
   const [slotPage, setSlotPage] = useState(1)
+  const [zreadPage, setZreadPage] = useState(1)
   const [itemPage, setItemPage] = useState(1)
   const [customerPage, setCustomerPage] = useState(1)
   const [supplierPage, setSupplierPage] = useState(1)
+  const [arPage, setArPage] = useState(1)
+  const [lowStockPage, setLowStockPage] = useState(1)
   const [activityPage, setActivityPage] = useState(1)
   const [activitySearch, setActivitySearch] = useState('')
   const [activityKindFilter, setActivityKindFilter] = useState<string>('all')
@@ -172,7 +180,7 @@ export default function BusinessReportsView() {
     setIsLoading(true)
     try {
       const supabase = createClient()
-      const [txList, soList, accRes, recRes, expRes, poRes, custList] = await Promise.all([
+      const [txList, soList, accRes, recRes, expRes, poRes, custList, prodList, jobRes] = await Promise.all([
         fetchPagedQuery<CashTransaction>((from, to) =>
           supabase
             .from('cash_transactions')
@@ -191,7 +199,7 @@ export default function BusinessReportsView() {
         supabase.from('cash_reconciliations').select('*').order('shift_opened_at', { ascending: false }).limit(500),
         getExpenses(),
         supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }).limit(1000),
-        fetchPagedQuery<Pick<Customer, 'id' | 'branch_id' | 'created_at'>>(
+        fetchPagedQuery<CustomerDateSample>(
           (from, to) =>
             supabase
               .from('customers')
@@ -200,6 +208,16 @@ export default function BusinessReportsView() {
               .range(from, to),
           10000
         ),
+        fetchPagedQuery<ProductItem>(
+          (from, to) =>
+            supabase
+              .from('products_and_inventory')
+              .select('id, sku, item_name, barcode, category, tab, brand, unit_price, cost_price, stock_quantity, reserved_stock, in_transit_stock, quarantine_stock, reorder_level, created_at')
+              .order('stock_quantity', { ascending: true })
+              .range(from, to),
+          5000
+        ),
+        supabase.from('job_orders').select('*').order('created_at', { ascending: false }).limit(1000),
       ])
 
       setTransactions(txList)
@@ -209,6 +227,8 @@ export default function BusinessReportsView() {
       setExpenses(expRes.data || [])
       setPurchaseOrders((poRes.data as PurchaseOrder[]) || [])
       setCustomers(custList)
+      setProducts(prodList)
+      setJobOrders((jobRes.data as JobOrder[]) || [])
     } catch (err) {
       console.error('Error loading Business Reports data:', err)
     } finally {
@@ -230,10 +250,12 @@ export default function BusinessReportsView() {
       expenses,
       purchaseOrders,
       customers,
+      products,
+      jobOrders,
     })
-  }, [config, transactions, accounts, reconciliations, salesOrders, expenses, purchaseOrders, customers])
+  }, [config, transactions, accounts, reconciliations, salesOrders, expenses, purchaseOrders, customers, products, jobOrders])
 
-  // Auto-snap on initial load to the latest active month if current month has zero records
+  // Auto-snap on initial load to latest active month/date if today's month is empty
   useEffect(() => {
     if (isLoading || hasAppliedInitialLatestJump) return
     setHasAppliedInitialLatestJump(true)
@@ -247,12 +269,15 @@ export default function BusinessReportsView() {
     }
   }, [isLoading, hasAppliedInitialLatestJump, report.latestActiveDate, report.latestActiveMonth, report.primary.moneyIn, report.primary.storeCosts])
 
-  // Reset table pagination whenever report config changes
+  // Reset pagers on filter change
   useEffect(() => {
     setSlotPage(1)
+    setZreadPage(1)
     setItemPage(1)
     setCustomerPage(1)
     setSupplierPage(1)
+    setArPage(1)
+    setLowStockPage(1)
     setActivityPage(1)
   }, [config])
 
@@ -272,6 +297,10 @@ export default function BusinessReportsView() {
     () => report.overlaySeries.slice((slotPage - 1) * PAGE_SIZE, slotPage * PAGE_SIZE),
     [report.overlaySeries, slotPage]
   )
+  const pagedZReads = useMemo(
+    () => report.primary.dailyZReadRows.slice((zreadPage - 1) * PAGE_SIZE, zreadPage * PAGE_SIZE),
+    [report.primary.dailyZReadRows, zreadPage]
+  )
   const pagedItems = useMemo(
     () => report.primary.topItems.slice((itemPage - 1) * PAGE_SIZE, itemPage * PAGE_SIZE),
     [report.primary.topItems, itemPage]
@@ -283,6 +312,14 @@ export default function BusinessReportsView() {
   const pagedSuppliers = useMemo(
     () => report.primary.supplierPayouts.slice((supplierPage - 1) * PAGE_SIZE, supplierPage * PAGE_SIZE),
     [report.primary.supplierPayouts, supplierPage]
+  )
+  const pagedAr = useMemo(
+    () => report.cashPosition.openArOrders.slice((arPage - 1) * PAGE_SIZE, arPage * PAGE_SIZE),
+    [report.cashPosition.openArOrders, arPage]
+  )
+  const pagedLowStock = useMemo(
+    () => report.inventorySummary.lowStockItems.slice((lowStockPage - 1) * PAGE_SIZE, lowStockPage * PAGE_SIZE),
+    [report.inventorySummary.lowStockItems, lowStockPage]
   )
   const pagedActivity = useMemo(
     () => filteredActivity.slice((activityPage - 1) * PAGE_SIZE, activityPage * PAGE_SIZE),
@@ -299,7 +336,7 @@ export default function BusinessReportsView() {
     }))
   }
 
-  const { primary, compare } = report
+  const { primary, compare, cashPosition, inventorySummary, productionSummary } = report
 
   const kpiCards = [
     {
@@ -311,6 +348,8 @@ export default function BusinessReportsView() {
       accent: 'text-indigo-700',
       icon: Wallet,
       iconBg: 'bg-indigo-50 text-indigo-600',
+      sparkColor: '#4F46E5',
+      sparkKey: 'primaryMoneyIn' as const,
     },
     {
       label: 'Store Costs',
@@ -321,6 +360,8 @@ export default function BusinessReportsView() {
       accent: 'text-rose-700',
       icon: Scissors,
       iconBg: 'bg-rose-50 text-rose-600',
+      sparkColor: '#E11D48',
+      sparkKey: 'primaryCosts' as const,
     },
     {
       label: 'Net Store Profit',
@@ -331,6 +372,8 @@ export default function BusinessReportsView() {
       accent: primary.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700',
       icon: TrendingUp,
       iconBg: 'bg-emerald-50 text-emerald-600',
+      sparkColor: '#059669',
+      sparkKey: 'primaryProfit' as const,
     },
     {
       label: 'Average Sale & Orders',
@@ -341,38 +384,46 @@ export default function BusinessReportsView() {
       accent: 'text-blue-700',
       icon: ShoppingCart,
       iconBg: 'bg-blue-50 text-blue-600',
+      sparkColor: '#2563EB',
+      sparkKey: 'primaryOrders' as const,
     },
     {
-      label: 'Bank Deposits & Draws',
-      val: primary.bankDeposits + primary.ownerDraws,
-      cmpVal: compare ? compare.bankDeposits + compare.ownerDraws : 0,
+      label: 'Live Cash On Hand',
+      val: cashPosition.totalLiquidCash,
+      cmpVal: primary.bankDeposits,
       favorableUp: null,
-      sub: `BDO: ${PHP(primary.bankDeposits)} · Owner Draw: ${PHP(primary.ownerDraws)}`,
+      sub: `Dagupan Drawer: ${PHP(cashPosition.dagupanDrawerCash)} · BDO Sent: ${PHP(primary.bankDeposits)}`,
       accent: 'text-slate-900',
       icon: Layers,
       iconBg: 'bg-slate-100 text-slate-700',
+      sparkColor: '#0D9488',
+      sparkKey: 'primaryCumIn' as const,
+      hideCompare: true,
     },
     {
       label: 'Unpaid Collectibles (AR)',
-      val: primary.unpaidArBalance,
-      cmpVal: compare?.unpaidArBalance ?? 0,
+      val: cashPosition.openArTotal,
+      cmpVal: compare?.unpaidArCreatedInPeriod ?? 0,
       favorableUp: false,
-      sub: `${primary.newCustomersCount} new customers · ${primary.shiftCount} shift closings`,
+      sub: `${cashPosition.openArCount} open invoices · ${primary.newCustomersCount} new customers`,
       accent: 'text-amber-700',
       icon: Users,
       iconBg: 'bg-amber-50 text-amber-600',
+      sparkColor: '#D97706',
+      sparkKey: 'primaryCumProfit' as const,
+      hideCompare: true,
     },
   ]
 
   return (
     <DashboardShell>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* ── 1. Header ───────────────────────────────────────────────── */}
+        {/* ── 1. Page Header ──────────────────────────────────────────── */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-black tracking-tight text-slate-900">
-                Business Reports
+                Business Reports &amp; AI Health
               </h1>
               <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
                 Daily · Weekly · Monthly · Yearly
@@ -382,7 +433,7 @@ export default function BusinessReportsView() {
               </span>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-slate-500">
-              View daily, weekly, monthly, or yearly sales, expenses, and profits — and compare periods or branches side by side.
+              Your AI store health diagnosis, 12 cashflow graphs, rush-hour heatmap, and side-by-side comparisons.
             </p>
           </div>
 
@@ -428,7 +479,6 @@ export default function BusinessReportsView() {
 
         {/* ── 2. Report Filter & Comparison Control Panel ─────────────── */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3.5 print:hidden">
-          {/* Top Row: Granularity Tabs + Store Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider mr-1">
@@ -465,7 +515,6 @@ export default function BusinessReportsView() {
               </div>
             </div>
 
-            {/* Store / Branch Filter */}
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
                 <Building2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -483,7 +532,6 @@ export default function BusinessReportsView() {
             </div>
           </div>
 
-          {/* Bottom Row: Period A Selector + Compare Mode */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-1.5">
@@ -506,7 +554,6 @@ export default function BusinessReportsView() {
                       value={config.anchorDate}
                       onChange={(e) => setConfig((prev) => ({ ...prev, anchorDate: e.target.value || prev.anchorDate }))}
                       className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
-                      title="Pick any day inside the week (Mon–Sun)"
                     />
                     <span className="text-[11px] font-semibold text-indigo-700 hidden sm:inline">
                       ({primary.label})
@@ -582,7 +629,6 @@ export default function BusinessReportsView() {
               )}
             </div>
 
-            {/* Comparison Mode Controls */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -634,9 +680,7 @@ export default function BusinessReportsView() {
                         <input
                           type="date"
                           value={config.compareCustomDate || ''}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, compareCustomDate: e.target.value }))
-                          }
+                          onChange={(e) => setConfig((prev) => ({ ...prev, compareCustomDate: e.target.value }))}
                           className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
                         />
                       )}
@@ -644,18 +688,14 @@ export default function BusinessReportsView() {
                         <input
                           type="month"
                           value={config.compareCustomMonth || ''}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, compareCustomMonth: e.target.value }))
-                          }
+                          onChange={(e) => setConfig((prev) => ({ ...prev, compareCustomMonth: e.target.value }))}
                           className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
                         />
                       )}
                       {config.granularity === 'yearly' && (
                         <select
                           value={config.compareCustomYear || ''}
-                          onChange={(e) =>
-                            setConfig((prev) => ({ ...prev, compareCustomYear: e.target.value }))
-                          }
+                          onChange={(e) => setConfig((prev) => ({ ...prev, compareCustomYear: e.target.value }))}
                           className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
                         >
                           {report.availableYears.map((y) => (
@@ -685,80 +725,57 @@ export default function BusinessReportsView() {
           )}
         </div>
 
-        {/* ── Print-Only Header ───────────────────────────────────────── */}
-        <div className="hidden print:block border-b-2 border-slate-900 pb-3 mb-4">
-          <h2 className="text-xl font-black text-slate-900">
-            JAPA Global — {config.granularity.toUpperCase()} Business Report ({primary.branchLabel})
-          </h2>
-          <p className="text-xs text-slate-600 mt-1">
-            Period A: {primary.label}
-            {compare ? `  |  Compared Against: ${compare.branchLabel} · ${compare.label}` : ''}
-          </p>
-        </div>
+        {/* ── 3. AI Business Teller & Store Health Doctor ─────────────── */}
+        <AiBusinessTeller report={report} />
 
-        {/* ── 3. Auto Plain-English Highlights ────────────────────────── */}
-        {report.insights.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-            {report.insights.map((ins, idx) => (
-              <div
-                key={idx}
-                className={cn(
-                  'rounded-xl border bg-white p-3.5 shadow-2xs flex items-start gap-3',
-                  ins.tone === 'positive'
-                    ? 'border-l-4 border-l-emerald-500 border-slate-200'
-                    : ins.tone === 'warning'
-                    ? 'border-l-4 border-l-amber-500 border-slate-200'
-                    : 'border-l-4 border-l-indigo-500 border-slate-200'
-                )}
-              >
-                <div className="mt-0.5 shrink-0">
-                  {ins.tone === 'positive' ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  ) : ins.tone === 'warning' ? (
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
-                  ) : (
-                    <Info className="h-4 w-4 text-indigo-600" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-slate-900">{ins.title}</p>
-                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{ins.detail}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* ── 4. Six Summary KPI Cards with Period B Comparison ───────── */}
+        {/* ── 4. Six Sparkline KPI Cards ──────────────────────────────── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {kpiCards.map((c) => {
             const Icon = c.icon
             const diff = c.val - c.cmpVal
-            const pct = compare && Math.abs(c.cmpVal) > 0.01 ? Number(((diff / Math.abs(c.cmpVal)) * 100).toFixed(1)) : null
+            const pct = compare && !c.hideCompare && Math.abs(c.cmpVal) > 0.01 ? Number(((diff / Math.abs(c.cmpVal)) * 100).toFixed(1)) : null
+            const sparkData = report.overlaySeries.map((s) => ({ v: Number(s[c.sparkKey] || 0) }))
             return (
               <div
                 key={c.label}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col justify-between"
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col justify-between transition hover:shadow-md"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{c.label}</p>
                     <p className={cn('mt-1.5 text-2xl sm:text-3xl font-black tracking-tight tabular-nums', c.accent)}>
                       {PHP_DEC(c.val)}
                     </p>
                   </div>
-                  <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', c.iconBg)}>
-                    <Icon className="h-5 w-5" />
+                  <div className="flex items-center gap-2">
+                    {sparkData.length > 1 && (
+                      <div className="h-10 w-20">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart data={sparkData}>
+                            <Area
+                              type="monotone"
+                              dataKey="v"
+                              stroke={c.sparkColor}
+                              fill={c.sparkColor}
+                              fillOpacity={0.18}
+                              strokeWidth={1.8}
+                              isAnimationActive={false}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                    <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', c.iconBg)}>
+                      <Icon className="h-5 w-5" />
+                    </div>
                   </div>
                 </div>
 
                 <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-500">{c.sub}</span>
-                  {compare && (
+                  {compare && !c.hideCompare && (
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-slate-400">
-                        vs {PHP(c.cmpVal)}
-                      </span>
+                      <span className="text-[10px] text-slate-400">vs {PHP(c.cmpVal)}</span>
                       <DeltaPill diff={diff} pct={pct} favorableWhenUp={c.favorableUp} />
                     </div>
                   )}
@@ -772,11 +789,11 @@ export default function BusinessReportsView() {
         <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
           <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-4 pt-2 print:hidden">
             {[
-              { id: 'charts', label: 'Graphs & Visual Trends', icon: FileBarChart2 },
+              { id: 'charts', label: '12 Visual Graphs & Heatmap', icon: FileBarChart2 },
               { id: 'scorecard', label: compare ? 'Side-by-Side Comparison Scorecard' : 'Profit & Cash Scorecard', icon: ArrowLeftRight },
-              { id: 'breakdown', label: `Time Breakdown (${report.overlaySeries.length})`, icon: Calendar },
-              { id: 'rankings', label: 'Top Items, Customers & Sewers', icon: Award },
-              { id: 'activity', label: `All Activity Entries (${primary.activityRows.length})`, icon: Layers },
+              { id: 'breakdown', label: `Time Slots & Daily Z-Reads (${report.overlaySeries.length})`, icon: Calendar },
+              { id: 'rankings', label: 'Top Items, Customers, Sewers & AR', icon: Award },
+              { id: 'operations', label: `Stock Value, Jobs & Activity (${primary.activityRows.length})`, icon: Package },
             ].map((tab) => {
               const Icon = tab.icon
               return (
@@ -799,172 +816,218 @@ export default function BusinessReportsView() {
           </div>
 
           <div className="p-4 sm:p-6">
-            {/* TAB 1: GRAPHS & VISUAL TRENDS */}
+            {/* TAB 1: 12 GRAPHS & HEATMAP */}
             {activeTab === 'charts' && <BusinessReportsCharts report={report} />}
 
             {/* TAB 2: SIDE-BY-SIDE COMPARISON SCORECARD */}
             {activeTab === 'scorecard' && (
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Line Item</th>
-                      <th className="px-4 py-3 text-right">
-                        {primary.branchLabel} · {primary.shortLabel}
-                      </th>
-                      {compare && (
-                        <>
-                          <th className="px-4 py-3 text-right">
-                            {compare.branchLabel} · {compare.shortLabel}
-                          </th>
-                          <th className="px-4 py-3 text-right">Difference &amp; % Change</th>
-                        </>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {report.scorecardRows.map((row, idx) => {
-                      const prevGroup = idx > 0 ? report.scorecardRows[idx - 1].group : null
-                      const showGroupHeader = row.group !== prevGroup
-                      const fmtVal = (v: number) =>
-                        row.format === 'currency'
-                          ? PHP_DEC(v)
-                          : row.format === 'percent'
-                          ? `${v.toFixed(1)}%`
-                          : v.toLocaleString()
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Dagupan Register Drawer</p>
+                    <p className="text-lg font-black text-slate-900 mt-1 tabular-nums">{PHP_DEC(cashPosition.dagupanDrawerCash)}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Dagupan All Cash &amp; Bank</p>
+                    <p className="text-lg font-black text-emerald-700 mt-1 tabular-nums">{PHP_DEC(cashPosition.dagupanCash)}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Manila All Cash &amp; Bank</p>
+                    <p className="text-lg font-black text-indigo-700 mt-1 tabular-nums">{PHP_DEC(cashPosition.manilaCash)}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Catalog Stock Value</p>
+                    <p className="text-lg font-black text-slate-900 mt-1 tabular-nums">{PHP_DEC(inventorySummary.inventoryCostValue)}</p>
+                  </div>
+                </div>
 
-                      const isHighlight = row.key === 'moneyIn' || row.key === 'storeCosts' || row.key === 'netProfit'
-
-                      return (
-                        <tr
-                          key={row.key}
-                          className={cn(
-                            'hover:bg-slate-50/70',
-                            isHighlight && 'bg-slate-50/90 font-bold'
-                          )}
-                        >
-                          <td className="px-4 py-3">
-                            {showGroupHeader && (
-                              <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-600 mb-0.5">
-                                {row.group}
-                              </span>
-                            )}
-                            <span className={cn('text-slate-800', isHighlight && 'font-black text-slate-900')}>
-                              {row.label}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">
-                            {fmtVal(row.primaryVal)}
-                          </td>
-                          {compare && (
-                            <>
-                              <td className="px-4 py-3 text-right font-semibold text-slate-600 tabular-nums">
-                                {fmtVal(row.compareVal)}
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <DeltaPill
-                                  diff={row.diff}
-                                  pct={row.pctChange}
-                                  favorableWhenUp={row.favorableWhenUp}
-                                  isPercentMetric={row.format !== 'currency'}
-                                />
-                              </td>
-                            </>
-                          )}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* TAB 3: TIME BREAKDOWN TABLE (20 ROWS MAX PER PAGE) */}
-            {activeTab === 'breakdown' && (
-              <div className="rounded-xl border border-slate-200 overflow-hidden">
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                       <tr>
-                        <th className="px-4 py-3">Period Slot</th>
-                        <th className="px-4 py-3 text-right">Money In</th>
-                        {compare && <th className="px-4 py-3 text-right">Compare Money In</th>}
-                        {compare && <th className="px-4 py-3 text-right">Diff</th>}
-                        <th className="px-4 py-3 text-right">Store Costs</th>
-                        <th className="px-4 py-3 text-right">Net Profit</th>
-                        <th className="px-4 py-3 text-right">Orders</th>
+                        <th className="px-4 py-3">Line Item</th>
+                        <th className="px-4 py-3 text-right">{primary.branchLabel} · {primary.shortLabel}</th>
+                        {compare && (
+                          <>
+                            <th className="px-4 py-3 text-right">{compare.branchLabel} · {compare.shortLabel}</th>
+                            <th className="px-4 py-3 text-right">Difference &amp; % Change</th>
+                          </>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {pagedSlots.map((slot) => {
-                        const diff = slot.primaryMoneyIn - slot.compareMoneyIn
+                      {report.scorecardRows.map((row, idx) => {
+                        const prevGroup = idx > 0 ? report.scorecardRows[idx - 1].group : null
+                        const showGroupHeader = row.group !== prevGroup
+                        const fmtVal = (v: number) =>
+                          row.format === 'currency'
+                            ? PHP_DEC(v)
+                            : row.format === 'percent'
+                            ? `${v.toFixed(1)}%`
+                            : v.toLocaleString()
+                        const isHighlight = row.key === 'moneyIn' || row.key === 'storeCosts' || row.key === 'netProfit'
+
                         return (
-                          <tr key={slot.slotLabel} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-bold text-slate-800">
-                              {slot.slotLabel}
-                              {slot.subLabel && (
-                                <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-                                  ({slot.subLabel})
+                          <tr key={row.key} className={cn('hover:bg-slate-50/70', isHighlight && 'bg-slate-50/90 font-bold')}>
+                            <td className="px-4 py-3">
+                              {showGroupHeader && (
+                                <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-600 mb-0.5">
+                                  {row.group}
                                 </span>
                               )}
+                              <span className={cn('text-slate-800', isHighlight && 'font-black text-slate-900')}>
+                                {row.label}
+                              </span>
                             </td>
-                            <td className="px-4 py-2.5 text-right font-bold text-indigo-700 tabular-nums">
-                              {PHP_DEC(slot.primaryMoneyIn)}
-                            </td>
+                            <td className="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">{fmtVal(row.primaryVal)}</td>
                             {compare && (
-                              <td className="px-4 py-2.5 text-right text-slate-600 tabular-nums">
-                                {PHP_DEC(slot.compareMoneyIn)}
-                              </td>
+                              <>
+                                <td className="px-4 py-3 text-right font-semibold text-slate-600 tabular-nums">{fmtVal(row.compareVal)}</td>
+                                <td className="px-4 py-3 text-right">
+                                  <DeltaPill
+                                    diff={row.diff}
+                                    pct={row.pctChange}
+                                    favorableWhenUp={row.favorableWhenUp}
+                                    isPercentMetric={row.format !== 'currency'}
+                                  />
+                                </td>
+                              </>
                             )}
-                            {compare && (
-                              <td className="px-4 py-2.5 text-right tabular-nums">
-                                <span className={cn('font-bold', diff >= 0 ? 'text-emerald-700' : 'text-rose-700')}>
-                                  {diff >= 0 ? '+' : ''}
-                                  {PHP_DEC(diff)}
-                                </span>
-                              </td>
-                            )}
-                            <td className="px-4 py-2.5 text-right text-rose-700 tabular-nums">
-                              {PHP_DEC(slot.primaryCosts)}
-                            </td>
-                            <td
-                              className={cn(
-                                'px-4 py-2.5 text-right font-bold tabular-nums',
-                                slot.primaryProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                              )}
-                            >
-                              {PHP_DEC(slot.primaryProfit)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-semibold text-slate-700">
-                              {slot.primaryOrders}
-                            </td>
                           </tr>
                         )
                       })}
                     </tbody>
                   </table>
                 </div>
-                <TablePagination
-                  currentPage={slotPage}
-                  totalItems={report.overlaySeries.length}
-                  pageSize={PAGE_SIZE}
-                  onPageChange={setSlotPage}
-                  itemLabel="time slots"
-                  rightSlot={
-                    <span className="font-bold text-slate-700">
-                      Period Total Money In: {PHP_DEC(primary.moneyIn)}
-                    </span>
-                  }
-                />
               </div>
             )}
 
-            {/* TAB 4: TOP ITEMS, TOP CUSTOMERS & SEWER PAYOUTS (20 ROWS MAX EACH) */}
+            {/* TAB 3: TIME SLOTS + DAILY Z-READ RECONCILIATION TABLE */}
+            {activeTab === 'breakdown' && (
+              <div className="space-y-6">
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                      Slot-by-Slot Performance ({primary.label})
+                    </h4>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3">Period Slot</th>
+                          <th className="px-4 py-3 text-right">Money In</th>
+                          {compare && <th className="px-4 py-3 text-right">Compare Money In</th>}
+                          {compare && <th className="px-4 py-3 text-right">Diff</th>}
+                          <th className="px-4 py-3 text-right">Store Costs</th>
+                          <th className="px-4 py-3 text-right">Net Profit</th>
+                          <th className="px-4 py-3 text-right">Orders</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pagedSlots.map((slot) => {
+                          const diff = slot.primaryMoneyIn - slot.compareMoneyIn
+                          return (
+                            <tr key={slot.slotLabel} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5 font-bold text-slate-800">
+                                {slot.slotLabel}
+                                {slot.subLabel && <span className="ml-1.5 text-[10px] font-normal text-slate-400">({slot.subLabel})</span>}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-bold text-indigo-700 tabular-nums">{PHP_DEC(slot.primaryMoneyIn)}</td>
+                              {compare && <td className="px-4 py-2.5 text-right text-slate-600 tabular-nums">{PHP_DEC(slot.compareMoneyIn)}</td>}
+                              {compare && (
+                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                  <span className={cn('font-bold', diff >= 0 ? 'text-emerald-700' : 'text-rose-700')}>
+                                    {diff >= 0 ? '+' : ''}
+                                    {PHP_DEC(diff)}
+                                  </span>
+                                </td>
+                              )}
+                              <td className="px-4 py-2.5 text-right text-rose-700 tabular-nums">{PHP_DEC(slot.primaryCosts)}</td>
+                              <td className={cn('px-4 py-2.5 text-right font-bold tabular-nums', slot.primaryProfit >= 0 ? 'text-emerald-700' : 'text-rose-700')}>
+                                {PHP_DEC(slot.primaryProfit)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-semibold text-slate-700">{slot.primaryOrders}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    currentPage={slotPage}
+                    totalItems={report.overlaySeries.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setSlotPage}
+                    itemLabel="time slots"
+                  />
+                </div>
+
+                {/* Daily Z-Read Summary Table */}
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                      Daily Drawer Summary &amp; Z-Read Cash Flow ({primary.dailyZReadRows.length} days)
+                    </h4>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3">Date</th>
+                          <th className="px-4 py-3 text-right">Opening</th>
+                          <th className="px-4 py-3 text-right">Money In</th>
+                          <th className="px-4 py-3 text-right">Store Costs</th>
+                          <th className="px-4 py-3 text-right">Net to BDO</th>
+                          <th className="px-4 py-3 text-right">Owner Draw</th>
+                          <th className="px-4 py-3 text-right">Closing</th>
+                          <th className="px-4 py-3 text-right">Count Diff</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pagedZReads.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
+                              No daily Z-Read movements inside {primary.label}.
+                            </td>
+                          </tr>
+                        ) : (
+                          pagedZReads.map((z) => (
+                            <tr key={z.date} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5 font-bold text-slate-900">{z.date}</td>
+                              <td className="px-4 py-2.5 text-right text-slate-600 tabular-nums">{PHP_DEC(z.opening)}</td>
+                              <td className="px-4 py-2.5 text-right font-bold text-emerald-700 tabular-nums">{PHP_DEC(z.posIn)}</td>
+                              <td className="px-4 py-2.5 text-right text-rose-700 tabular-nums">{PHP_DEC(z.operatingOut)}</td>
+                              <td className="px-4 py-2.5 text-right text-blue-700 tabular-nums">{PHP_DEC(z.bankNet)}</td>
+                              <td className="px-4 py-2.5 text-right text-violet-700 tabular-nums">{PHP_DEC(z.ownerDraw)}</td>
+                              <td className="px-4 py-2.5 text-right font-bold text-slate-900 tabular-nums">{PHP_DEC(z.closing)}</td>
+                              <td className={cn('px-4 py-2.5 text-right font-bold tabular-nums', Math.abs(z.variance) < 1 ? 'text-emerald-700' : 'text-amber-700')}>
+                                {z.variance >= 0 ? '+' : ''}
+                                {PHP_DEC(z.variance)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    currentPage={zreadPage}
+                    totalItems={primary.dailyZReadRows.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setZreadPage}
+                    itemLabel="days"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: TOP ITEMS, CUSTOMERS, SEWERS & UNPAID AR */}
             {activeTab === 'rankings' && (
               <div className="space-y-6">
                 {/* Top Items */}
                 <div className="rounded-xl border border-slate-200 overflow-hidden">
-                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
                       Top Print Jobs &amp; Items Sold ({primary.topItems.length})
                     </h4>
@@ -993,9 +1056,7 @@ export default function BusinessReportsView() {
                               <td className="px-4 py-2.5 font-semibold text-slate-900">{it.itemName}</td>
                               <td className="px-4 py-2.5 text-right text-slate-600">{it.qty.toLocaleString()}</td>
                               <td className="px-4 py-2.5 text-right text-slate-600">{it.orderCount}</td>
-                              <td className="px-4 py-2.5 text-right font-bold text-indigo-700 tabular-nums">
-                                {PHP_DEC(it.revenue)}
-                              </td>
+                              <td className="px-4 py-2.5 text-right font-bold text-indigo-700 tabular-nums">{PHP_DEC(it.revenue)}</td>
                               <td className="px-4 py-2.5 text-right text-slate-500">{it.sharePct}%</td>
                             </tr>
                           ))
@@ -1003,18 +1064,12 @@ export default function BusinessReportsView() {
                       </tbody>
                     </table>
                   </div>
-                  <TablePagination
-                    currentPage={itemPage}
-                    totalItems={primary.topItems.length}
-                    pageSize={PAGE_SIZE}
-                    onPageChange={setItemPage}
-                    itemLabel="items"
-                  />
+                  <TablePagination currentPage={itemPage} totalItems={primary.topItems.length} pageSize={PAGE_SIZE} onPageChange={setItemPage} itemLabel="items" />
                 </div>
 
                 {/* Top Customers */}
                 <div className="rounded-xl border border-slate-200 overflow-hidden">
-                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
                       Top Customers in Period ({primary.topCustomers.length})
                     </h4>
@@ -1045,9 +1100,7 @@ export default function BusinessReportsView() {
                                 {cu.phone} · <span className="font-medium text-indigo-700">{cu.branchLabel}</span>
                               </td>
                               <td className="px-4 py-2.5 text-right text-slate-600">{cu.orderCount}</td>
-                              <td className="px-4 py-2.5 text-right font-bold text-emerald-700 tabular-nums">
-                                {PHP_DEC(cu.totalPaid)}
-                              </td>
+                              <td className="px-4 py-2.5 text-right font-bold text-emerald-700 tabular-nums">{PHP_DEC(cu.totalPaid)}</td>
                               <td className="px-4 py-2.5 text-right font-semibold text-amber-700 tabular-nums">
                                 {cu.balanceDue > 0 ? PHP_DEC(cu.balanceDue) : '—'}
                               </td>
@@ -1057,18 +1110,12 @@ export default function BusinessReportsView() {
                       </tbody>
                     </table>
                   </div>
-                  <TablePagination
-                    currentPage={customerPage}
-                    totalItems={primary.topCustomers.length}
-                    pageSize={PAGE_SIZE}
-                    onPageChange={setCustomerPage}
-                    itemLabel="customers"
-                  />
+                  <TablePagination currentPage={customerPage} totalItems={primary.topCustomers.length} pageSize={PAGE_SIZE} onPageChange={setCustomerPage} itemLabel="customers" />
                 </div>
 
-                {/* Suppliers & Dagupan Sewers */}
+                {/* Suppliers & Sewers */}
                 <div className="rounded-xl border border-slate-200 overflow-hidden">
-                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
                       Suppliers &amp; Dagupan Sewers Paid ({primary.supplierPayouts.length})
                     </h4>
@@ -1078,7 +1125,7 @@ export default function BusinessReportsView() {
                       <thead className="bg-slate-50/50 text-[11px] font-bold text-slate-500 border-b border-slate-100">
                         <tr>
                           <th className="px-4 py-2.5">Supplier / Sewer</th>
-                          <th className="px-4 py-2.5 text-right">Cash Payouts</th>
+                          <th className="px-4 py-2.5 text-right">Payouts / POs</th>
                           <th className="px-4 py-2.5 text-right">Amount Paid</th>
                           <th className="px-4 py-2.5 text-right">Open PO Balance</th>
                           <th className="px-4 py-2.5 text-right">Last Date</th>
@@ -1096,9 +1143,7 @@ export default function BusinessReportsView() {
                             <tr key={sp.payee} className="hover:bg-slate-50">
                               <td className="px-4 py-2.5 font-semibold text-slate-900">{sp.payee}</td>
                               <td className="px-4 py-2.5 text-right text-slate-600">{sp.payoutCount || sp.poCount}</td>
-                              <td className="px-4 py-2.5 text-right font-bold text-rose-700 tabular-nums">
-                                {PHP_DEC(sp.amountPaid)}
-                              </td>
+                              <td className="px-4 py-2.5 text-right font-bold text-rose-700 tabular-nums">{PHP_DEC(sp.amountPaid)}</td>
                               <td className="px-4 py-2.5 text-right text-amber-700 tabular-nums">
                                 {sp.poOpenBalance > 0 ? PHP_DEC(sp.poOpenBalance) : '—'}
                               </td>
@@ -1109,142 +1154,267 @@ export default function BusinessReportsView() {
                       </tbody>
                     </table>
                   </div>
-                  <TablePagination
-                    currentPage={supplierPage}
-                    totalItems={primary.supplierPayouts.length}
-                    pageSize={PAGE_SIZE}
-                    onPageChange={setSupplierPage}
-                    itemLabel="payees"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* TAB 5: ALL ACTIVITY ENTRIES (20 ROWS MAX PER PAGE) */}
-            {activeTab === 'activity' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="relative flex-1 min-w-[240px] max-w-md">
-                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    <input
-                      type="text"
-                      value={activitySearch}
-                      onChange={(e) => {
-                        setActivitySearch(e.target.value)
-                        setActivityPage(1)
-                      }}
-                      placeholder="Search by ref #, description, customer, or sewer..."
-                      className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-9 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
-                    />
-                    {activitySearch && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActivitySearch('')
-                          setActivityPage(1)
-                        }}
-                        className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {['all', 'Cash In', 'Paid Out', 'Bank Transfer', 'Owner Draw', 'Order'].map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        onClick={() => {
-                          setActivityKindFilter(kind)
-                          setActivityPage(1)
-                        }}
-                        className={cn(
-                          'rounded-lg px-2.5 py-1.5 text-xs font-bold border transition',
-                          activityKindFilter === kind
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                        )}
-                      >
-                        {kind === 'all' ? 'All Entries' : kind}
-                      </button>
-                    ))}
-                  </div>
+                  <TablePagination currentPage={supplierPage} totalItems={primary.supplierPayouts.length} pageSize={PAGE_SIZE} onPageChange={setSupplierPage} itemLabel="payees" />
                 </div>
 
-                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                {/* Open Unpaid Customer Receivables */}
+                <div className="rounded-xl border border-amber-200 overflow-hidden">
+                  <div className="bg-amber-50/70 px-4 py-3 border-b border-amber-200 flex items-center justify-between">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-amber-900">
+                      Open Unpaid Customer Balances ({cashPosition.openArCount} orders · {PHP_DEC(cashPosition.openArTotal)})
+                    </h4>
+                    <Link href="/sales" className="text-xs font-bold text-indigo-700 hover:underline print:hidden">
+                      Open Orders &amp; Collect →
+                    </Link>
+                  </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                      <thead className="bg-slate-50/60 text-[11px] font-bold text-slate-500 border-b border-slate-100">
                         <tr>
-                          <th className="px-4 py-3">Date &amp; Time</th>
-                          <th className="px-4 py-3">Type</th>
-                          <th className="px-4 py-3">Ref #</th>
-                          <th className="px-4 py-3">Details</th>
-                          <th className="px-4 py-3">Branch &amp; Method</th>
-                          <th className="px-4 py-3 text-right">Amount</th>
+                          <th className="px-4 py-2.5">Order #</th>
+                          <th className="px-4 py-2.5">Customer</th>
+                          <th className="px-4 py-2.5">Date</th>
+                          <th className="px-4 py-2.5 text-right">Order Total</th>
+                          <th className="px-4 py-2.5 text-right">Paid</th>
+                          <th className="px-4 py-2.5 text-right">Balance Due</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {pagedActivity.length === 0 ? (
+                        {pagedAr.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                              No matching entries in {primary.label}.
+                            <td colSpan={6} className="px-4 py-6 text-center text-emerald-700 font-semibold">
+                              All orders paid — zero unpaid customer collectibles!
                             </td>
                           </tr>
                         ) : (
-                          pagedActivity.map((row) => (
-                            <tr key={row.id} className="hover:bg-slate-50">
-                              <td className="px-4 py-2.5 whitespace-nowrap">
-                                <span className="font-bold text-slate-900">{row.date}</span>
-                                <span className="block text-[10px] text-slate-400">{row.timeLabel}</span>
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <span
-                                  className={cn(
-                                    'inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold',
-                                    row.kind === 'Cash In' || row.kind === 'Order'
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : row.kind === 'Paid Out'
-                                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                      : row.kind === 'Owner Draw'
-                                      ? 'bg-violet-50 text-violet-700 border border-violet-200'
-                                      : 'bg-blue-50 text-blue-700 border border-blue-200'
-                                  )}
-                                >
-                                  {row.kind}
-                                </span>
-                              </td>
-                              <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">{row.refNo}</td>
-                              <td className="px-4 py-2.5">
-                                <p className="font-semibold text-slate-900 max-w-xs truncate">{row.title}</p>
-                                <p className="text-[11px] text-slate-500 max-w-xs truncate">{row.categoryOrCustomer}</p>
-                              </td>
-                              <td className="px-4 py-2.5 text-slate-600">
-                                <span className="font-semibold">{row.branchLabel}</span> · {row.paymentMethod}
-                              </td>
-                              <td
-                                className={cn(
-                                  'px-4 py-2.5 text-right font-bold tabular-nums',
-                                  row.signedAmount >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                                )}
-                              >
-                                {row.signedAmount >= 0 ? '+' : '-'}
-                                {PHP_DEC(Math.abs(row.signedAmount))}
-                              </td>
-                            </tr>
-                          ))
+                          pagedAr.map((ord) => {
+                            const paid = Number(ord.amount_paid) || 0
+                            const due =
+                              ord.balance_due !== undefined && ord.balance_due !== null
+                                ? Number(ord.balance_due)
+                                : Math.max(0, Number(ord.total_amount) - paid)
+                            return (
+                              <tr key={ord.id} className="hover:bg-amber-50/30">
+                                <td className="px-4 py-2.5 font-mono font-bold text-slate-800">{ord.order_number}</td>
+                                <td className="px-4 py-2.5 font-semibold text-slate-900">
+                                  {ord.customers?.name || ord.recipient_name || 'Walk-in'}
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-500">{ord.created_at.slice(0, 10)}</td>
+                                <td className="px-4 py-2.5 text-right text-slate-600 tabular-nums">{PHP_DEC(Number(ord.total_amount) || 0)}</td>
+                                <td className="px-4 py-2.5 text-right text-emerald-700 tabular-nums">{PHP_DEC(paid)}</td>
+                                <td className="px-4 py-2.5 text-right font-bold text-rose-700 tabular-nums">{PHP_DEC(due)}</td>
+                              </tr>
+                            )
+                          })
                         )}
                       </tbody>
                     </table>
                   </div>
-                  <TablePagination
-                    currentPage={activityPage}
-                    totalItems={filteredActivity.length}
-                    pageSize={PAGE_SIZE}
-                    onPageChange={setActivityPage}
-                    itemLabel="entries"
-                  />
+                  <TablePagination currentPage={arPage} totalItems={cashPosition.openArOrders.length} pageSize={PAGE_SIZE} onPageChange={setArPage} itemLabel="unpaid orders" />
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: STOCK VALUATION, PRINT JOBS & FULL ACTIVITY LOG */}
+            {activeTab === 'operations' && (
+              <div className="space-y-6">
+                {/* Inventory + Print Jobs Valuation Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="text-[11px] font-bold uppercase text-slate-500">Inventory Shelf Cost Value</p>
+                    <p className="text-xl font-black text-slate-900 mt-1 tabular-nums">{PHP_DEC(inventorySummary.inventoryCostValue)}</p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {inventorySummary.totalSkus.toLocaleString()} SKUs · {inventorySummary.totalUnits.toLocaleString()} total units
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                    <p className="text-[11px] font-bold uppercase text-emerald-800">Potential Retail Stock Value</p>
+                    <p className="text-xl font-black text-emerald-800 mt-1 tabular-nums">{PHP_DEC(inventorySummary.inventoryRetailValue)}</p>
+                    <p className="text-[11px] text-emerald-700 mt-1">
+                      Potential profit margin: {PHP(inventorySummary.potentialGrossProfit)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+                    <p className="text-[11px] font-bold uppercase text-amber-800">Low &amp; Out-of-Stock Alerts</p>
+                    <p className="text-xl font-black text-amber-900 mt-1">
+                      {inventorySummary.lowStockCount} Low · {inventorySummary.outOfStockCount} Empty
+                    </p>
+                    <p className="text-[11px] text-amber-700 mt-1">Items at or below reorder threshold</p>
+                  </div>
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
+                    <p className="text-[11px] font-bold uppercase text-indigo-800">Print Shop Queue</p>
+                    <p className="text-xl font-black text-indigo-900 mt-1">
+                      {productionSummary.activeJobs} Active · {productionSummary.readyJobs} Ready
+                    </p>
+                    <p className="text-[11px] text-indigo-700 mt-1">
+                      {productionSummary.completedJobs} done · {productionSummary.overdueJobs} overdue
+                    </p>
+                  </div>
+                </div>
+
+                {/* Low Stock Priority Table */}
+                {inventorySummary.lowStockItems.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 overflow-hidden">
+                    <div className="bg-amber-50/80 px-4 py-3 border-b border-amber-200 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 text-amber-700" />
+                        <h4 className="text-xs font-black uppercase tracking-wider text-amber-950">
+                          Low Stock Items Needing Restock ({inventorySummary.lowStockItems.length})
+                        </h4>
+                      </div>
+                      <Link href="/inventory" className="text-xs font-bold text-indigo-700 hover:underline print:hidden">
+                        Manage Stock →
+                      </Link>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-[11px] font-bold text-slate-500 border-b border-slate-100">
+                          <tr>
+                            <th className="px-4 py-2.5">SKU</th>
+                            <th className="px-4 py-2.5">Item Name</th>
+                            <th className="px-4 py-2.5">Category</th>
+                            <th className="px-4 py-2.5 text-right">In Stock</th>
+                            <th className="px-4 py-2.5 text-right">Reorder At</th>
+                            <th className="px-4 py-2.5 text-right">Retail Price</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedLowStock.map((p) => (
+                            <tr key={p.id} className="hover:bg-amber-50/40">
+                              <td className="px-4 py-2 font-mono text-[11px] text-slate-600">{p.sku}</td>
+                              <td className="px-4 py-2 font-semibold text-slate-900">{p.item_name}</td>
+                              <td className="px-4 py-2 text-slate-500">{p.category || p.tab || 'General'}</td>
+                              <td className="px-4 py-2 text-right font-bold text-rose-700">{p.stock_quantity}</td>
+                              <td className="px-4 py-2 text-right text-slate-500">{p.reorder_level}</td>
+                              <td className="px-4 py-2 text-right font-semibold text-slate-800 tabular-nums">{PHP_DEC(Number(p.unit_price) || 0)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <TablePagination currentPage={lowStockPage} totalItems={inventorySummary.lowStockItems.length} pageSize={PAGE_SIZE} onPageChange={setLowStockPage} itemLabel="low-stock items" />
+                  </div>
+                )}
+
+                {/* Searchable Full Activity Entries Log */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="relative flex-1 min-w-[240px] max-w-md">
+                      <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={activitySearch}
+                        onChange={(e) => {
+                          setActivitySearch(e.target.value)
+                          setActivityPage(1)
+                        }}
+                        placeholder="Search entries by ref #, description, customer, or sewer..."
+                        className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-9 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      />
+                      {activitySearch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivitySearch('')
+                            setActivityPage(1)
+                          }}
+                          className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['all', 'Cash In', 'Paid Out', 'Bank Transfer', 'Owner Draw', 'Order'].map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          onClick={() => {
+                            setActivityKindFilter(kind)
+                            setActivityPage(1)
+                          }}
+                          className={cn(
+                            'rounded-lg px-2.5 py-1.5 text-xs font-bold border transition',
+                            activityKindFilter === kind
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          )}
+                        >
+                          {kind === 'all' ? 'All Entries' : kind}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                          <tr>
+                            <th className="px-4 py-3">Date &amp; Time</th>
+                            <th className="px-4 py-3">Type</th>
+                            <th className="px-4 py-3">Ref #</th>
+                            <th className="px-4 py-3">Details</th>
+                            <th className="px-4 py-3">Branch &amp; Method</th>
+                            <th className="px-4 py-3 text-right">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedActivity.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                                No matching entries in {primary.label}.
+                              </td>
+                            </tr>
+                          ) : (
+                            pagedActivity.map((row) => (
+                              <tr key={row.id} className="hover:bg-slate-50">
+                                <td className="px-4 py-2.5 whitespace-nowrap">
+                                  <span className="font-bold text-slate-900">{row.date}</span>
+                                  <span className="block text-[10px] text-slate-400">{row.timeLabel}</span>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <span
+                                    className={cn(
+                                      'inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                      row.kind === 'Cash In' || row.kind === 'Order'
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : row.kind === 'Paid Out'
+                                        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                        : row.kind === 'Owner Draw'
+                                        ? 'bg-violet-50 text-violet-700 border border-violet-200'
+                                        : 'bg-blue-50 text-blue-700 border border-blue-200'
+                                    )}
+                                  >
+                                    {row.kind}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">{row.refNo}</td>
+                                <td className="px-4 py-2.5">
+                                  <p className="font-semibold text-slate-900 max-w-xs truncate">{row.title}</p>
+                                  <p className="text-[11px] text-slate-500 max-w-xs truncate">{row.categoryOrCustomer}</p>
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-600">
+                                  <span className="font-semibold">{row.branchLabel}</span> · {row.paymentMethod}
+                                </td>
+                                <td
+                                  className={cn(
+                                    'px-4 py-2.5 text-right font-bold tabular-nums',
+                                    row.signedAmount >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                  )}
+                                >
+                                  {row.signedAmount >= 0 ? '+' : '-'}
+                                  {PHP_DEC(Math.abs(row.signedAmount))}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    <TablePagination currentPage={activityPage} totalItems={filteredActivity.length} pageSize={PAGE_SIZE} onPageChange={setActivityPage} itemLabel="entries" />
+                  </div>
                 </div>
               </div>
             )}
