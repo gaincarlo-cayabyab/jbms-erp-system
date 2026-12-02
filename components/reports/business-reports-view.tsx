@@ -29,6 +29,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import AiBusinessTeller from './ai-business-teller'
 import BusinessReportsCharts from './business-reports-charts'
 import TablePagination from '@/components/ui/table-pagination'
+import PageLoadingBanner from '@/components/ui/page-loading-banner'
 import { createClient } from '@/lib/supabase/client'
 import { getExpenses } from '@/lib/financials/expense-service'
 import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
@@ -75,16 +76,27 @@ function todayYmdManila(): string {
 }
 
 async function fetchPagedQuery<T>(
-  buildPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  buildPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; count?: number | null; error: unknown }>,
   maxRows = 5000
 ): Promise<T[]> {
-  const results: T[] = []
   const chunk = 1000
-  for (let from = 0; from < maxRows; from += chunk) {
-    const { data, error } = await buildPage(from, from + chunk - 1)
-    if (error || !data || data.length === 0) break
-    results.push(...data)
-    if (data.length < chunk) break
+  const first = await buildPage(0, chunk - 1)
+  if (first.error || !first.data || first.data.length === 0) return []
+  const results: T[] = [...(first.data as T[])]
+  if (first.data.length < chunk) return results
+
+  const totalTarget = first.count ? Math.min(first.count, maxRows) : maxRows
+  const ranges: Array<[number, number]> = []
+  for (let from = chunk; from < totalTarget; from += chunk) {
+    ranges.push([from, Math.min(from + chunk - 1, totalTarget - 1)])
+  }
+  if (ranges.length === 0) return results
+
+  const pages = await Promise.all(ranges.map(([f, t]) => buildPage(f, t)))
+  for (const p of pages) {
+    if (!p.error && p.data && p.data.length > 0) {
+      results.push(...(p.data as T[]))
+    }
   }
   return results
 }
@@ -184,26 +196,32 @@ export default function BusinessReportsView() {
         fetchPagedQuery<CashTransaction>((from, to) =>
           supabase
             .from('cash_transactions')
-            .select('*, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)')
+            .select(
+              'id, transaction_no, branch_id, cash_account_id, category_id, flow_type, amount, payment_method, reference_no, source_module, status, payee_or_payer, notes, created_at, accounting_bucket, sales_order_id, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)',
+              { count: 'exact' }
+            )
             .order('created_at', { ascending: false })
             .range(from, to)
         ),
         fetchPagedQuery<SalesOrder>((from, to) =>
           supabase
             .from('sales_orders')
-            .select('*, customers(id, name, contact_number, branch_id), items:sales_order_items(*)')
+            .select(
+              'id, order_number, customer_id, recipient_name, order_type, order_status, payment_status, branch, total_amount, amount_paid, balance_due, estimated_cost, created_at, customers(id, name, contact_number, branch_id), items:sales_order_items(id, item_name, quantity, subtotal)',
+              { count: 'exact' }
+            )
             .order('created_at', { ascending: false })
             .range(from, to)
         ),
-        supabase.from('cash_accounts').select('*').eq('is_active', true),
+        supabase.from('cash_accounts').select('id, account_name, account_type, branch_id, current_balance, is_active').eq('is_active', true),
         supabase.from('cash_reconciliations').select('*').order('shift_opened_at', { ascending: false }).limit(500),
         getExpenses(),
-        supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }).limit(1000),
+        supabase.from('purchase_orders').select('id, po_number, supplier_name, branch_id, po_type, status, payment_status, total_amount, amount_paid, created_at').order('created_at', { ascending: false }).limit(1000),
         fetchPagedQuery<CustomerDateSample>(
           (from, to) =>
             supabase
               .from('customers')
-              .select('id, branch_id, created_at')
+              .select('id, branch_id, created_at', { count: 'exact' })
               .order('created_at', { ascending: false })
               .range(from, to),
           10000
@@ -212,23 +230,23 @@ export default function BusinessReportsView() {
           (from, to) =>
             supabase
               .from('products_and_inventory')
-              .select('id, sku, item_name, barcode, category, tab, brand, unit_price, cost_price, stock_quantity, reserved_stock, in_transit_stock, quarantine_stock, reorder_level, created_at')
+              .select('id, sku, item_name, stock_quantity, reorder_level, cost_price, unit_price', { count: 'exact' })
               .order('stock_quantity', { ascending: true })
               .range(from, to),
           5000
         ),
-        supabase.from('job_orders').select('*').order('created_at', { ascending: false }).limit(1000),
+        supabase.from('job_orders').select('id, job_number, stage_status, branch_id, estimated_cost, created_at').order('created_at', { ascending: false }).limit(1000),
       ])
 
       setTransactions(txList)
       setSalesOrders(soList)
-      setAccounts((accRes.data as CashAccount[]) || [])
-      setReconciliations((recRes.data as CashReconciliation[]) || [])
+      setAccounts((accRes.data as unknown as CashAccount[]) || [])
+      setReconciliations((recRes.data as unknown as CashReconciliation[]) || [])
       setExpenses(expRes.data || [])
-      setPurchaseOrders((poRes.data as PurchaseOrder[]) || [])
+      setPurchaseOrders((poRes.data as unknown as PurchaseOrder[]) || [])
       setCustomers(custList)
       setProducts(prodList)
-      setJobOrders((jobRes.data as JobOrder[]) || [])
+      setJobOrders((jobRes.data as unknown as JobOrder[]) || [])
     } catch (err) {
       console.error('Error loading Business Reports data:', err)
     } finally {
@@ -476,6 +494,15 @@ export default function BusinessReportsView() {
             </button>
           </div>
         </div>
+
+        {/* ── Loading Notification Banner ─────────────────────────────── */}
+        <PageLoadingBanner
+          isLoading={isLoading}
+          toastId="loading-business-reports"
+          title="Loading Business Reports & AI Health…"
+          subtitle="Syncing parallel sales receipts, cashflow registers, inventory & 6-pillar AI diagnostics…"
+          accent="indigo"
+        />
 
         {/* ── 2. Report Filter & Comparison Control Panel ─────────────── */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3.5 print:hidden">
@@ -726,7 +753,16 @@ export default function BusinessReportsView() {
         </div>
 
         {/* ── 3. AI Business Teller & Store Health Doctor ─────────────── */}
-        <AiBusinessTeller report={report} />
+        {isLoading && transactions.length === 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 animate-pulse">
+            <div className="lg:col-span-3 h-64 rounded-3xl bg-slate-100 border border-slate-200" />
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-32 rounded-2xl bg-slate-100 border border-slate-200" />
+            ))}
+          </div>
+        ) : (
+          <AiBusinessTeller report={report} />
+        )}
 
         {/* ── 4. Six Sparkline KPI Cards ──────────────────────────────── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">

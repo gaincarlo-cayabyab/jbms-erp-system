@@ -498,15 +498,15 @@ export default function CustomersView() {
                           </div>
                         </td>
 
-                        <td className="px-6 py-3.5">
+                        <td className="px-6 py-3.5 whitespace-nowrap">
                           <span
                             className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold border',
+                              'inline-flex items-center justify-center gap-1.5 whitespace-nowrap w-[132px] h-6 rounded-full px-2.5 text-[11px] font-bold border',
                               badgeInfo.badgeClass
                             )}
                           >
-                            <badgeInfo.icon className={cn('h-3.5 w-3.5', badgeInfo.iconColor)} />
-                            <span>{badgeInfo.label}</span>
+                            <badgeInfo.icon className={cn('h-3.5 w-3.5 shrink-0', badgeInfo.iconColor)} />
+                            <span className="truncate">{badgeInfo.label}</span>
                           </span>
                         </td>
 

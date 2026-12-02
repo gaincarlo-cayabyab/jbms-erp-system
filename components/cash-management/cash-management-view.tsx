@@ -30,6 +30,7 @@ import CsvImportModal from './csv-import-modal'
 import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
 import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
 import TablePagination from '@/components/ui/table-pagination'
+import PageLoadingBanner from '@/components/ui/page-loading-banner'
 import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
 import type { Expense } from '@/types/financials'
@@ -119,8 +120,8 @@ export default function CashManagementView() {
         selectedBranch === 'all'
           ? 'all'
           : selectedBranch.toLowerCase().includes('manila')
-          ? 'manila_branch'
-          : 'dagupan_main',
+            ? 'manila_branch'
+            : 'dagupan_main',
     }))
   }, [selectedBranch])
 
@@ -255,7 +256,9 @@ export default function CashManagementView() {
       let txQuery = supabase
         .from('cash_transactions')
         .select(`
-          *,
+          id, transaction_no, branch_id, cash_account_id, category_id, flow_type,
+          amount, payment_method, reference_no, source_module, status, payee_or_payer,
+          notes, created_at, accounting_bucket, sales_order_id, staff_name, reversal_reason,
           cash_accounts (id, account_name, branch_id, account_type),
           cash_categories (id, category_name, flow_type, accounting_bucket)
         `)
@@ -294,9 +297,9 @@ export default function CashManagementView() {
 
       let salesQuery = supabase
         .from('sales_orders')
-        .select('*, customers(*), items:sales_order_items(*)')
+        .select('id, order_number, total_amount, amount_paid, balance_due, payment_status, order_status, order_type, branch, created_at')
         .order('created_at', { ascending: false })
-        .limit(1000)
+        .limit(500)
 
       if (normalizedBranch) {
         salesQuery = salesQuery.eq('branch', normalizedBranch === 'manila_branch' ? 'manila_branch' : 'dagupan_main')
@@ -327,13 +330,13 @@ export default function CashManagementView() {
       if (catsRes.error) throw catsRes.error
       if (txsRes.error) throw txsRes.error
 
-      const accs = (accsRes.data || []) as CashAccount[]
-      const cats = (catsRes.data || []) as CashCategory[]
-      const txs = (txsRes.data || []) as CashTransaction[]
-      const recs = (recsRes.data || []) as CashReconciliation[]
+      const accs = (accsRes.data || []) as unknown as CashAccount[]
+      const cats = (catsRes.data || []) as unknown as CashCategory[]
+      const txs = (txsRes.data || []) as unknown as CashTransaction[]
+      const recs = (recsRes.data || []) as unknown as CashReconciliation[]
       const todayTxs = todayRes.data || []
-      const soList = (salesRes.data || []) as SalesOrder[]
-      const expList = (expRes.data || []) as Expense[]
+      const soList = (salesRes.data || []) as unknown as SalesOrder[]
+      const expList = (expRes.data || []) as unknown as Expense[]
 
       // Auto-select latest populated month when current month has no records yet
       if (!hasManualMonthSelect && txs.length > 0) {
@@ -773,6 +776,15 @@ export default function CashManagementView() {
           </div>
         </div>
 
+        {/* ── Loading Notification Banner ─────────────────────────── */}
+        <PageLoadingBanner
+          isLoading={loading || refreshing}
+          toastId="loading-cash-bank"
+          title="Syncing Cash Drawers, Safes & Bank Accounts…"
+          subtitle="Loading live frontline register balances, safe drops & cash journal entries…"
+          accent="emerald"
+        />
+
         {/* ── 4 Metric Summary Cards ─────────────────────────────── */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Card 1: Total Liquid Cash */}
@@ -873,11 +885,10 @@ export default function CashManagementView() {
                   soundEffects.keyClick()
                   setActiveTab('accounts')
                 }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'accounts'
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'accounts'
                     ? 'border-indigo-600 text-indigo-700'
                     : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                  }`}
               >
                 <Wallet className="h-4 w-4 text-indigo-600" />
                 <span>Liquid Accounts & Vaults ({accounts.length})</span>
@@ -889,11 +900,10 @@ export default function CashManagementView() {
                   soundEffects.keyClick()
                   setActiveTab('safedrops')
                 }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'safedrops'
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'safedrops'
                     ? 'border-amber-600 text-amber-700'
                     : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                  }`}
               >
                 <Lock className="h-4 w-4 text-amber-600" />
                 <span>Pending Safe Drops</span>
@@ -910,11 +920,10 @@ export default function CashManagementView() {
                   soundEffects.keyClick()
                   setActiveTab('journal')
                 }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'journal'
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'journal'
                     ? 'border-emerald-600 text-emerald-700'
                     : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                  }`}
               >
                 <Receipt className="h-4 w-4 text-emerald-600" />
                 <span>Cash In &amp; Paid Out History</span>
@@ -926,11 +935,10 @@ export default function CashManagementView() {
                   soundEffects.keyClick()
                   setActiveTab('reconciliations')
                 }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'reconciliations'
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'reconciliations'
                     ? 'border-blue-600 text-blue-700'
                     : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                  }`}
               >
                 <Scale className="h-4 w-4 text-blue-600" />
                 <span>Shift Balancing Logs</span>
@@ -942,11 +950,10 @@ export default function CashManagementView() {
                   soundEffects.keyClick()
                   setActiveTab('analytics')
                 }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'analytics'
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${activeTab === 'analytics'
                     ? 'border-violet-600 text-violet-700'
                     : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                  }`}
               >
                 <BarChart3 className="h-4 w-4 text-violet-600" />
                 <span>Container &amp; Register Charts</span>
@@ -999,11 +1006,10 @@ export default function CashManagementView() {
                       return (
                         <div
                           key={account.id}
-                          className={`rounded-2xl bg-white p-5 shadow-xs border transition-all duration-150 relative ${
-                            isOverCeiling
+                          className={`rounded-2xl bg-white p-5 shadow-xs border transition-all duration-150 relative ${isOverCeiling
                               ? 'border-amber-300 ring-2 ring-amber-300/40 bg-gradient-to-b from-amber-50/20 to-white'
                               : 'border-zinc-200 hover:border-zinc-300 hover:shadow-md'
-                          }`}
+                            }`}
                         >
                           {/* Ceiling Alert Banner */}
                           {isOverCeiling && (
@@ -1043,11 +1049,10 @@ export default function CashManagementView() {
                                 </h3>
                                 <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                   <span
-                                    className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                                      isDagupan
+                                    className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${isDagupan
                                         ? 'bg-blue-50 text-blue-700 border border-blue-200'
                                         : 'bg-purple-50 text-purple-700 border border-purple-200'
-                                    }`}
+                                      }`}
                                   >
                                     {isDagupan ? 'Dagupan Main' : 'Manila Hub'}
                                   </span>
@@ -1072,9 +1077,8 @@ export default function CashManagementView() {
                               </span>
                               <div className="w-20 h-1.5 bg-zinc-100 rounded-full mt-1 overflow-hidden border border-zinc-200">
                                 <div
-                                  className={`h-full rounded-full transition-all duration-300 ${
-                                    isOverCeiling ? 'bg-amber-500' : 'bg-emerald-500'
-                                  }`}
+                                  className={`h-full rounded-full transition-all duration-300 ${isOverCeiling ? 'bg-amber-500' : 'bg-emerald-500'
+                                    }`}
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
@@ -1231,11 +1235,10 @@ export default function CashManagementView() {
                               </h3>
                               <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                 <span
-                                  className={`inline-flex items-center rounded-md px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider ${
-                                    isDagupan
+                                  className={`inline-flex items-center rounded-md px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider ${isDagupan
                                       ? 'bg-blue-50 text-blue-700 border border-blue-200'
                                       : 'bg-purple-50 text-purple-700 border border-purple-200'
-                                  }`}
+                                    }`}
                                 >
                                   {isDagupan ? 'Dagupan Main' : 'Manila Hub'}
                                 </span>
@@ -1417,31 +1420,28 @@ export default function CashManagementView() {
                   <div className="inline-flex items-center rounded-xl bg-zinc-200/60 p-0.5 text-xs font-semibold text-zinc-600 border border-zinc-200 shrink-0">
                     <button
                       onClick={() => setJournalFlowFilter('all')}
-                      className={`px-3 py-1 rounded-lg transition text-xs font-bold ${
-                        journalFlowFilter === 'all'
+                      className={`px-3 py-1 rounded-lg transition text-xs font-bold ${journalFlowFilter === 'all'
                           ? 'bg-white text-zinc-900 shadow-2xs'
                           : 'hover:text-zinc-900'
-                      }`}
+                        }`}
                     >
                       All Flows
                     </button>
                     <button
                       onClick={() => setJournalFlowFilter('inflow')}
-                      className={`px-3 py-1 rounded-lg transition text-xs font-bold ${
-                        journalFlowFilter === 'inflow'
+                      className={`px-3 py-1 rounded-lg transition text-xs font-bold ${journalFlowFilter === 'inflow'
                           ? 'bg-emerald-600 text-white shadow-2xs'
                           : 'text-emerald-700 hover:text-emerald-800'
-                      }`}
+                        }`}
                     >
                       Inflows
                     </button>
                     <button
                       onClick={() => setJournalFlowFilter('outflow')}
-                      className={`px-3 py-1 rounded-lg transition text-xs font-bold ${
-                        journalFlowFilter === 'outflow'
+                      className={`px-3 py-1 rounded-lg transition text-xs font-bold ${journalFlowFilter === 'outflow'
                           ? 'bg-rose-600 text-white shadow-2xs'
                           : 'text-rose-700 hover:text-rose-800'
-                      }`}
+                        }`}
                     >
                       Outflows
                     </button>
@@ -1530,20 +1530,18 @@ export default function CashManagementView() {
                         return (
                           <tr
                             key={tx.id}
-                            className={`transition-colors ${
-                              isReversed ? 'bg-zinc-50/60 opacity-75' : 'hover:bg-zinc-50/80'
-                            }`}
+                            className={`transition-colors ${isReversed ? 'bg-zinc-50/60 opacity-75' : 'hover:bg-zinc-50/80'
+                              }`}
                           >
                             {/* Voucher # */}
                             <td className="px-3.5 py-3 font-mono font-bold whitespace-nowrap">
                               <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold tracking-tight ${
-                                  isReversed
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold tracking-tight ${isReversed
                                     ? 'bg-zinc-100 text-zinc-500 line-through'
                                     : isInflow
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200/60'
-                                }`}
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200/60'
+                                  }`}
                               >
                                 {tx.transaction_no}
                               </span>
@@ -1641,8 +1639,8 @@ export default function CashManagementView() {
                                   isReversed
                                     ? 'text-zinc-400 line-through'
                                     : isInflow
-                                    ? 'text-emerald-700'
-                                    : 'text-rose-700'
+                                      ? 'text-emerald-700'
+                                      : 'text-rose-700'
                                 }
                               >
                                 {isInflow ? '+' : '-'}₱

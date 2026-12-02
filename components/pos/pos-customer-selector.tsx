@@ -43,14 +43,14 @@ export function getLoyaltyBadge(tier?: LoyaltyTier | string, type?: CustomerType
   switch (tier) {
     case 'VIP Loyal':
       return {
-        label: 'VIP Loyal ⭐',
+        label: 'VIP Loyal',
         icon: Crown,
         badgeClass: 'bg-amber-50 text-amber-800 border-amber-300 shadow-2xs',
         iconColor: 'text-amber-500',
       }
     case 'Repeat Buyer':
       return {
-        label: 'Repeat Buyer 🔁',
+        label: 'Repeat Buyer',
         icon: Star,
         badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
         iconColor: 'text-blue-500',
