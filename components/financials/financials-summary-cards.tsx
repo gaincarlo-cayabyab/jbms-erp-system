@@ -95,7 +95,9 @@ export default function FinancialsSummaryCards({
                   {card.title}
                 </p>
                 {isLoading ? (
-                  <div className="mt-2 h-8 w-28 animate-pulse rounded bg-slate-200" />
+                  <p className="mt-2.5 text-base font-bold text-slate-400 animate-pulse">
+                    Loading…
+                  </p>
                 ) : (
                   <p
                     className={`mt-2 text-2xl font-black tracking-tight sm:text-[26px] truncate tabular-nums ${
@@ -119,7 +121,7 @@ export default function FinancialsSummaryCards({
 
             <div className="mt-3 border-t border-slate-100 pt-2.5">
               {isLoading ? (
-                <div className="h-3 w-32 animate-pulse rounded bg-slate-100" />
+                <p className="text-[11px] font-medium text-slate-400">Loading records…</p>
               ) : (
                 <p className="text-[11px] font-medium text-slate-500 truncate" title={card.subtitle}>
                   {card.subtitle}

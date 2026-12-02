@@ -30,7 +30,6 @@ import CsvImportModal from './csv-import-modal'
 import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
 import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
 import TablePagination from '@/components/ui/table-pagination'
-import PageLoadingBanner from '@/components/ui/page-loading-banner'
 import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
 import type { Expense } from '@/types/financials'
@@ -776,15 +775,6 @@ export default function CashManagementView() {
           </div>
         </div>
 
-        {/* ── Loading Notification Banner ─────────────────────────── */}
-        <PageLoadingBanner
-          isLoading={loading || refreshing}
-          toastId="loading-cash-bank"
-          title="Syncing Cash Drawers, Safes & Bank Accounts…"
-          subtitle="Loading live frontline register balances, safe drops & cash journal entries…"
-          accent="emerald"
-        />
-
         {/* ── 4 Metric Summary Cards ─────────────────────────────── */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Card 1: Total Liquid Cash */}
@@ -794,16 +784,20 @@ export default function CashManagementView() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
                   Total Liquid Cash
                 </p>
-                <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
-                  ₱{summary.totalCashBalance.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
+                {loading ? (
+                  <p className="mt-2.5 text-base font-bold text-zinc-400 animate-pulse">Loading…</p>
+                ) : (
+                  <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
+                    ₱{summary.totalCashBalance.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                )}
               </div>
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 shadow-2xs">
                 <Wallet className="h-5 w-5" />
               </div>
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs text-zinc-500">
-              <span>Across {accounts.length} active containers</span>
+              <span>{loading ? 'Loading containers…' : `Across ${accounts.length} active containers`}</span>
               <span className="font-semibold text-indigo-700">All Branches</span>
             </div>
           </div>
@@ -815,16 +809,20 @@ export default function CashManagementView() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 truncate">
                   Today Inflows (Money In)
                 </p>
-                <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-700 sm:text-3xl truncate">
-                  +₱{summary.dailyInflows.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
+                {loading ? (
+                  <p className="mt-2.5 text-base font-bold text-zinc-400 animate-pulse">Loading…</p>
+                ) : (
+                  <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-700 sm:text-3xl truncate">
+                    +₱{summary.dailyInflows.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                )}
               </div>
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 shadow-2xs">
                 <ArrowDownLeft className="h-5 w-5" />
               </div>
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs text-zinc-500">
-              <span>Sales & collections</span>
+              <span>{loading ? 'Loading inflows…' : 'Sales & collections'}</span>
               <span className="font-semibold text-emerald-700">Money In Receipts</span>
             </div>
           </div>
@@ -836,16 +834,20 @@ export default function CashManagementView() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-rose-700 truncate">
                   Today Outflows (Money Out)
                 </p>
-                <p className="mt-2 text-2xl font-bold tracking-tight text-rose-700 sm:text-3xl truncate">
-                  -₱{summary.dailyOutflows.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
+                {loading ? (
+                  <p className="mt-2.5 text-base font-bold text-zinc-400 animate-pulse">Loading…</p>
+                ) : (
+                  <p className="mt-2 text-2xl font-bold tracking-tight text-rose-700 sm:text-3xl truncate">
+                    -₱{summary.dailyOutflows.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                )}
               </div>
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 shadow-2xs">
                 <ArrowUpRight className="h-5 w-5" />
               </div>
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs text-zinc-500">
-              <span>Disbursements & Safe Drops</span>
+              <span>{loading ? 'Loading outflows…' : 'Disbursements & Safe Drops'}</span>
               <span className="font-semibold text-rose-700">Paid Out Slips</span>
             </div>
           </div>
@@ -857,9 +859,13 @@ export default function CashManagementView() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
                   Net Daily Cash Flow
                 </p>
-                <p className={`mt-2 text-2xl font-bold tracking-tight sm:text-3xl truncate ${summary.netCashFlow >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  {summary.netCashFlow >= 0 ? '+' : ''}₱{summary.netCashFlow.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
+                {loading ? (
+                  <p className="mt-2.5 text-base font-bold text-zinc-400 animate-pulse">Loading…</p>
+                ) : (
+                  <p className={`mt-2 text-2xl font-bold tracking-tight sm:text-3xl truncate ${summary.netCashFlow >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {summary.netCashFlow >= 0 ? '+' : ''}₱{summary.netCashFlow.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                )}
               </div>
               <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-2xs ${summary.netCashFlow >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
                 {summary.netCashFlow >= 0 ? <TrendingUp className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
@@ -964,6 +970,12 @@ export default function CashManagementView() {
           {/* ── TAB 1: ACCOUNTS & VAULTS REGISTRY ───────────────────────────── */}
           {activeTab === 'accounts' && (
             <div className="p-4 sm:p-6 space-y-6">
+              {loading && accounts.length === 0 && (
+                <div className="py-14 flex flex-col items-center justify-center gap-2 text-zinc-500">
+                  <RefreshCw className="h-5 w-5 animate-spin text-emerald-600" />
+                  <p className="text-xs font-bold text-zinc-700">Loading cash drawers, safes &amp; bank containers…</p>
+                </div>
+              )}
               {/* SECTION 1: PINNED ACTIVE POS CASH DRAWERS (LEVEL 1: TILLS) */}
               {posDrawers.length > 0 && (
                 <div className="space-y-3.5 pb-6 border-b border-zinc-200">
@@ -1515,7 +1527,14 @@ export default function CashManagementView() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
-                    {filteredTransactions.length === 0 ? (
+                    {loading && transactions.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-12 text-center text-xs font-semibold text-zinc-500">
+                          <RefreshCw className="inline h-3.5 w-3.5 animate-spin mr-1.5 text-emerald-600" />
+                          Loading cash transactions journal…
+                        </td>
+                      </tr>
+                    ) : filteredTransactions.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="px-4 py-12 text-center text-zinc-400">
                           No transactions recorded matching the selected filters.
@@ -1872,7 +1891,14 @@ export default function CashManagementView() {
                 onExportCsv={exportJournalCSV}
                 onPrintReport={() => window.print()}
               />
-              <CashflowChartsSuite analytics={cashflowAnalytics} mode="cash" />
+              {loading && transactions.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-white py-14 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                  <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
+                  <span>Loading container liquidity &amp; shift variance charts…</span>
+                </div>
+              ) : (
+                <CashflowChartsSuite analytics={cashflowAnalytics} mode="cash" />
+              )}
             </div>
           )}
         </div>

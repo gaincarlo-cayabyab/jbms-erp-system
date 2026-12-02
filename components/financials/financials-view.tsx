@@ -7,7 +7,6 @@ import { toast } from 'sonner'
 import DashboardShell from '@/components/dashboard-shell'
 import FinancialsSummaryCards from './financials-summary-cards'
 import TablePagination from '@/components/ui/table-pagination'
-import PageLoadingBanner from '@/components/ui/page-loading-banner'
 import ExpenseFormModal from './expense-form-modal'
 import { createClient } from '@/lib/supabase/client'
 import { getExpenses, removeExpense } from '@/lib/financials/expense-service'
@@ -436,15 +435,6 @@ export default function FinancialsView() {
           </div>
         </div>
 
-        {/* Loading Notification Banner */}
-        <PageLoadingBanner
-          isLoading={isLoading}
-          toastId="loading-profit-reports"
-          title="Loading Profit & Monthly Summary…"
-          subtitle="Syncing sales income, unified payroll/sewer expenses & daily Z-Read cashflow…"
-          accent="teal"
-        />
-
         {/* Single Unified Period & Branch Filter Bar governing KPIs + Tabs */}
         <MonthlyFilterBar
           filter={analyticsFilter}
@@ -643,14 +633,21 @@ export default function FinancialsView() {
           {activeTab === 'pnl' && (
             <div className="p-4 sm:p-6 space-y-6 bg-slate-50/50">
               {isLoading && cashTransactions.length === 0 ? (
-                <div className="space-y-4 animate-pulse">
+                <div className="space-y-4">
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     {Array.from({ length: 4 }).map((_, i) => (
-                      <div key={i} className="h-24 rounded-2xl bg-white border border-slate-200" />
+                      <div key={i} className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center justify-center text-xs font-semibold text-slate-400">
+                        Loading…
+                      </div>
                     ))}
                   </div>
-                  <div className="h-72 rounded-2xl bg-white border border-slate-200" />
-                  <div className="h-64 rounded-2xl bg-white border border-slate-200" />
+                  <div className="rounded-2xl bg-white border border-slate-200 py-14 flex flex-col items-center justify-center gap-2 text-center">
+                    <RefreshCw className="h-4 w-4 animate-spin text-teal-600" />
+                    <span className="text-xs font-bold text-slate-600">Loading Monthly Cashflow Waterfall &amp; Expense Charts…</span>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-slate-200 py-12 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                    <span>Loading Monthly Cashflow Statement &amp; Daily Z-Read…</span>
+                  </div>
                 </div>
               ) : (
                 <>
@@ -681,13 +678,12 @@ export default function FinancialsView() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {isLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <tr key={i} className="animate-pulse">
-                        <td colSpan={7} className="px-5 py-4">
-                          <div className="h-4 w-full rounded bg-slate-100" />
-                        </td>
-                      </tr>
-                    ))
+                    <tr>
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs font-semibold text-slate-500">
+                        <RefreshCw className="inline h-3.5 w-3.5 animate-spin mr-1.5 text-rose-600" />
+                        Loading shop expenses ledger…
+                      </td>
+                    </tr>
                   ) : pagedExpenses.length > 0 ? (
                     pagedExpenses.map((exp) => (
                       <tr key={exp.id} className="hover:bg-slate-50/70 transition-colors">
@@ -797,13 +793,12 @@ export default function FinancialsView() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {isLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <tr key={i} className="animate-pulse">
-                        <td colSpan={7} className="px-5 py-4">
-                          <div className="h-4 w-full rounded bg-slate-100" />
-                        </td>
-                      </tr>
-                    ))
+                    <tr>
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs font-semibold text-slate-500">
+                        <RefreshCw className="inline h-3.5 w-3.5 animate-spin mr-1.5 text-emerald-600" />
+                        Loading sales income &amp; receivables…
+                      </td>
+                    </tr>
                   ) : pagedIncome.length > 0 ? (
                     pagedIncome.map((order) => {
                       const isPaid = order.payment_status === 'Paid'

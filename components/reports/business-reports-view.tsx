@@ -29,7 +29,6 @@ import DashboardShell from '@/components/dashboard-shell'
 import AiBusinessTeller from './ai-business-teller'
 import BusinessReportsCharts from './business-reports-charts'
 import TablePagination from '@/components/ui/table-pagination'
-import PageLoadingBanner from '@/components/ui/page-loading-banner'
 import { createClient } from '@/lib/supabase/client'
 import { getExpenses } from '@/lib/financials/expense-service'
 import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
@@ -495,15 +494,6 @@ export default function BusinessReportsView() {
           </div>
         </div>
 
-        {/* ── Loading Notification Banner ─────────────────────────────── */}
-        <PageLoadingBanner
-          isLoading={isLoading}
-          toastId="loading-business-reports"
-          title="Loading Business Reports & AI Health…"
-          subtitle="Syncing parallel sales receipts, cashflow registers, inventory & 6-pillar AI diagnostics…"
-          accent="indigo"
-        />
-
         {/* ── 2. Report Filter & Comparison Control Panel ─────────────── */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3.5 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -754,11 +744,12 @@ export default function BusinessReportsView() {
 
         {/* ── 3. AI Business Teller & Store Health Doctor ─────────────── */}
         {isLoading && transactions.length === 0 ? (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 animate-pulse">
-            <div className="lg:col-span-3 h-64 rounded-3xl bg-slate-100 border border-slate-200" />
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="h-32 rounded-2xl bg-slate-100 border border-slate-200" />
-            ))}
+          <div className="rounded-3xl border border-indigo-200 bg-gradient-to-br from-indigo-50/60 via-white to-sky-50/60 p-8 sm:p-10 flex flex-col items-center justify-center gap-2 text-center shadow-xs">
+            <div className="flex items-center gap-2 text-sm font-bold text-indigo-800">
+              <RefreshCw className="h-4 w-4 animate-spin text-indigo-600" />
+              <span>Loading AI Business Teller &amp; 6-Pillar Store Health…</span>
+            </div>
+            <p className="text-xs text-slate-500">Reading sales, cash drawers, payroll &amp; comparison periods…</p>
           </div>
         ) : (
           <AiBusinessTeller report={report} />
@@ -771,6 +762,7 @@ export default function BusinessReportsView() {
             const diff = c.val - c.cmpVal
             const pct = compare && !c.hideCompare && Math.abs(c.cmpVal) > 0.01 ? Number(((diff / Math.abs(c.cmpVal)) * 100).toFixed(1)) : null
             const sparkData = report.overlaySeries.map((s) => ({ v: Number(s[c.sparkKey] || 0) }))
+            const cardLoading = isLoading && transactions.length === 0
             return (
               <div
                 key={c.label}
@@ -779,12 +771,16 @@ export default function BusinessReportsView() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{c.label}</p>
-                    <p className={cn('mt-1.5 text-2xl sm:text-3xl font-black tracking-tight tabular-nums', c.accent)}>
-                      {PHP_DEC(c.val)}
-                    </p>
+                    {cardLoading ? (
+                      <p className="mt-2 text-base font-bold text-slate-400 animate-pulse">Loading…</p>
+                    ) : (
+                      <p className={cn('mt-1.5 text-2xl sm:text-3xl font-black tracking-tight tabular-nums', c.accent)}>
+                        {PHP_DEC(c.val)}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
-                    {sparkData.length > 1 && (
+                    {!cardLoading && sparkData.length > 1 && (
                       <div className="h-10 w-20">
                         <ResponsiveContainer width="100%" height="100%">
                           <AreaChart data={sparkData}>
@@ -808,8 +804,8 @@ export default function BusinessReportsView() {
                 </div>
 
                 <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-500">{c.sub}</span>
-                  {compare && !c.hideCompare && (
+                  <span className="text-[11px] text-slate-500">{cardLoading ? 'Loading records…' : c.sub}</span>
+                  {!cardLoading && compare && !c.hideCompare && (
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] text-slate-400">vs {PHP(c.cmpVal)}</span>
                       <DeltaPill diff={diff} pct={pct} favorableWhenUp={c.favorableUp} />
@@ -852,6 +848,13 @@ export default function BusinessReportsView() {
           </div>
 
           <div className="p-4 sm:p-6">
+            {isLoading && transactions.length === 0 ? (
+              <div className="py-16 flex flex-col items-center justify-center gap-2 text-center text-slate-500">
+                <RefreshCw className="h-5 w-5 animate-spin text-indigo-600" />
+                <p className="text-xs font-bold text-slate-700">Loading charts, scorecard &amp; transaction breakdowns…</p>
+              </div>
+            ) : (
+              <>
             {/* TAB 1: 12 GRAPHS & HEATMAP */}
             {activeTab === 'charts' && <BusinessReportsCharts report={report} />}
 
@@ -1453,6 +1456,8 @@ export default function BusinessReportsView() {
                   </div>
                 </div>
               </div>
+            )}
+              </>
             )}
           </div>
         </div>
