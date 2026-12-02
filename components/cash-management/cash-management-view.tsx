@@ -548,13 +548,13 @@ export default function CashManagementView() {
   }, [journalFlowFilter, journalCategoryFilter, journalMethodFilter, journalSearch, selectedBranch])
 
   const pagedTransactions = useMemo(() => {
-    const start = (journalPage - 1) * 20
-    return filteredTransactions.slice(start, start + 20)
+    const start = (journalPage - 1) * 10
+    return filteredTransactions.slice(start, start + 10)
   }, [filteredTransactions, journalPage])
 
   const pagedReconciliations = useMemo(() => {
-    const start = (recPage - 1) * 20
-    return reconciliations.slice(start, start + 20)
+    const start = (recPage - 1) * 10
+    return reconciliations.slice(start, start + 10)
   }, [reconciliations, recPage])
 
   // Account Type Icon Helper
@@ -1690,7 +1690,7 @@ export default function CashManagementView() {
               <TablePagination
                 currentPage={journalPage}
                 totalItems={filteredTransactions.length}
-                pageSize={20}
+                pageSize={10}
                 onPageChange={setJournalPage}
                 itemLabel="cash entries"
               />
@@ -1808,7 +1808,7 @@ export default function CashManagementView() {
               <TablePagination
                 currentPage={recPage}
                 totalItems={reconciliations.length}
-                pageSize={20}
+                pageSize={10}
                 onPageChange={setRecPage}
                 itemLabel="shift closings"
               />

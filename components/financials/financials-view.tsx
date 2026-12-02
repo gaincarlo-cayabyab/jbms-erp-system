@@ -279,7 +279,7 @@ export default function FinancialsView() {
     })
   }, [expenses, searchQuery, expenseCategoryFilter])
 
-  const PAGE_SIZE = 20
+  const PAGE_SIZE = 10
 
   const pagedIncome = useMemo(() => {
     const totalPages = Math.max(1, Math.ceil(filteredIncome.length / PAGE_SIZE))

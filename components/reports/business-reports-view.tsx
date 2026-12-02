@@ -48,7 +48,7 @@ import {
 } from '@/lib/reports/business-reports'
 import { cn } from '@/lib/utils'
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 const PHP = (n: number) =>
   new Intl.NumberFormat('en-PH', {

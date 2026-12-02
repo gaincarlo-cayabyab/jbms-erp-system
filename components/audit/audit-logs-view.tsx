@@ -160,8 +160,8 @@ export default function AuditLogsView() {
   }, [branchFilter, actionFilter, searchQuery, activeCategoryTab])
 
   const pagedLogs = useMemo(() => {
-    const start = (currentPage - 1) * 20
-    return filteredLogs.slice(start, start + 20)
+    const start = (currentPage - 1) * 10
+    return filteredLogs.slice(start, start + 10)
   }, [filteredLogs, currentPage])
 
   // Distinct action types for dropdown filter
@@ -519,7 +519,7 @@ export default function AuditLogsView() {
             <TablePagination
               currentPage={currentPage}
               totalItems={filteredLogs.length}
-              pageSize={20}
+              pageSize={10}
               onPageChange={setCurrentPage}
               itemLabel="events"
             />

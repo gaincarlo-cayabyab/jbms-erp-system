@@ -18,16 +18,18 @@ import {
   Info,
   BookOpen,
   Lightbulb,
-  CheckCircle2,
   Sparkles,
-  ShieldCheck,
-  UserCheck,
   RefreshCw,
   Receipt,
   Eye,
   SlidersHorizontal,
   X,
   ShoppingBag,
+  FileBarChart2,
+  Compass,
+  History,
+  ArrowRight,
+  ListChecks,
 } from 'lucide-react'
 import { DISPATCH_VEHICLES, VehicleSvgIcon } from '@/components/ui/shipping-vehicle-picker'
 import { useAuth } from '@/lib/auth-context'
@@ -35,9 +37,13 @@ import { cn } from '@/lib/utils'
 
 interface HelpItem {
   question: string
-  answer: string
+  whatItDoes: string
+  steps?: string[]
+  answer?: string
   example?: string
   tip?: string
+  goToHref?: string
+  goToLabel?: string
 }
 
 interface HelpSection {
@@ -49,302 +55,394 @@ interface HelpSection {
   items: HelpItem[]
 }
 
-// ── Role-to-Section Mapping ──────────────────────────────────────────────────
-// Each role only sees documentation for the modules they have permissions for.
 const ROLE_ALLOWED_SECTIONS: Record<string, string[]> = {
-  Admin: ['pos', 'cash', 'financials', 'reports', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
-  Manager: ['pos', 'cash', 'reports', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
-  Cashier: ['pos', 'customers'],
-  Inventory: ['inventory', 'transfers', 'purchasing', 'production'],
-  Staff: ['production', 'inventory'],
+  Admin: [
+    'getting_started',
+    'pos',
+    'sales',
+    'customers',
+    'production',
+    'inventory',
+    'purchasing',
+    'transfers',
+    'cash',
+    'financials',
+    'reports',
+    'audit',
+  ],
+  Manager: [
+    'getting_started',
+    'pos',
+    'sales',
+    'customers',
+    'production',
+    'inventory',
+    'purchasing',
+    'transfers',
+    'cash',
+    'reports',
+  ],
+  Cashier: ['getting_started', 'pos', 'customers'],
+  Inventory: ['getting_started', 'inventory', 'transfers', 'purchasing', 'production'],
+  Staff: ['getting_started', 'production', 'inventory'],
 }
 
-const ROLE_INFO: Record<string, { label: string; badgeClass: string; desc: string }> = {
-  Admin: {
-    label: 'Administrator (Full Store Access)',
-    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300',
-    desc: 'Full access to Front Desk (Home Overview, Orders, Customers), Print Shop & Stock, Cash & Bank, Profit & Reports, and Activity History.',
-  },
-  Manager: {
-    label: 'Store Manager',
-    badgeClass: 'bg-blue-100 text-blue-800 border-blue-300',
-    desc: 'Showing guides for POS Counter, Orders & Quotes, Customers, Cash & Bank, Print Jobs, Products & Stock, and Suppliers & Transfers.',
-  },
-  Cashier: {
-    label: 'Cashier / POS Counter',
-    badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
-    desc: 'Showing guides tailored for walk-in checkout, barcode scanning, discounts, customer rewards lookup, and cash drawer counts.',
-  },
-  Inventory: {
-    label: 'Inventory Specialist',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-    desc: 'Showing guides for Products & Stock counts (S_avail), supplier restocking, and Dagupan–Manila Branch Transfers.',
-  },
-  Staff: {
-    label: 'Print Shop & Production Staff',
-    badgeClass: 'bg-violet-100 text-violet-800 border-violet-300',
-    desc: 'Showing guides for Print Jobs workflow stages and shop materials stock.',
-  },
-}
-
-function normalizeUserRole(rawRole: string | undefined | null): string {
+function normalizeRole(rawRole: string | undefined | null): string {
   if (!rawRole) return 'Admin'
-  if (rawRole === 'Production_Staff' || rawRole === 'Staff') return 'Staff'
   if (rawRole === 'Store_Manager' || rawRole === 'Manager') return 'Manager'
   if (rawRole === 'Cashier') return 'Cashier'
   if (rawRole === 'Inventory') return 'Inventory'
+  if (rawRole === 'Production_Staff' || rawRole === 'Staff') return 'Staff'
   if (rawRole === 'Admin' || rawRole === 'Accountant') return 'Admin'
-  return 'Admin'
+  return 'Manager'
 }
 
 const helpSections: HelpSection[] = [
   {
+    id: 'getting_started',
+    title: 'Quick Start & Navigation',
+    description: 'How the 3-group sidebar, store switcher, and 10-row max pagination work across JAPA Global.',
+    icon: Compass,
+    color: 'indigo',
+    items: [
+      {
+        question: 'How is the menu organized? (Front Desk · Print Shop & Stock · Money & Reports)',
+        whatItDoes: 'Groups everyday store screens into 3 clean sections in the left sidebar so staff never hunt through technical ERP modules.',
+        steps: [
+          'Front Desk: Use Home Overview for daily status, POS Counter for walk-in checkout, Orders & Quotes for custom print jobs, and Customers to search our 7,015+ customer list.',
+          'Print Shop & Stock: Use Print Jobs for the production board, Products & Stock to check shirt/ink inventory, and Suppliers & Transfers to restock or pay Dagupan sewers.',
+          'Money & Reports: Use Cash & Bank for drawers, BDO deposits, and Z-Reads; Income & Expenses for itemized bills; and Business Reports for Daily/Weekly/Monthly/Yearly reports & AI Store Health.',
+          'Footer Utilities: Activity History (audit trail) and Help Guide sit quietly at the bottom of the sidebar.',
+        ],
+        tip: 'On mobile or smaller tablets, tap the menu button at the top-left to open or close the sidebar anytime.',
+        goToHref: '/',
+        goToLabel: 'Go to Home Overview',
+      },
+      {
+        question: 'How do tables and pagination work? (10 lines max per page)',
+        whatItDoes: 'Every data table across the system limits rows to 10 lines per page so pages load fast and you never scroll endlessly.',
+        steps: [
+          'Look at the bottom of any table (Customers, Orders, Products, Cash Journal, Reports, etc.) for the "Showing 1–10 of X" bar.',
+          'Click Prev, Next, or a specific page number to jump cleanly between pages.',
+          'Use the search box or status filter above the table first — filters narrow all matching rows immediately and reset back to Page 1.',
+        ],
+        example: 'Even with 7,015 customers or 2,556 products, typing "Alvin" filters the database in milliseconds and shows 10 clean matches.',
+      },
+      {
+        question: 'How do I switch between Dagupan Main and Manila Hub?',
+        whatItDoes: 'Filters stock counts, alerts, and reports to a specific branch or combines all branches.',
+        steps: [
+          'Click the Branch Switcher dropdown in the top header bar (or inside Customers / Business Reports).',
+          'Pick "JAPA Dagupan (Main Branch)" for Dagupan counter focus, "JAPA Manila Hub" for Manila, or "All Branches Combined" for company-wide totals.',
+        ],
+        tip: 'Most reports default to Dagupan Main first so Dagupan managers see local numbers right away.',
+      },
+    ],
+  },
+  {
     id: 'pos',
-    title: 'POS / Cashier Terminal',
-    description: 'How to process walk-in retail sales, receive payments, and print receipts.',
-    icon: ShoppingCart,
+    title: 'POS Counter',
+    description: 'Ring up walk-in or pickup orders, scan barcodes, split payments, apply discounts, and record drawer paid-outs.',
+    icon: Receipt,
     color: 'rose',
     items: [
       {
-        question: 'Where does the money go when a cashier processes a sale?',
-        answer: 'Every completed POS transaction automatically credits the active branch’s primary Cash Drawer container. In the database, a transaction record is created with flow_type="inflow", source_module="pos", and payment_method="cash" (or "gcash", etc.). At the end of the shift, the cash in the drawer is reconciled against these records.',
-        example: 'A customer buys 2 Caps for ₱500 total cash. The POS creates a cash_transactions row for +₱500 tied to "Main Register Drawer (Dagupan)" and updates the drawer balance.',
-        tip: 'Cashiers do not touch the main store vault directly. All drawer cash over the float ceiling is moved via a Safe Drop.',
+        question: 'How to ring up a walk-in or pickup customer order from start to receipt',
+        whatItDoes: 'Creates a paid order (or unpaid quotation), updates shelf stock, and adds money straight into your register drawer, GCash, or BDO account.',
+        steps: [
+          'Open POS Counter from the left sidebar (automatically enters full-screen touch mode).',
+          'Scan the product barcode or type the shirt/material name in the search bar, then tap a tile to add it to the cart.',
+          'Optional: Tap the customer selector box to attach an existing profile from the 7,015 customer directory (or quick-add a new customer).',
+          'Tap + / - to adjust quantities, apply Senior/PWD (20%) or promo discounts if needed, and pick Cash, GCash, or BDO Bank Transfer.',
+          'Enter the cash tendered using the 56px touch keypad and click Complete Sale to print/log the receipt.',
+        ],
+        example: 'Customer buys 2 Shorts (₱200) in Cash: drawer rises by ₱200 and a completed POS Sales row appears in Cash & Bank.',
+        tip: 'If the customer only wants a price estimate, click "Save as Quotation" instead — quotations NEVER deduct shirt inventory until converted to an order.',
+        goToHref: '/pos',
+        goToLabel: 'Open POS Counter',
       },
       {
-        question: 'What is a "Safe Drop" in the POS?',
-        answer: 'A Safe Drop is an operational transfer of excess physical cash from the front cashier drawer to the store manager safe. It reduces cash risk at the front desk.',
-        example: 'The cashier drawer has ₱18,500. The ceiling is ₱5,000. The cashier clicks "Safe Drop", enters ₱13,000, and hands the envelope to the Manager. The manager accepts the drop in Cash Management.',
-        tip: 'Pending safe drops will show in the Cash Management dashboard until approved by a Manager.',
+        question: 'How to set Order Delivery Mode & pick one of the 6 Delivery Vehicles',
+        whatItDoes: 'Tracks how the order will leave the shop and automatically adds Shipping Fees onto the receipt total.',
+        steps: [
+          'In the POS cart panel, switch Order Type from "Walk-in" to "Delivery" (or "Pickup").',
+          'When "Delivery" is chosen, select one of the 6 Dispatch Vehicles: Motorcycle, Car, Van, Light Truck, Provincial Bus (Partas/Victory Liner), or Express Courier (J&T/LBC).',
+          'Enter the customer phone number, delivery address, courier tracking/waybill # (if ready), and Shipping Fee amount.',
+          'Confirm checkout — Shipping Fee is totaled cleanly on the invoice.',
+        ],
       },
       {
-        question: 'How do I use a Barcode Scanner with the POS?',
-        answer: 'Ensure your barcode scanner is plugged in and recognized as a USB Keyboard (HID). On the POS screen, simply point the scanner at the item tag and pull the trigger. The POS automatically detects the barcode string, looks up the SKU, and increments the cart quantity by 1 with an audio chime.',
-        tip: 'If scanning fails, type the SKU or product name directly into the search bar at the top of the POS window.',
+        question: 'How to record a Paid Out or Money In from the Cash Drawer without leaving POS',
+        whatItDoes: 'Logs cashier payouts (sewer wages, Lalamove riders, snacks, materials, BDO deposits, owner draws) directly from the counter till.',
+        steps: [
+          'Click the pink "Paid Out / In" button in the top bar of POS Counter.',
+          'Choose "Paid Out" (money leaving drawer) or "Money In" (cash added/change fund).',
+          'Tap one of the 1-tap presets (Courier SF, Subcontractor / Sewer Fees, Staff Cash Advance, Materials, Utilities, BDO Bank Deposit, or Owner / Mam Bel Draw).',
+          'Type the peso amount, payee name, and quick note, then click Save.',
+        ],
+        tip: 'BDO Bank Deposits and Owner Draws are automatically separated from Store Operating Expenses so your monthly profit margin stays accurate.',
       },
       {
-        question: 'Why does an item show "Price TBD" on the POS?',
-        answer: 'Items with a retail_price of ₱0.00 or NULL in the catalog display "Price TBD" (Price To Be Determined). When added to the cart, the cashier will be prompted to enter the approved selling price before checkout can proceed.',
-        example: 'A custom sublimation jersey without fixed price is scanned. The cashier enters ₱350 as instructed by the job quotation.',
-      },
-      {
-        question: 'How do I apply Senior Citizen or PWD discounts?',
-        answer: 'In the POS cart footer, click the "Discount" selector. Choose "Senior/PWD (20%)" or "Special Promo". The system recalculates VAT exemption and deducts 20% from eligible retail items. The customer OSCA/PWD ID number should be entered in the receipt note.',
-      },
-      {
-        question: 'What happens if the register is short or over at the end of the day?',
-        answer: 'At shift close, the cashier performs a Drawer Reconciliation. Use the built-in PHP Bill & Coin Denomination Counter (₱1,000 down to ₱1 coins + loose change) to count physical cash. Click "Sync Shift Totals" to auto-pull that shift’s inflows and outflows from the ledger. Any discrepancy is logged as "Cash Shortage" or "Cash Overage" for manager review.',
-      },
-      {
-        question: 'How do the 6 Delivery Dispatch Vehicles & Shipping Fees work at POS?',
-        answer: 'When you switch Order Type to "Delivery", you can pick from 6 visual dispatch vehicles matching MultiPrint logistics:\n• Motorcycle (Lalamove / Grab Bike)\n• Sedan / Car (Bulk Apparel Box)\n• Delivery Van (Corporate / Event Drop)\n• Light Truck (Cargo / Heavy Tarpaulin)\n• Provincial Bus (Partas / Victory Liner Dagupan–Manila)\n• Express Courier (J&T / LBC / JRS)\nEntering a Shipping Fee automatically adds it to the Grand Total on the receipt.',
-      },
-      {
-        question: 'How do I record Paid Out (Cash Out) from the POS Cash Drawer?',
-        answer: 'Click the pink "Paid Out / In" button at the top of POS or "Till In/Out" in Cash & Bank. Choose from 1-tap JAPA presets including Courier SF, Subcontractor / Sewer Fees (Somera, Daisy, Liza), Staff Cash Advance, Materials & Supplies, Transportation, Staff Meals, BDO Bank Deposit, or Owner / Mam Bel Draw.',
-        tip: 'BDO Bank Deposits and Owner Draws recorded here are automatically excluded from Store Operating Expenses so your monthly profit margin stays accurate.',
-      },
-    ],
-  },
-  {
-    id: 'inventory',
-    title: 'Products & Stock',
-    description: 'Shelf counts (S_avail, S_res, S_audit), reorder levels, and 20-row table paging.',
-    icon: Package,
-    color: 'emerald',
-    items: [
-      {
-        question: 'What is S_avail, S_res, and S_audit?',
-        answer: 'These are the three shelf count numbers in JAPA:\n• S_avail (Available on Shelves): Units ready to sell at POS or use on a new Print Job.\n• S_res (Reserved Stock): Units already set aside for a confirmed Order or Print Job.\n• S_audit (Physical Audit Discrepancy): Difference found after a manual shelf count.',
-        example: 'If you have 100 Black Shirts on shelf and 30 are reserved for a confirmed printing job, S_avail is 70 and S_res is 30.',
-        tip: 'Never sell items when S_avail is 0, even if physical boxes exist — those shirts may already belong to an active job!',
-      },
-      {
-        question: 'What is the difference between Product and SKU?',
-        answer: '• Product: The style or item line (e.g., "Acid Wash Bucket Hat").\n• SKU (Stock-Keeping Unit): The unique barcode/item code for an exact color and size (e.g., "CAP-BUCKET-ACID-BLK-MD").\nEach SKU tracks its own shelf quantity, cost price, and barcode.',
-      },
-      {
-        question: 'How do Reorder Levels and Low Stock Alerts work?',
-        answer: 'Each SKU has a minimum "Reorder Level" (default is 10 units). Whenever S_avail drops to or below that limit, it shows an amber "Low Stock" badge and appears in your Home Overview alerts.',
-        tip: 'Click the Pencil (Edit) icon on any item inside Products & Stock to change its reorder alert threshold.',
-      },
-      {
-        question: 'How many rows do tables show per page?',
-        answer: 'Every table across Products & Stock, Customers, Orders & Quotes, Print Jobs, Suppliers & Transfers, Cash & Bank, Profit & Reports, and Activity History displays up to 20 lines per page with Prev / Next / page number controls so you never have to scroll endlessly.',
-      },
-      {
-        question: 'How do Dagupan Main and Manila Hub keep separate stock?',
-        answer: 'Each branch keeps its own shelf count in `inventory_stock`. Use the Store Switcher in the top bar to switch between Dagupan Main, Manila Hub, or All Branches combined.',
-      },
-    ],
-  },
-  {
-    id: 'cash',
-    title: 'Cash & Bank',
-    description: 'Cash drawers, Safe Drops, Money In receipts, Paid Out slips, and shift closing counts.',
-    icon: Wallet,
-    color: 'amber',
-    items: [
-      {
-        question: 'What is the Cash Drawer & Vault Hierarchy?',
-        answer: 'Cash is grouped into 4 clear tiers:\n• Level 1: Front Counter Cash Drawer / Register Till.\n• Level 2: Manager Safe (intermediate drop safe in back office).\n• Level 3: Store Vault (main secure safe for reserves).\n• Level 4: Bank Account / E-Wallet / Petty Cash (BDO, GCash, Maya, etc.).',
-        tip: 'You can add, edit, or archive any cash container using the Pencil and Trash buttons on each card.',
-      },
-      {
-        question: 'What are Money In Receipts and Paid Out Slips?',
-        answer: '• Money In Receipt: Records cash received outside direct POS checkout (e.g. customer downpayments, balance payments, or drawer top-ups).\n• Paid Out Slip: Records money paid out of the drawer or bank (e.g. sewer payouts, Lalamove riders, utilities, supplies, BDO deposits, or owner draws).',
-      },
-      {
-        question: 'Can I delete a cash container with existing transactions?',
-        answer: 'To keep your cash totals accurate, containers that already have history are safely "Archived" instead of erased, so historical shift reports stay balanced.',
-      },
-      {
-        question: 'How do I add a new Cash or Bank Account (e.g. Maya or BDO Checking)?',
-        answer: 'In Cash & Bank, click "+ New Cash Account" at the top right, choose the account type (Cash, Bank Account, or E-Wallet), pick a branch, and enter its starting balance.',
-      },
-      {
-        question: 'What are the 4 Accounting Buckets (and why are BDO Deposits & Owner Draws separated)?',
-        answer: 'Every cash entry falls into 4 plain buckets so store profit stays accurate:\n1. Operating Inflow (+): POS sales & customer balance payments.\n2. Operating Outflow (-): True store costs (Sewers, Couriers, Materials, Staff Cash Advances, Utilities, Food, Transport).\n3. Treasury Transfer: Moving money between your own accounts (Cash Drawer -> BDO Bank Deposit or Bank -> Drawer). It is NOT counted as a store expense!\n4. Owner / Executive Draw: Cash taken out by the owner (e.g. Mam Bel Draw). Tracked in your Cashflow Waterfall, separated from store costs.',
-        example: 'If Dagupan earns ₱879k inflows, spends ₱551k on true store costs, deposits ₱189k to BDO, and logs ₱154k owner draws, true Store Profit is +₱328k (37.4% margin).',
-      },
-      {
-        question: 'How do I read the 10 Monthly Cashflow Graphs & Printable Reports?',
-        answer: 'Open the "Analytics & Monthly Z-Read" tab in Cash & Bank, or open Profit & Reports -> Profit Summary & Charts. Use the Monthly Filter Bar (Monthly / 3M / 6M / All Time / Custom + Dagupan / Manila) to inspect Cashflow Waterfall, Daily Cash In vs Store Costs, Multi-Month Trend, Expense Breakdown, Top Sewers, Peak Hours, Unpaid Balances, and Shift Z-Read logs.',
-      },
-      {
-        question: 'How do I import a MultiPrint or POS Cashflow CSV file?',
-        answer: 'In Cash & Bank, click the green "Import CSV" button, upload your POS daily drawer CSV, review the preview summary and duplicate check, and import cleanly.',
-      },
-    ],
-  },
-  {
-    id: 'financials',
-    title: 'Profit & Reports',
-    description: 'Easy monthly view of Sales Income, Shop Expenses, and Net Store Profit.',
-    icon: DollarSign,
-    color: 'teal',
-    items: [
-      {
-        question: 'Where can I see the profit my shop earned?',
-        answer: 'Open "Profit & Reports" from the sidebar (Money & Reports section). You will see:\n1. Sales Income: All paid orders and POS sales.\n2. Material Costs: Wholesale cost of blank apparel and printing materials sold.\n3. Shop Expenses: Utilities, sewer payouts, riders, supplies, and staff cash advances (excluding BDO deposits & owner draws).\n4. Net Operating Profit: Sales Income minus Shop Costs.',
-      },
-      {
-        question: 'What is the AI Business Health Rating?',
-        answer: 'Shown on Home Overview and Profit & Reports on a 0–100 scale:\n• 75–100 (Green): Strong profit margins and healthy cash.\n• 50–74 (Yellow): Break-even — watch expenses closely.\n• 0–49 (Red): Expenses exceeded income for the selected period.',
-      },
-      {
-        question: 'Are walk-in POS sales included in Profit & Reports?',
-        answer: 'Yes! Both counter POS sales and custom Orders & Quotes flow automatically into Profit & Reports without double-counting.',
-      },
-      {
-        question: 'How do I filter Profit & Reports by month or branch?',
-        answer: 'At the top of Profit Summary & Charts (and Home Overview), use the Monthly Filter Bar to switch between Monthly, Last 3 Months, Last 6 Months, Custom Dates, or All Time, and toggle between Dagupan Main, Manila Hub, or All Branches.',
-      },
-    ],
-  },
-  {
-    id: 'reports',
-    title: 'Business Reports & AI Health',
-    description: 'AI Store Health Doctor (0–100 Grade), Daily/Weekly/Monthly/Yearly reports, 12 graphs & comparisons.',
-    icon: DollarSign,
-    color: 'blue',
-    items: [
-      {
-        question: 'What does the AI Business Teller & Store Health Doctor do?',
-        answer: 'At the top of Business Reports (/reports), the AI Teller checks 6 vital shop pillars (Profitability, Sales Growth, Cost Control, Cash Reserve Runway, Collections/AR, and Shop & Drawer Accuracy) to score your store 0–100 (Grade A+ to D), explains your performance in plain English (including "For every ₱100 earned"), flags risks, and suggests smart next moves.',
-      },
-      {
-        question: 'How do I view Daily, Weekly, Monthly, or Yearly Business Reports & Comparisons?',
-        answer: 'Open "Business Reports" under Money & Reports in the sidebar. Pick Daily (hour-by-hour), Weekly (Mon–Sun), Monthly (day-by-day + Week 1–5 pace), or Yearly (Jan–Dec), choose Dagupan Main / Manila Hub / All Branches, and keep "Compare: ON" to compare vs Previous Period, Same Weekday Last Month, Last Year, Dagupan vs Manila, or Custom Period B across all 12 graphs (Waterfall, Cumulative Pace, Rush Hours Heatmap, AR Aging, Shift Z-Reads, Top Items/Customers/Sewers, and Inventory Valuation).',
-      },
-      {
-        question: 'How do I download or print a report?',
-        answer: 'Click "Download CSV" to export the Scorecard, Time Breakdown, and Expense Categories for Excel, or click "Print / PDF" for a clean print layout.',
+        question: 'How to do a Safe Drop during a busy shift',
+        whatItDoes: 'Moves excess cash bills out of the front counter drawer into the Manager Safe to stay below register cash limits.',
+        steps: [
+          'Count excess bills in the front cash drawer when total cash climbs above your float threshold.',
+          'Click "Safe Drop" inside Cash & Bank (or have a Manager confirm the Safe Drop amount).',
+          'Select Source = POS Cash Drawer and Destination = Manager Safe, then enter the amount and Manager PIN if prompted.',
+        ],
       },
     ],
   },
   {
     id: 'sales',
-    title: 'Orders & Quotes (Zero-Retype)',
-    description: 'Create price quotes, convert to confirmed orders, send Print Jobs, and collect balances.',
-    icon: Receipt,
+    title: 'Orders & Quotes',
+    description: 'Create custom printing quotes with profit preview, convert quotes to orders, send Print Jobs, and collect balances.',
+    icon: ShoppingCart,
     color: 'cyan',
     items: [
       {
-        question: 'How does the 4-Step MultiPrint flow work (Quote -> Order -> Print Job -> Paid)?',
-        answer: 'You never retype customer or item details:\n1. Draft a Quote at POS Counter or Orders & Quotes (quotes do NOT deduct stock).\n2. Click "Convert to Order" to confirm the order and reserve stock.\n3. Click "Send to Job Order" to create a Print Job ticket automatically.\n4. When the shop marks the Print Job "Ready" or "Done", the Order updates automatically — then click "Collect Balance" when the customer pays Cash, GCash, or BDO.',
-      },
-      {
-        question: 'How do I check profit margin while making a quote?',
-        answer: 'Inside the Create / Edit Order form, enter Estimated Material & Sewer Cost alongside the selling price and delivery fee. The bottom bar shows Estimated Profit (₱) and Margin (%) before saving.',
+        question: 'How the 4-Step MultiPrint Workflow works (Quote → Order → Print Job → Collect Balance)',
+        whatItDoes: 'Eliminates re-typing customer info or item lines across quotations, orders, production tickets, and payment collection.',
+        steps: [
+          'Step 1 — Create Quote: Click "+ New Order / Quote" and save as a Quotation. Enter Estimated Material & Sewer Cost to preview Est. Profit (₱) and Gross Margin (%) right inside the form.',
+          'Step 2 — Confirm Order: Once the client approves, open the quote and click "Convert to Order" to confirm and reserve stock.',
+          'Step 3 — Send to Print Jobs: Click "Send to Job Order" to create a shop floor ticket with customer name, items, deadline, and dispatch vehicle already pre-filled.',
+          'Step 4 — Collect Remaining Balance: When Print Jobs marks the job "Ready" or "Done", the order updates automatically. Click "Collect Balance" to receive remaining Cash, GCash, or BDO payment.',
+        ],
+        example: 'Client puts ₱5,000 downpayment (GCash) on a ₱12,000 jersey order. Balance Due shows ₱7,000. On pickup day, click "Collect Balance" -> ₱7,000 logs into Cash & Bank and marks the order Fully Paid.',
+        goToHref: '/sales',
+        goToLabel: 'Open Orders & Quotes',
       },
     ],
   },
   {
     id: 'customers',
-    title: 'Customers & Rewards (7,015+ Profiles)',
-    description: 'Search 7,015 Dagupan & Manila customers, rewards points, credit limits, and unpaid balances.',
+    title: 'Customers & Rewards',
+    description: 'Search 7,015+ Dagupan & Manila profiles, track loyalty points, credit limits, and unpaid balances.',
     icon: Users,
-    color: 'indigo',
+    color: 'blue',
     items: [
       {
-        question: 'How do I find an imported customer from Customer Management.xlsx?',
-        answer: 'Open "Customers" under Front Desk in the sidebar. All 7,015 customer profiles (3,397 Dagupan Main + 3,618 Manila Hub) are loaded with fast server-side search and 20 rows per page. Switch between Dagupan Main, Manila Hub, or All Customers using the branch filter pills, or type a name, phone number, or email.',
-      },
-      {
-        question: 'How do loyalty points and customer balances work?',
-        answer: 'Every customer shows their accumulated Rewards Points (from MultiPrint exports + new orders), Total Spent, Total Visits, and Unpaid Balance. Inside POS Counter you can also select an existing customer or quick-add a new walk-in client without leaving checkout.',
+        question: 'How to find any of our 7,015 imported customers quickly',
+        whatItDoes: 'Searches all Dagupan Main (3,397) and Manila Hub (3,618) customer records 10 rows at a time without slowing down your browser.',
+        steps: [
+          'Open "Customers" under Front Desk in the sidebar.',
+          'Click Dagupan Main, Manila Hub, or All Customers pill tabs to narrow the branch.',
+          'Type part of the customer name, phone number, or email in the search bar (e.g. "Zoren" or "0945").',
+          'Check their Loyalty Points badge, Customer Tier (VIP Loyal, Repeat Buyer, Corporate), Total Spent, and any Unpaid Balance.',
+        ],
+        tip: 'Need to add a walk-in client on the spot? Click "+ Add Customer" at the top right, or add them straight inside POS Counter during checkout.',
+        goToHref: '/customers',
+        goToLabel: 'Open Customers Directory',
       },
     ],
   },
   {
     id: 'production',
     title: 'Print Jobs & Shop Floor',
-    description: 'Step-by-step tracking from artwork check and printing to finishing and pickup.',
+    description: 'Track sublimation, silkscreen, embroidery, and signage tickets across 7 print-shop stages.',
     icon: Layers,
     color: 'violet',
     items: [
       {
-        question: 'What are the stages of a Print Job ticket?',
-        answer: 'Every custom job moves smoothly across the shop board:\n1. Artwork Approval -> 2. Film / Pre-Press -> 3. Blank Prep -> 4. Printing / Pressing -> 5. QC / Curing -> 6. Folding & Packing -> 7. Ready for Pickup / Delivery.',
-      },
-      {
-        question: 'How do Print Jobs update Orders and Track Sewer Costs?',
-        answer: 'Enter Material Cost and Sewer Cost right inside any Print Job ticket and print the routing slip (with the selected Delivery Vehicle). Moving a job to "Ready" or "Done" automatically marks the linked Sales Order Ready / Delivered.',
+        question: 'How to move a Print Job across the 7 stages & print a Machine Routing Slip',
+        whatItDoes: 'Gives artists, printers, sewers, and front-desk cashiers one live board showing where every custom order stands.',
+        steps: [
+          'Open "Print Jobs" under Print Shop & Stock in the sidebar.',
+          'Click "+ New Print Job Ticket" (or send directly from Orders & Quotes), select assigned staff, deadline, and delivery vehicle.',
+          'Track or drag/update the job across stages: 1. Artwork Approval → 2. Film / Pre-Press → 3. Blank Prep → 4. Printing / Pressing → 5. QC / Curing → 6. Folding & Packing → 7. Ready for Pickup / Delivery.',
+          'Enter Material Cost and Sewer Cost inside the ticket to monitor true job margin, and click Print Ticket for the physical shop traveler.',
+        ],
+        tip: 'Moving a Print Job to "Ready" or "Done" automatically notifies and updates the linked order inside Orders & Quotes.',
+        goToHref: '/production',
+        goToLabel: 'Open Print Jobs Board',
       },
     ],
   },
   {
-    id: 'transfers',
-    title: 'Branch Transfers',
-    description: 'Send shirts and supplies safely between Dagupan Main and Manila Hub.',
-    icon: ArrowLeftRight,
-    color: 'blue',
+    id: 'inventory',
+    title: 'Products & Stock',
+    description: 'Manage 2,556 print-shop SKUs, shelf counts (S_avail / S_res), barcodes, and low-stock alerts.',
+    icon: Package,
+    color: 'emerald',
     items: [
       {
-        question: 'How do I send stock between Dagupan and Manila?',
-        answer: 'Open "Suppliers & Transfers" -> "Branch Stock Transfers" tab (or click "Branch Transfers" from Products & Stock) -> click "+ New Transfer Request" -> pick Source & Destination Branch -> pick one of the 6 Delivery Vehicles (Motorcycle, Car, Van, Truck, Provincial Bus, Express Courier), add products -> Dispatch & Confirm Receipt.',
-      },
-      {
-        question: 'What is In-Transit stock?',
-        answer: 'Stock that has left the sending store but has not been confirmed at the receiving store yet. It prevents items from being double-sold while riding on a delivery van or bus.',
+        question: 'How to read S_avail, S_res, S_audit and adjust physical shelf stock',
+        whatItDoes: 'Keeps walk-in sales and printing jobs from selling the same batch of blank shirts twice.',
+        steps: [
+          'Open "Products & Stock" and switch category tabs (Apparel Brands, Digital Consumables, Silkscreen Supplies, Sublimation, Media Supplies).',
+          'Check S_avail (units ready on the shelf to sell now) vs S_res (units reserved for a confirmed print job).',
+          'To fix a count after a manual shelf check, click "Adjust" on the product row, pick Add / Subtract / Set, select the reason (e.g., Physical Inventory Audit), and save.',
+        ],
+        example: 'If you count 100 Black Drifit shirts on the rack and 30 are reserved for a printing job, S_avail shows 70 and S_res shows 30.',
+        tip: 'Any item dropping at or below its Reorder Level automatically lights up as Low Stock in Home Overview and Business Reports.',
+        goToHref: '/inventory',
+        goToLabel: 'Open Products & Stock',
       },
     ],
   },
   {
     id: 'purchasing',
     title: 'Suppliers & Dagupan Sewers',
-    description: 'Order stock from suppliers, auto-update average item cost, and pay Dagupan sewers.',
+    description: 'Order shirts and supplies, auto-update average item cost, and pay Dagupan sewers piece-rate wages.',
     icon: ShoppingBag,
     color: 'cyan',
     items: [
       {
-        question: 'How do I pay Dagupan Sewers (Somera, Daisy, Ate Liza, Lyn Vidal, Claire)?',
-        answer: 'Open "Suppliers & Transfers" from the sidebar -> click "+ Sewer Job Payout" (or use Paid Out -> Subcontractor / Sewer Fees at the POS drawer). Pick the sewer, enter pieces & rate, and click "Receive & Pay" to log the payout straight from your Cash Drawer or BDO Bank.',
+        question: 'How to restock products from suppliers and update average cost price automatically',
+        whatItDoes: 'Adds incoming supplier deliveries directly into branch stock and recalculates weighted-average item cost cleanly.',
+        steps: [
+          'Open "Suppliers & Transfers" under Print Shop & Stock.',
+          'Click "+ New Purchase Order", pick your Supplier and Branch (Dagupan Main or Manila Hub), and add the items with Qty & Unit Cost.',
+          'When boxes arrive at the store, open the PO and click "Receive & Pay".',
+          'Choose Cash, GCash, or BDO if paying now (logs straight into Cash & Bank) or leave on Supplier Credit (adds to Open AP Bills).',
+        ],
+        goToHref: '/purchasing',
+        goToLabel: 'Open Suppliers & Transfers',
       },
       {
-        question: 'What happens when I click "Receive & Pay" on a Supplier Order?',
-        answer: 'Receiving a supplier order adds the delivered items directly into that branch\'s stock count, updates the weighted-average cost price automatically, and posts the payment (or adds it to Open Supplier Bills if paid on terms).',
+        question: 'How to record payouts to Dagupan Sewers (Somera, Daisy, Ate Liza, Lyn Vidal, Claire)',
+        whatItDoes: 'Tracks sewing batches, piece rates, and paid-out disbursements in one ledger.',
+        steps: [
+          'Click "+ Sewer Job Payout" inside Suppliers & Transfers (or use POS Paid Out -> Subcontractor / Sewer Payout).',
+          'Select the sewer (e.g. Ate Liza or Somera), enter garment batch description, quantity sewn, and amount.',
+          'Click "Receive & Pay" when garments finish to record the payout cleanly under store operating costs.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'transfers',
+    title: 'Branch Stock Transfers',
+    description: 'Move apparel, inks, or tarpaulins safely between Dagupan Main and Manila Hub.',
+    icon: ArrowLeftRight,
+    color: 'blue',
+    items: [
+      {
+        question: 'How to send stock from Manila Hub to Dagupan Main (or vice versa)',
+        whatItDoes: 'Prevents items on a delivery truck or Victory Liner bus from being accidentally sold while in transit.',
+        steps: [
+          'Open "Suppliers & Transfers" and click the Branch Stock Transfers tab (or click "Branch Transfers" in Products & Stock).',
+          'Click "+ New Transfer Request", choose Sending Branch and Receiving Branch.',
+          'Select the Delivery Vehicle (Motorcycle, Car, Van, Truck, Provincial Bus, Express Courier), courier line & waybill #, then add the items and click Dispatch.',
+          'Once boxes physically arrive at the destination branch, staff there click "Receive & Verify" to add quantities to their shelf count.',
+        ],
+        goToHref: '/transfers',
+        goToLabel: 'Open Branch Transfers',
+      },
+    ],
+  },
+  {
+    id: 'cash',
+    title: 'Cash & Bank',
+    description: 'Manage drawers, safes & BDO/GCash accounts, finish daily Z-Read counts, and import POS CSV files.',
+    icon: Wallet,
+    color: 'amber',
+    items: [
+      {
+        question: 'How to understand the 4 Accounting Buckets (so Store Profit stays accurate)',
+        whatItDoes: 'Separates real business costs from moving your own cash to BDO or owner personal draws.',
+        steps: [
+          'Bucket 1 — Operating Inflow (+): POS Retail Sales (Cash, GCash, BDO, Check) & Customer Balance Collections.',
+          'Bucket 2 — Operating Outflow (-): True store expenses (Sewers, Suppliers, Courier Shipping, Bills, Supplies, Staff Cash Advances).',
+          'Bucket 3 — Treasury Transfer: Moving cash between your own accounts (Cash Drawer -> BDO Deposit or Safe Drop). Does NOT reduce net profit!',
+          'Bucket 4 — Owner Draw: Owner / Mam Bel Draw. Tracked cleanly in your Cashflow Waterfall without making the store look unprofitable.',
+        ],
+        example: 'If Dagupan collects ₱879k in inflows, spends ₱551k on true store costs, deposits ₱189k into BDO, and logs ₱154k owner draws, True Operating Profit is +₱328k — not a fake loss!',
+        goToHref: '/cash-management',
+        goToLabel: 'Open Cash & Bank',
+      },
+      {
+        question: 'How to perform a Daily Shift Closing Count (Z-Read) with bill & coin tally',
+        whatItDoes: 'Compares physical bills and coins inside the cashier drawer against expected ERP cash totals at closing time.',
+        steps: [
+          'Open Cash & Bank and click "+ Close Shift / Z-Read".',
+          'Select POS Cash Drawer 01 — Dagupan (or Manila), count physical ₱1,000, ₱500, ₱200, ₱100, ₱50, ₱20 bills and coins.',
+          'The counter calculates Actual Physical Cash automatically and highlights any Over or Short difference vs Expected.',
+          'Enter closing remarks and submit to lock the daily Z-Read.',
+        ],
+      },
+      {
+        question: 'How to import a MultiPrint / POS Cashflow CSV file',
+        whatItDoes: 'Loads historical daily drawer Paid In/Out logs and POS sales receipts safely with automatic duplicate checks.',
+        steps: [
+          'Click the green "Import CSV" button inside Cash & Bank.',
+          'Upload your 2-section POS CSV export and inspect the preview (total inflows, outflows, receipt count).',
+          'Confirm import to insert non-duplicate entries directly into Supabase.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'financials',
+    title: 'Income & Expenses',
+    description: 'Inspect itemized sales income orders, log store bills, and review monthly charts (Admin).',
+    icon: DollarSign,
+    color: 'teal',
+    items: [
+      {
+        question: 'How to log a new Store Expense (Rent, Electric Bill, Supplies, Repairs)',
+        whatItDoes: 'Records manual store bills outside the POS register and includes them in monthly profit and reports.',
+        steps: [
+          'Open "Income & Expenses" under Money & Reports.',
+          'Click "+ Record Expense" at the top right.',
+          'Pick Branch, Expense Category (Rent, Utilities, Supplies, etc.), Amount, Payment Method, Date, and Reference #, then save.',
+          'Switch between Sales Income (10/page), Shop Expenses (10/page), and Profit Summary & Charts tabs anytime.',
+        ],
+        goToHref: '/financials',
+        goToLabel: 'Open Income & Expenses',
+      },
+    ],
+  },
+  {
+    id: 'reports',
+    title: 'Business Reports & AI Health',
+    description: 'Daily/Weekly/Monthly/Yearly reports, Period vs Period & Branch comparisons, AI Store Health Doctor & 12 graphs.',
+    icon: FileBarChart2,
+    color: 'blue',
+    items: [
+      {
+        question: 'How to use Daily, Weekly, Monthly, and Yearly Reports + Compare Mode',
+        whatItDoes: 'Lets you compare today vs yesterday, this week vs last week, November vs October, or Dagupan Main vs Manila Hub side by side.',
+        steps: [
+          'Open "Business Reports" under Money & Reports in the sidebar.',
+          'Choose Report Type: Daily (hour-by-hour), Weekly (Mon–Sun), Monthly (day-by-day + Week 1–5), or Yearly (Jan–Dec).',
+          'Select your Store Branch and Period A date/month/year (or tap "Latest Data" at top right to jump straight to your latest active records).',
+          'Keep "Compare: ON" and choose: vs Previous Period, vs 4 Weeks Ago, vs Last Year, vs Other Branch (Dagupan vs Manila), or vs Custom Period B.',
+        ],
+        goToHref: '/reports',
+        goToLabel: 'Open Business Reports',
+      },
+      {
+        question: 'How to read the AI Business Teller, 12 Visual Graphs & Printable Scorecards',
+        whatItDoes: 'Diagnoses business health across 6 pillars (0–100 Score, Grade A+ to D), explains your numbers in plain English, and exports Excel/PDF.',
+        steps: [
+          'Check the top AI Health Banner: see your 0–100 Health Score, Grade, 6-Pillar Radar Chart, "For every ₱100 earned" split, Warnings, and Smart Next Moves.',
+          'Scroll through the 12 Graphs (Waterfall Bridge, Cumulative Sales Pace, Rush-Hour Heatmap, Payment Channels, Product Mix, Top 8 Items, Expense Comparison, Unpaid AR Aging, Shift Drawer Variance).',
+          'Switch tabs for the Side-by-Side Scorecard, Time Slots & Daily Z-Reads, Top Customers/Sewers/AR, and Inventory Shelf Value.',
+          'Click "Download CSV" for Excel or "Print / PDF" for a clean report printout.',
+        ],
+        tip: 'The Busy Days & Rush Hours Heatmap shows which days and counter hours bring in the most money so you can schedule staff smarter.',
+      },
+    ],
+  },
+  {
+    id: 'audit',
+    title: 'Activity History',
+    description: 'Full security log of branch transfers, stock adjustments, cash changes, and staff logins (Admin).',
+    icon: History,
+    color: 'indigo',
+    items: [
+      {
+        question: 'How to audit stock changes, price edits, or branch transfers',
+        whatItDoes: 'Keeps an uneditable chronological trail showing who did what, when, and in which branch (10 rows per page).',
+        steps: [
+          'Open "Activity History" from the bottom utility area in the sidebar.',
+          'Filter by Transfers, Stock, Price, or Security Events, or search by staff member / reference #.',
+          'Click any row to inspect the before/after values, or click Export CSV for your records.',
+        ],
+        goToHref: '/audit',
+        goToLabel: 'Open Activity History',
       },
     ],
   },
@@ -359,8 +457,8 @@ function HelpSectionCard({
   searchQuery: string
   isDetailedView: boolean
 }) {
-  const [isOpen, setIsOpen] = useState(false)
-  const [openItem, setOpenItem] = useState<number | null>(null)
+  const [isOpen, setIsOpen] = useState(section.id === 'getting_started' || section.id === 'reports')
+  const [openItem, setOpenItem] = useState<number | null>(0)
   const Icon = section.icon
 
   const colorMap: Record<string, string> = {
@@ -386,11 +484,10 @@ function HelpSectionCard({
   }
 
   const filteredItems = searchQuery.trim()
-    ? section.items.filter(
-      (item) =>
-        item.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.answer.toLowerCase().includes(searchQuery.toLowerCase())
-    )
+    ? section.items.filter((item) => {
+        const hay = `${item.question} ${item.whatItDoes} ${item.answer || ''} ${(item.steps || []).join(' ')} ${item.example || ''} ${item.tip || ''}`.toLowerCase()
+        return hay.includes(searchQuery.toLowerCase())
+      })
     : section.items
 
   if (searchQuery.trim() && filteredItems.length === 0) return null
@@ -399,7 +496,6 @@ function HelpSectionCard({
 
   return (
     <div className="rounded-2xl border border-zinc-200 bg-white shadow-xs overflow-hidden transition hover:border-zinc-300">
-      {/* Section Header */}
       <button
         type="button"
         onClick={() => !isDetailedView && !searchQuery.trim() && setIsOpen(!isOpen)}
@@ -414,7 +510,7 @@ function HelpSectionCard({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-xs font-semibold text-zinc-500 bg-zinc-100 px-2.5 py-0.5 rounded-md">
-            {filteredItems.length} topics
+            {filteredItems.length} {filteredItems.length === 1 ? 'guide' : 'guides'}
           </span>
           {!isDetailedView && !searchQuery.trim() && (
             isSectionExpanded ? (
@@ -426,20 +522,19 @@ function HelpSectionCard({
         </div>
       </button>
 
-      {/* FAQ Items */}
       {isSectionExpanded && (
         <div className="border-t border-zinc-100 divide-y divide-zinc-100 bg-zinc-50/30">
           {filteredItems.map((item, idx) => {
-            const isItemOpen = isDetailedView || openItem === idx
+            const isItemOpen = isDetailedView || Boolean(searchQuery.trim()) || openItem === idx
             return (
               <div key={idx} className="px-5 transition hover:bg-white">
                 <button
                   type="button"
-                  onClick={() => !isDetailedView && setOpenItem(openItem === idx ? null : idx)}
+                  onClick={() => !isDetailedView && !searchQuery.trim() && setOpenItem(openItem === idx ? null : idx)}
                   className="w-full flex items-center justify-between gap-3 py-3.5 text-left"
                 >
                   <span className="text-sm font-bold text-zinc-900">{item.question}</span>
-                  {!isDetailedView && (
+                  {!isDetailedView && !searchQuery.trim() && (
                     isItemOpen ? (
                       <ChevronUp className="h-4 w-4 text-zinc-400 shrink-0" />
                     ) : (
@@ -449,30 +544,82 @@ function HelpSectionCard({
                 </button>
 
                 {isItemOpen && (
-                  <div className="pb-4 space-y-3 animate-in fade-in duration-150">
-                    {/* Answer */}
-                    <div className="flex gap-2.5">
-                      <Info className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
-                      <p className="text-sm text-zinc-700 leading-relaxed whitespace-pre-line">{item.answer}</p>
+                  <div className="pb-5 space-y-3.5 animate-in fade-in duration-150">
+                    {/* What it is used for */}
+                    <div className="rounded-xl bg-indigo-50/60 border border-indigo-100 p-3 flex items-start justify-between gap-3 flex-wrap">
+                      <div className="flex gap-2.5 flex-1 min-w-[220px]">
+                        <Info className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-800">
+                            What It&apos;s For
+                          </p>
+                          <p className="text-xs sm:text-sm text-indigo-950 leading-relaxed mt-0.5">
+                            {item.whatItDoes}
+                          </p>
+                        </div>
+                      </div>
+                      {item.goToHref && item.goToLabel && (
+                        <Link
+                          href={item.goToHref}
+                          onClick={() => {
+                            if (item.goToHref === '/pos') requestAppFullscreen()
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-indigo-700 transition shrink-0"
+                        >
+                          <span>{item.goToLabel}</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      )}
                     </div>
 
-                    {/* Example */}
+                    {/* Step-by-Step Instructions */}
+                    {item.steps && item.steps.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+                          <ListChecks className="h-4 w-4 text-emerald-600" />
+                          <span>Step-by-Step Instructions (How to Use)</span>
+                        </div>
+                        <ol className="space-y-2">
+                          {item.steps.map((stepText, sIdx) => (
+                            <li key={sIdx} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[11px] font-black text-emerald-800">
+                                {sIdx + 1}
+                              </span>
+                              <span>{stepText}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+
+                    {/* Extra Explanation */}
+                    {item.answer && (
+                      <p className="text-xs sm:text-sm text-zinc-700 leading-relaxed whitespace-pre-line px-1">
+                        {item.answer}
+                      </p>
+                    )}
+
+                    {/* Real Example */}
                     {item.example && (
                       <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 p-3.5 flex gap-2.5">
                         <BookOpen className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
                         <div>
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-800 mb-0.5">Real Example</p>
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-800 mb-0.5">
+                            Real Shop Example
+                          </p>
                           <p className="text-xs text-blue-900 leading-relaxed">{item.example}</p>
                         </div>
                       </div>
                     )}
 
-                    {/* Tip */}
+                    {/* Pro Tip */}
                     {item.tip && (
                       <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 p-3.5 flex gap-2.5">
                         <Lightbulb className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                         <div>
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-0.5">Pro Tip</p>
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-0.5">
+                            Helpful Tip
+                          </p>
                           <p className="text-xs text-amber-900 leading-relaxed">{item.tip}</p>
                         </div>
                       </div>
@@ -490,32 +637,24 @@ function HelpSectionCard({
 
 export default function HelpView() {
   const { user } = useAuth()
-  const currentActualRole = normalizeUserRole(user?.role)
-  const [selectedRoleView, setSelectedRoleView] = useState<string>(currentActualRole)
-  const [activeCatalogTab, setActiveCatalogTab] = useState<string>('ALL')
+  const actualRole = normalizeRole(user?.role)
+
   const [searchQuery, setSearchQuery] = useState('')
+  const [activeCatalogTab, setActiveCatalogTab] = useState<string>('ALL')
   const [isDetailedView, setIsDetailedView] = useState(false)
 
-  // Sync state if user loads late
   useEffect(() => {
-    if (user?.role) {
-      setSelectedRoleView(normalizeUserRole(user.role))
-    }
-  }, [user])
+    setActiveCatalogTab('ALL')
+  }, [actualRole])
 
-  const isAdmin = currentActualRole === 'Admin'
-  const activeRoleInfo = ROLE_INFO[selectedRoleView] || ROLE_INFO['Admin']
-
-  // Filter sections allowed for this role
   const allowedSectionIds = useMemo(() => {
-    return ROLE_ALLOWED_SECTIONS[selectedRoleView] || ROLE_ALLOWED_SECTIONS['Admin']
-  }, [selectedRoleView])
+    return ROLE_ALLOWED_SECTIONS[actualRole] || ROLE_ALLOWED_SECTIONS['Admin']
+  }, [actualRole])
 
   const roleSections = useMemo(() => {
     return helpSections.filter((section) => allowedSectionIds.includes(section.id))
   }, [allowedSectionIds])
 
-  // Further filter by active module catalog tab
   const displayedSections = useMemo(() => {
     if (activeCatalogTab === 'ALL') return roleSections
     return roleSections.filter((s) => s.id === activeCatalogTab)
@@ -530,52 +669,76 @@ export default function HelpView() {
     return displayedSections.reduce((sum, s) => {
       return (
         sum +
-        s.items.filter(
-          (item) =>
-            item.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            item.answer.toLowerCase().includes(searchQuery.toLowerCase())
-        ).length
+        s.items.filter((item) => {
+          const hay = `${item.question} ${item.whatItDoes} ${(item.steps || []).join(' ')} ${item.example || ''} ${item.tip || ''}`.toLowerCase()
+          return hay.includes(searchQuery.toLowerCase())
+        }).length
       )
     }, 0)
   }, [searchQuery, displayedSections])
 
-  // Contextual popular search pills based on user's active role
   const popularPills = useMemo(() => {
-    const list: { text: string; sectionId: string }[] = [
-      { text: 'How do I find our 7,015 customers?', sectionId: 'customers' },
-      { text: 'How do the 6 Delivery Vehicles work?', sectionId: 'pos' },
-      { text: 'What are the 4 Accounting Buckets?', sectionId: 'cash' },
-      { text: 'How do I pay Dagupan Sewers?', sectionId: 'purchasing' },
-      { text: 'How many rows are shown per page?', sectionId: 'inventory' },
-      { text: 'How is store profit calculated?', sectionId: 'financials' },
+    const list: { text: string; query: string; sectionId: string }[] = [
+      { text: 'How to ring up POS & Delivery', query: 'POS', sectionId: 'pos' },
+      { text: 'How 4-Step Quote -> Print Job works', query: 'Quote', sectionId: 'sales' },
+      { text: 'How to find 7,015 customers', query: '7,015', sectionId: 'customers' },
+      { text: 'How to use Business Reports & AI Health', query: 'AI Business Teller', sectionId: 'reports' },
+      { text: 'How to pay Dagupan Sewers', query: 'Sewers', sectionId: 'purchasing' },
+      { text: 'How 10-line pagination works', query: '10 lines', sectionId: 'getting_started' },
     ]
     return list.filter((p) => allowedSectionIds.includes(p.sectionId)).slice(0, 6)
   }, [allowedSectionIds])
 
+  const quickStartCards = [
+    {
+      title: '1. Counter Checkout & POS',
+      desc: 'Barcode scan, Cash / GCash / BDO, discounts, Paid Out & Safe Drop steps',
+      tabId: 'pos',
+      icon: Receipt,
+      color: 'bg-rose-50 text-rose-700 border-rose-200',
+    },
+    {
+      title: '2. Quotes, Orders & Customers',
+      desc: 'Turn quotes into orders, send Print Jobs & search 7,015 customers',
+      tabId: 'sales',
+      icon: ShoppingCart,
+      color: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    },
+    {
+      title: '3. Print Shop, Stock & Sewers',
+      desc: '7 print stages, shelf stock counts, branch vans & Dagupan sewer payouts',
+      tabId: 'production',
+      icon: Layers,
+      color: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    },
+    {
+      title: '4. Cash, Z-Read & AI Reports',
+      desc: 'Shift drawer closing, 4 accounting buckets, 12 graphs & AI Store Health',
+      tabId: 'reports',
+      icon: FileBarChart2,
+      color: 'bg-blue-50 text-blue-700 border-blue-200',
+    },
+  ].filter((c) => allowedSectionIds.includes(c.tabId))
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      {/* ── 1. Page Header (MultiPrint Plain-English Style) ── */}
+      {/* ── 1. Clean Page Header ──────────────────────────────────── */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              Help Guide
+              Help Guide &amp; Step-by-Step Training
             </h1>
             <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-              Quick Start &amp; Workflows
-            </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold border ${activeRoleInfo.badgeClass}`}>
-              {activeRoleInfo.label}
+              How To Use Every Feature
             </span>
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Plain-English guides for counter POS, customers, orders, print jobs, cash drawers, and monthly profit reports.
+            Clear step-by-step instructions, real print-shop examples, and everyday tips for using JAPA Global.
           </p>
         </div>
 
-        {/* Action Bar */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* View Toggle: Standard View vs Detailed View (identical to Inventory) */}
           <div className="flex items-center rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 shadow-2xs">
             <button
               type="button"
@@ -588,7 +751,7 @@ export default function HelpView() {
               )}
             >
               <Eye className="h-3.5 w-3.5" />
-              <span>Standard View</span>
+              <span>Compact View</span>
             </button>
             <button
               type="button"
@@ -601,22 +764,19 @@ export default function HelpView() {
               )}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Detailed View</span>
+              <span>Expand All Steps</span>
             </button>
           </div>
 
-          {/* Quick link to POS */}
           <Link
             href="/pos"
             onClick={() => requestAppFullscreen()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-2xs hover:bg-rose-100 transition active:scale-95"
-            title="Launch Cashier POS"
           >
             <Receipt className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">🛒 Cashier POS</span>
+            <span className="hidden sm:inline">Open POS Counter</span>
           </Link>
 
-          {/* Reset Filters */}
           <button
             type="button"
             onClick={() => {
@@ -625,7 +785,6 @@ export default function HelpView() {
               setIsDetailedView(false)
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 shadow-2xs hover:bg-zinc-50 hover:text-zinc-900 transition"
-            title="Reset Filters"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Reset</span>
@@ -633,134 +792,38 @@ export default function HelpView() {
         </div>
       </div>
 
-      {/* ── 2. Stat Cards Row (Exact 4-Card layout matching Multi-Store Inventory) ── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Total Guides */}
-        <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-xs transition hover:shadow-md">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0 flex-1 pr-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
-                AVAILABLE GUIDES
-              </p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
-                {totalTopics}
-              </p>
-            </div>
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs bg-indigo-600">
-              <BookOpen className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-3 border-t border-zinc-100 pt-3">
-            <p className="text-xs text-zinc-500 truncate">Tailored for {activeRoleInfo.label}</p>
-          </div>
-        </div>
-
-        {/* Card 2: Modules Covered */}
-        <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-xs transition hover:shadow-md">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0 flex-1 pr-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
-                AUTHORIZED MODULES
-              </p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
-                {roleSections.length}
-              </p>
-            </div>
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs bg-emerald-600">
-              <Layers className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-3 border-t border-zinc-100 pt-3">
-            <p className="text-xs text-zinc-500 truncate">Operational workflows in your sidebar</p>
-          </div>
-        </div>
-
-        {/* Card 3: Security Permission */}
-        <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-xs transition hover:shadow-md">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0 flex-1 pr-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
-                SECURITY ROLE
-              </p>
-              <p className="mt-2 text-lg font-bold tracking-tight text-zinc-900 sm:text-2xl truncate">
-                {selectedRoleView}
-              </p>
-            </div>
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs bg-amber-500">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-3 border-t border-zinc-100 pt-3">
-            <p className="text-xs text-zinc-500 truncate">Role-Based Access Control Active</p>
-          </div>
-        </div>
-
-        {/* Card 4: Search Matches */}
-        <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-xs transition hover:shadow-md">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0 flex-1 pr-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
-                MATCHING TOPICS
-              </p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl truncate">
-                {matchCount}
-              </p>
-            </div>
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs bg-rose-600">
-              <HelpCircle className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-3 border-t border-zinc-100 pt-3">
-            <p className="text-xs text-zinc-500 truncate">
-              {searchQuery ? `Filtered by "${searchQuery}"` : 'All topics accessible'}
-            </p>
-          </div>
-        </div>
+      {/* ── 2. Quick Jump Training Cards (Replaces old Scope banner) ─ */}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        {quickStartCards.map((card) => {
+          const Icon = card.icon
+          const isSelected = activeCatalogTab === card.tabId
+          return (
+            <button
+              key={card.title}
+              type="button"
+              onClick={() => {
+                setActiveCatalogTab(isSelected ? 'ALL' : card.tabId)
+                setSearchQuery('')
+              }}
+              className={cn(
+                'flex flex-col justify-between rounded-2xl border bg-white p-4 text-left shadow-2xs transition hover:shadow-md',
+                isSelected ? 'ring-2 ring-indigo-500 border-indigo-300' : 'border-zinc-200'
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-black text-zinc-900">{card.title}</p>
+                <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border', card.color)}>
+                  <Icon className="h-4 w-4" />
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-zinc-500 leading-relaxed">{card.desc}</p>
+            </button>
+          )
+        })}
       </div>
 
-      {/* ── 3. Active Workspace Scope & Role Preview Banner (Matching Dashboard Advisor) ── */}
-      <div className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/90 via-white to-blue-50/90 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-600/20">
-            <UserCheck className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-zinc-900">Active Workspace Scope:</span>
-              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold border ${activeRoleInfo.badgeClass}`}>
-                {activeRoleInfo.label}
-              </span>
-            </div>
-            <p className="text-xs text-zinc-600 mt-0.5">{activeRoleInfo.desc}</p>
-          </div>
-        </div>
-
-        {/* Admin Role Selector Preview */}
-        {isAdmin && (
-          <div className="flex items-center gap-1.5 bg-white border border-indigo-200 p-1 rounded-xl text-xs font-semibold shadow-2xs self-start lg:self-auto shrink-0">
-            <span className="px-2 text-[10px] text-zinc-400 font-bold uppercase">Role View:</span>
-            {(['Admin', 'Manager', 'Cashier', 'Inventory', 'Staff'] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => {
-                  setSelectedRoleView(r)
-                  setActiveCatalogTab('ALL')
-                }}
-                className={`rounded-lg px-2.5 py-1 transition ${selectedRoleView === r
-                  ? 'bg-indigo-600 text-white shadow-2xs font-bold'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
-                  }`}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* ── 4. Category Tabs Bar (Matching Multi-Store Inventory CATALOG_TABS) ── */}
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+      {/* ── 3. Topic Category Filter Tabs ───────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveCatalogTab('ALL')}
@@ -771,7 +834,7 @@ export default function HelpView() {
               : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
           )}
         >
-          ALL <span className="opacity-75">({totalTopics})</span>
+          ALL GUIDES <span className="opacity-75">({totalTopics})</span>
         </button>
         {roleSections.map((s) => (
           <button
@@ -785,13 +848,13 @@ export default function HelpView() {
                 : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
             )}
           >
-            <span>{s.title.split('/')[0].split('&')[0].trim().toUpperCase()}</span>
+            <span>{s.title.split('/')[0].split('(')[0].trim()}</span>
             <span className="opacity-75">({s.items.length})</span>
           </button>
         ))}
       </div>
 
-      {/* ── 5. Search Bar & Popular Suggestion Pills ── */}
+      {/* ── 4. Search Bar & Popular Quick Jumps ─────────────────────── */}
       <div className="space-y-3">
         <div className="relative">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400 pointer-events-none" />
@@ -799,7 +862,7 @@ export default function HelpView() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={`Search ${activeRoleInfo.label} topics... (e.g., 'Safe Drop', 'stock', 'barcode', 'discounts')`}
+            placeholder="Search any topic or button... (e.g., 'GCash', 'Quote', 'Sewers', 'AI Health', 'Safe Drop', '10 lines')"
             className="w-full rounded-xl border border-zinc-200 bg-white py-3 pl-10 pr-10 text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 shadow-xs"
           />
           {searchQuery && (
@@ -813,15 +876,16 @@ export default function HelpView() {
           )}
         </div>
 
-        {/* Popular Suggestion Pills */}
         {!searchQuery && popularPills.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-zinc-400">Popular:</span>
+            <span className="text-xs font-semibold text-zinc-400 flex items-center gap-1">
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Quick Jump:
+            </span>
             {popularPills.map((pill) => (
               <button
                 key={pill.text}
                 type="button"
-                onClick={() => setSearchQuery(pill.text.replace(/^What is |^How is |^Where does |^How do /i, '').replace('?', '').trim())}
+                onClick={() => setSearchQuery(pill.query)}
                 className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-sky-50 hover:border-sky-200 hover:text-sky-800 transition shadow-2xs"
               >
                 {pill.text}
@@ -831,19 +895,19 @@ export default function HelpView() {
         )}
       </div>
 
-      {/* ── 5B. MultiPrint 6-Vehicle Dispatch & Delivery Modes Reference ── */}
+      {/* ── 5. 6-Vehicle Delivery & Shipping Visual Reference ───────── */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div>
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-              MultiPrint 6-Vehicle Dispatch &amp; Shipping Modes
+              6 Delivery Vehicles Supported Across the Shop
             </h3>
             <p className="text-[11px] text-slate-500">
-              Available across POS Delivery, Sales Quotes &amp; Orders, Job Tickets, Stock Transfers, Purchasing POs, and Drawer Courier Paid Outs.
+              Available in POS Counter Delivery, Orders &amp; Quotes, Print Job Tickets, Branch Transfers, Supplier Orders, and Paid Out Courier slips.
             </p>
           </div>
           <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 border border-indigo-200">
-            Dagupan &amp; Manila Logistics
+            Dagupan ↔ Manila Logistics
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
@@ -861,19 +925,21 @@ export default function HelpView() {
         </div>
       </div>
 
-      {/* ── 6. Help Sections Accordions Grid ── */}
+      {/* ── 6. Step-by-Step Help Sections Accordions ─────────────────── */}
       <div className="space-y-4">
         {matchCount === 0 && searchQuery && (
           <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center shadow-xs">
             <HelpCircle className="h-10 w-10 text-zinc-300 mx-auto mb-3" />
             <p className="text-sm font-bold text-zinc-700">No results found for &ldquo;{searchQuery}&rdquo;</p>
-            <p className="text-xs text-zinc-400 mt-1">Try keywords matching your role: &ldquo;barcode&rdquo;, &ldquo;stock&rdquo;, or &ldquo;cash&rdquo;</p>
+            <p className="text-xs text-zinc-400 mt-1">
+              Try keywords like &ldquo;POS&rdquo;, &ldquo;GCash&rdquo;, &ldquo;Quote&rdquo;, &ldquo;Sewers&rdquo;, or &ldquo;Reports&rdquo;
+            </p>
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               className="mt-3 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-200 transition"
             >
-              Reset Search
+              Show All Guides
             </button>
           </div>
         )}

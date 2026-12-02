@@ -322,8 +322,8 @@ export default function SalesView() {
   }, [searchQuery, statusFilter, paymentFilter, activeTab])
 
   const pagedOrders = useMemo(() => {
-    const start = (currentPage - 1) * 20
-    return filteredOrders.slice(start, start + 20)
+    const start = (currentPage - 1) * 10
+    return filteredOrders.slice(start, start + 10)
   }, [filteredOrders, currentPage])
 
   const formatDate = (dateStr: string) => {
@@ -840,7 +840,7 @@ export default function SalesView() {
           <TablePagination
             currentPage={currentPage}
             totalItems={filteredOrders.length}
-            pageSize={20}
+            pageSize={10}
             onPageChange={setCurrentPage}
             itemLabel="orders & quotes"
           />

@@ -78,7 +78,7 @@ export default function InventoryView() {
 
   // Pagination (20 lines max per page for fast scanning)
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useState(10)
   const [sizeFilter, setSizeFilter] = useState('All')
 
   // Modals state

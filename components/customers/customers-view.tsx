@@ -33,7 +33,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 export default function CustomersView() {
   const { activeBranchId } = useBranch()
@@ -189,7 +189,7 @@ export default function CustomersView() {
               Customers &amp; Rewards Directory
             </h1>
             <p className="mt-1 text-sm text-zinc-500">
-              Look up customer contact info, loyalty points, store branch, and unpaid balances (20 per page).
+              Look up customer contact info, loyalty points, store branch, and unpaid balances (10 per page).
             </p>
           </div>
 

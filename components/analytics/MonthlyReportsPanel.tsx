@@ -7,7 +7,7 @@ import type { SalesOrder } from '@/types/sales'
 import TablePagination from '@/components/ui/table-pagination'
 import { cn } from '@/lib/utils'
 
-const REPORT_PAGE_SIZE = 20
+const REPORT_PAGE_SIZE = 10
 
 const PHP = (n: number) =>
   new Intl.NumberFormat('en-PH', {

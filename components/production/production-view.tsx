@@ -247,8 +247,8 @@ export default function ProductionView() {
   }, [searchQuery, areaFilter, branchFilter, priorityFilter, activeTabStage])
 
   const pagedJobs = useMemo(() => {
-    const start = (tablePage - 1) * 20
-    return filteredJobs.slice(start, start + 20)
+    const start = (tablePage - 1) * 10
+    return filteredJobs.slice(start, start + 10)
   }, [filteredJobs, tablePage])
 
   const formatDate = (dateStr: string | null) => {
@@ -1002,7 +1002,7 @@ export default function ProductionView() {
             <TablePagination
               currentPage={tablePage}
               totalItems={filteredJobs.length}
-              pageSize={20}
+              pageSize={10}
               onPageChange={setTablePage}
               itemLabel="print jobs"
             />

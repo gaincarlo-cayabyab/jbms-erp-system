@@ -178,8 +178,8 @@ export default function PurchasingView() {
   }, [activeBranchId, activeTab, statusFilter, searchQuery])
 
   const pagedPOs = useMemo(() => {
-    const start = (poPage - 1) * 20
-    return filteredPOs.slice(start, start + 20)
+    const start = (poPage - 1) * 10
+    return filteredPOs.slice(start, start + 10)
   }, [filteredPOs, poPage])
 
   const filteredSuppliers = useMemo(() => {
@@ -640,7 +640,7 @@ export default function PurchasingView() {
             <TablePagination
               currentPage={poPage}
               totalItems={filteredPOs.length}
-              pageSize={20}
+              pageSize={10}
               onPageChange={setPoPage}
               itemLabel="orders"
             />

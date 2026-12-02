@@ -15,7 +15,7 @@ interface TablePaginationProps {
 export default function TablePagination({
   currentPage,
   totalItems,
-  pageSize = 20,
+  pageSize = 10,
   onPageChange,
   itemLabel = 'records',
   rightSlot,

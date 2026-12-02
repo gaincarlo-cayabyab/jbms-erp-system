@@ -219,8 +219,8 @@ export default function StockTransfersView() {
   }, [activeBranchId, statusFilter, searchQuery])
 
   const pagedTransfers = useMemo(() => {
-    const start = (currentPage - 1) * 20
-    return filteredTransfers.slice(start, start + 20)
+    const start = (currentPage - 1) * 10
+    return filteredTransfers.slice(start, start + 10)
   }, [filteredTransfers, currentPage])
 
   // Metrics
@@ -784,7 +784,7 @@ export default function StockTransfersView() {
             <TablePagination
               currentPage={currentPage}
               totalItems={filteredTransfers.length}
-              pageSize={20}
+              pageSize={10}
               onPageChange={setCurrentPage}
               itemLabel="transfers"
             />
