@@ -38,6 +38,7 @@ const ROLE_ALLOWED_ROUTES: Record<string, string[]> = {
     '/purchasing',
     '/cash-management',
     '/financials',
+    '/reports',
     '/audit',
     '/help',
   ],
@@ -53,6 +54,7 @@ const ROLE_ALLOWED_ROUTES: Record<string, string[]> = {
     '/transfers',
     '/purchasing',
     '/cash-management',
+    '/reports',
     '/help',
   ],
   Cashier: [

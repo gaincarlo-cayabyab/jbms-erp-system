@@ -24,7 +24,8 @@ It combines an interactive kiosk-ready **POS Counter**, a **Print Jobs Board**, 
 | **POS Counter** | `/pos` | `Manager`, `Cashier` | Auto-fullscreen kiosk mode, barcode/SKU scan, Cash / GCash / Bank Transfer, 56px touch numpad, discounts, Walk-in / Pickup / Delivery with 6 Dispatch Vehicles & shipping fee totaling, Paid Out / In presets, Save as Quotation |
 | **Orders & Quotes** | `/sales` | `Admin`, `Manager` | Zero-retype persistent `sales_order_items`, estimated cost & margin preview, 1-click Quote -> Confirmed Order -> Print Job Ticket, AR "Collect Balance" settlements, 6 Dispatch Vehicles, 20 rows/page |
 | **Cash & Bank** | `/cash-management` | `Admin`, `Manager` | Multi-tier containers, Safe Drops, Dagupan Paid Out/In presets (Sewers, Courier, Staff Cash Advance, BDO Deposit, Owner Draw), PHP bill/coin denomination counter + auto shift tally, MultiPrint/POS CSV Importer, Analytics & Monthly Z-Read Reports, 20 rows/page |
-| **Profit & Reports** | `/financials` | `Admin` | 10-chart Recharts Cashflow Suite (Waterfall, Daily In/Out, Multi-Month Trend, Expense Donut, Peak Hours, AR Aging), printable Monthly Statement & Z-Read CSV exports, zero double-counting, 20 rows/page |
+| **Income & Expenses** | `/financials` | `Admin` | Sales income, store expenses, and 10-chart Recharts Cashflow Suite, printable Monthly Statement & Z-Read CSV exports, zero double-counting, 20 rows/page |
+| **Business Reports** | `/reports` | `Admin`, `Manager` | Full **Daily / Weekly / Monthly / Yearly** Reports Studio with **Compare Mode** (vs Previous Period, Same Period Last Year, Dagupan vs Manila, Custom Period B), plain-English highlights, overlay graphs, Side-by-Side Scorecard, Top Items/Customers/Sewers, CSV & Print PDF, 20 rows/page |
 | **Customers & Rewards** | `/customers` (`/crm`) | `Admin`, `Manager` | **7,015 real customers** imported from `Customer Management.xlsx` (3,397 Dagupan Main + 3,618 Manila Hub), server-side **20-row pagination**, `get_customer_summary` RPC, loyalty points, instant POS search & balances |
 | **Products & Stock** | `/inventory` | `Admin`, `Manager`, `Inventory`, `Staff` | Standardized 2,556-SKU catalog (`Apparel Brands`, `Digital Consumables`, `Silkscreen Supplies`, `Sublimation`, `Media Supplies`), per-branch stock, weighted average PO stock-in, 20 rows/page |
 | **Branch Stock Transfers** | `/transfers` | `Admin`, `Manager`, `Inventory` | Inter-branch stock transfer workflow between Dagupan & Manila with 6 Dispatch Vehicles, courier & waybill tracking, 20 rows/page |
@@ -43,8 +44,8 @@ Branch nodes configured in `public.branches`:
 - `manila_branch` — **JAPA Manila Operations Hub** (Morayta St, Sampaloc, Manila)
 
 Route access is enforced at the edge in [`proxy.ts`](proxy.ts) using signed/encoded `japa_session` cookies (from PIN login) or Supabase Auth sessions:
-- **`Admin`**: All Front Desk, Print Shop & Stock, Money & Reports, and Activity History routes (`/`, `/sales`, `/cash-management`, `/financials`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/audit`, `/help`)
-- **`Manager`**: Operations & branch management + POS (`/`, `/pos`, `/sales`, `/cash-management`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/help`)
+- **`Admin`**: All Front Desk, Print Shop & Stock, Money & Reports, and Activity History routes (`/`, `/sales`, `/cash-management`, `/financials`, `/reports`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/audit`, `/help`)
+- **`Manager`**: Operations & branch management + POS (`/`, `/pos`, `/sales`, `/cash-management`, `/reports`, `/customers`, `/inventory`, `/transfers`, `/purchasing`, `/production`, `/help`)
 - **`Cashier`**: `/pos`, `/help`
 - **`Inventory`**: `/inventory`, `/transfers`, `/purchasing`, `/production`, `/help`
 - **`Staff` (Production)**: `/production`, `/inventory`, `/help`

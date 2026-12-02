@@ -52,8 +52,8 @@ interface HelpSection {
 // ── Role-to-Section Mapping ──────────────────────────────────────────────────
 // Each role only sees documentation for the modules they have permissions for.
 const ROLE_ALLOWED_SECTIONS: Record<string, string[]> = {
-  Admin: ['pos', 'cash', 'financials', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
-  Manager: ['pos', 'cash', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
+  Admin: ['pos', 'cash', 'financials', 'reports', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
+  Manager: ['pos', 'cash', 'reports', 'sales', 'customers', 'production', 'inventory', 'transfers', 'purchasing'],
   Cashier: ['pos', 'customers'],
   Inventory: ['inventory', 'transfers', 'purchasing', 'production'],
   Staff: ['production', 'inventory'],
@@ -239,6 +239,27 @@ const helpSections: HelpSection[] = [
       {
         question: 'How do I filter Profit & Reports by month or branch?',
         answer: 'At the top of Profit Summary & Charts (and Home Overview), use the Monthly Filter Bar to switch between Monthly, Last 3 Months, Last 6 Months, Custom Dates, or All Time, and toggle between Dagupan Main, Manila Hub, or All Branches.',
+      },
+    ],
+  },
+  {
+    id: 'reports',
+    title: 'Business Reports (Daily, Weekly, Monthly, Yearly & Compare)',
+    description: 'Full time-period reports, Period A vs Period B comparisons, branch matchups, and top items/customers.',
+    icon: DollarSign,
+    color: 'blue',
+    items: [
+      {
+        question: 'How do I view Daily, Weekly, Monthly, or Yearly Business Reports?',
+        answer: 'Open "Business Reports" under Money & Reports in the sidebar. Pick Daily (hour-by-hour), Weekly (Mon–Sun), Monthly (day-by-day + Week 1–5), or Yearly (Jan–Dec), then choose Dagupan Main, Manila Hub, or All Branches.',
+      },
+      {
+        question: 'How does Comparison Mode work (Period vs Period & Dagupan vs Manila)?',
+        answer: 'Keep "Compare: ON" in the top bar and pick:\n• vs Previous Day / Week / Month / Year\n• vs 4 Weeks Ago (Same Weekday)\n• vs Same Period Last Year\n• vs Other Branch (Dagupan vs Manila)\n• vs Custom Period B (any date, month, or year).\nEvery KPI card, timeline graph, expense chart, and Side-by-Side Scorecard updates automatically with exact ₱ and % differences.',
+      },
+      {
+        question: 'How do I download or print a report?',
+        answer: 'Click "Download CSV" to export the Scorecard, Time Breakdown, and Expense Categories for Excel, or click "Print / PDF" for a clean print layout.',
       },
     ],
   },

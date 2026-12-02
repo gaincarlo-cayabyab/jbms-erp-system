@@ -140,12 +140,12 @@ const PALETTE = [
   '#7C3AED', '#059669', '#EA580C', '#0284C7', '#9333EA',
 ]
 
-function normalizeBranch(branch?: string | null): 'dagupan_main' | 'manila_branch' {
+export function normalizeBranch(branch?: string | null): 'dagupan_main' | 'manila_branch' {
   if (!branch) return 'dagupan_main'
   return branch.toLowerCase().includes('manila') ? 'manila_branch' : 'dagupan_main'
 }
 
-function getBucket(tx: CashTransaction): AccountingBucket {
+export function getBucket(tx: CashTransaction): AccountingBucket {
   if (tx.accounting_bucket) return tx.accounting_bucket
   if (tx.cash_categories?.accounting_bucket) return tx.cash_categories.accounting_bucket
   const cat = (tx.cash_categories?.category_name || '').toLowerCase()
@@ -165,7 +165,7 @@ function getBucket(tx: CashTransaction): AccountingBucket {
   return tx.flow_type === 'inflow' ? 'operating_inflow' : 'operating_outflow'
 }
 
-function monthKeyFromIso(iso?: string | null): string {
+export function monthKeyFromIso(iso?: string | null): string {
   if (!iso) return ''
   // Convert to Asia/Manila YYYY-MM cleanly
   const d = new Date(iso)
@@ -180,7 +180,7 @@ function monthKeyFromIso(iso?: string | null): string {
   return y && m ? `${y}-${m}` : iso.slice(0, 7)
 }
 
-function dateKeyFromIso(iso?: string | null): string {
+export function dateKeyFromIso(iso?: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (isNaN(d.getTime())) return iso.slice(0, 10)
@@ -192,7 +192,7 @@ function dateKeyFromIso(iso?: string | null): string {
   }).format(d)
 }
 
-function hourFromIso(iso?: string | null): number {
+export function hourFromIso(iso?: string | null): number {
   if (!iso) return 12
   const d = new Date(iso)
   if (isNaN(d.getTime())) return 12
@@ -204,7 +204,7 @@ function hourFromIso(iso?: string | null): number {
   return Number(h) % 24
 }
 
-function formatMonthLabel(ym: string): string {
+export function formatMonthLabel(ym: string): string {
   const [y, m] = ym.split('-').map(Number)
   if (!y || !m) return ym
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })

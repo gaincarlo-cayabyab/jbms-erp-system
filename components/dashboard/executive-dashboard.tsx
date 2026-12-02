@@ -512,6 +512,7 @@ export default function ExecutiveDashboard() {
     { label: 'Suppliers & POs', count: 'Sewers & Restock', href: '/purchasing', status: 'Live' },
     { label: 'Cash & Bank', count: `${cashAccounts.length} accounts`, href: '/cash-management', status: 'Live' },
     { label: 'Profit & Reports', count: cashflowAnalytics.periodLabel, href: '/financials', status: 'Live' },
+    { label: 'Business Reports', count: 'Daily · Weekly · Monthly · Yearly', href: '/reports', status: 'Live' },
   ]
 
   return (

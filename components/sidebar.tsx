@@ -20,6 +20,7 @@ import {
   Wallet,
   HelpCircle,
   ShoppingBag,
+  FileBarChart2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
@@ -116,12 +117,21 @@ const navItems: NavItem[] = [
     allowedRoles: ['Admin', 'Manager'],
   },
   {
-    label: 'Profit & Reports',
+    label: 'Income & Expenses',
     href: '/financials',
     icon: DollarSign,
     group: 'money',
     restricted: true,
     allowedRoles: ['Admin'],
+  },
+  {
+    label: 'Business Reports',
+    href: '/reports',
+    icon: FileBarChart2,
+    group: 'money',
+    badge: 'Compare',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+    allowedRoles: ['Admin', 'Manager'],
   },
 
   // ── Footer Utility Links ──────────────────────────────────────
