@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import DashboardShell from '@/components/dashboard-shell'
 import CustomerSummaryCards, { type CustomerSummaryData } from './customer-summary-cards'
 import CustomerFormModal from './customer-form-modal'
+import CustomerProfileModal from './customer-profile-modal'
 import TablePagination from '@/components/ui/table-pagination'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
@@ -30,6 +31,7 @@ import {
   ShoppingBag,
   Sparkles,
   Building2,
+  BarChart3,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -44,24 +46,24 @@ export default function CustomersView() {
   const [isLoading, setIsLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
 
-  // Filters & 20-row Server Pagination
+  // Filters & 10-row Server Pagination (shows all 7,015 customers by default with branch pills)
   const [branchFilter, setBranchFilter] = useState<string>(
-    activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main'
+    activeBranchId === 'manila_branch' ? 'manila_branch' : 'all'
   )
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [onlyWithOrders, setOnlyWithOrders] = useState(false)
   const [balanceFilter, setBalanceFilter] = useState<'all' | 'has_balance' | 'zero_balance'>('all')
   const [tierFilter, setTierFilter] = useState<'all' | 'VIP Loyal' | 'Repeat Buyer' | 'New Customer' | 'Corporate'>('all')
-  const [sortBy, setSortBy] = useState<'highest_points' | 'highest_spend' | 'most_orders' | 'name_asc' | 'balance_desc' | 'newest'>('highest_points')
+  const [sortBy, setSortBy] = useState<'highest_points' | 'highest_spend' | 'most_orders' | 'name_asc' | 'balance_desc' | 'newest'>('highest_spend')
   const [currentPage, setCurrentPage] = useState(1)
 
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [selectedProfileCustomer, setSelectedProfileCustomer] = useState<Customer | null>(null)
   const [isPending, startTransition] = useTransition()
 
   useEffect(() => {
-    setBranchFilter(
-      activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main'
-    )
+    setBranchFilter(activeBranchId === 'manila_branch' ? 'manila_branch' : 'all')
     setCurrentPage(1)
   }, [activeBranchId])
 
@@ -116,12 +118,16 @@ export default function CustomersView() {
         query = query.lte('balance', 0)
       }
 
+      if (onlyWithOrders) {
+        query = query.gt('total_orders', 0)
+      }
+
       if (sortBy === 'highest_points') {
         query = query.order('loyalty_points', { ascending: false }).order('name', { ascending: true })
       } else if (sortBy === 'highest_spend') {
-        query = query.order('total_spent', { ascending: false }).order('name', { ascending: true })
+        query = query.order('total_spent', { ascending: false }).order('loyalty_points', { ascending: false })
       } else if (sortBy === 'most_orders') {
-        query = query.order('total_orders', { ascending: false }).order('name', { ascending: true })
+        query = query.order('total_orders', { ascending: false }).order('total_spent', { ascending: false })
       } else if (sortBy === 'name_asc') {
         query = query.order('name', { ascending: true })
       } else if (sortBy === 'balance_desc') {
@@ -151,7 +157,7 @@ export default function CustomersView() {
     } finally {
       setIsLoading(false)
     }
-  }, [currentPage, branchFilter, debouncedSearch, tierFilter, balanceFilter, sortBy])
+  }, [currentPage, branchFilter, debouncedSearch, tierFilter, balanceFilter, onlyWithOrders, sortBy])
 
   useEffect(() => {
     loadCustomers()
@@ -249,12 +255,12 @@ export default function CustomersView() {
         <div className="rounded-xl border border-zinc-200 bg-white shadow-sm overflow-hidden">
           <div className="border-b border-zinc-200 p-4 bg-zinc-50/50 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {/* Branch Switcher Pills */}
-              <div className="inline-flex rounded-xl bg-zinc-200/70 p-1">
+              {/* Branch Switcher Pills (Shows exact All + Dagupan + Manila totals) */}
+              <div className="inline-flex flex-wrap rounded-xl bg-zinc-200/70 p-1 gap-0.5">
                 {[
+                  { id: 'all', label: `All Customers${summaryData ? ` (${summaryData.total.toLocaleString()})` : ''}` },
                   { id: 'dagupan_main', label: `Dagupan Main${summaryData ? ` (${summaryData.dagupan.toLocaleString()})` : ''}` },
                   { id: 'manila_branch', label: `Manila Hub${summaryData ? ` (${summaryData.manila.toLocaleString()})` : ''}` },
-                  { id: 'all', label: `All Customers${summaryData ? ` (${summaryData.total.toLocaleString()})` : ''}` },
                 ].map((b) => (
                   <button
                     key={b.id}
@@ -343,22 +349,40 @@ export default function CustomersView() {
                   }}
                   className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700"
                 >
+                  <option value="highest_spend">Highest Total Spend</option>
+                  <option value="most_orders">Most Orders</option>
                   <option value="highest_points">Most Loyalty Points</option>
                   <option value="name_asc">Name (A-Z)</option>
                   <option value="newest">Newest Joined</option>
-                  <option value="highest_spend">Highest Total Spend</option>
-                  <option value="most_orders">Most Orders</option>
                   <option value="balance_desc">Highest Balance Due</option>
                 </select>
               </div>
 
-              {(searchQuery || tierFilter !== 'all' || balanceFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyWithOrders((v) => !v)
+                  setCurrentPage(1)
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition',
+                  onlyWithOrders
+                    ? 'border-indigo-300 bg-indigo-600 text-white shadow-2xs'
+                    : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'
+                )}
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>With Past Orders</span>
+              </button>
+
+              {(searchQuery || tierFilter !== 'all' || balanceFilter !== 'all' || onlyWithOrders) && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('')
                     setTierFilter('all')
                     setBalanceFilter('all')
+                    setOnlyWithOrders(false)
                     setCurrentPage(1)
                   }}
                   className="text-xs text-blue-600 hover:text-blue-800 font-semibold px-2 py-1"
@@ -377,10 +401,10 @@ export default function CustomersView() {
                   <th scope="col" className="px-6 py-3.5">Customer</th>
                   <th scope="col" className="px-6 py-3.5">Phone &amp; Store</th>
                   <th scope="col" className="px-6 py-3.5">Level &amp; Points</th>
-                  <th scope="col" className="px-6 py-3.5 text-right">Points / Spend</th>
+                  <th scope="col" className="px-6 py-3.5 text-right">Orders &amp; Spend</th>
                   <th scope="col" className="px-6 py-3.5 text-right">Unpaid Balance</th>
-                  <th scope="col" className="px-6 py-3.5 text-right">Joined</th>
-                  <th scope="col" className="px-6 py-3.5 text-center">POS</th>
+                  <th scope="col" className="px-6 py-3.5 text-right">Last / Joined</th>
+                  <th scope="col" className="px-6 py-3.5 text-center">AI Report &amp; POS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
@@ -405,25 +429,28 @@ export default function CustomersView() {
                     const isManila = (customer.branch_id || '').includes('manila')
 
                     return (
-                      <tr key={customer.id} className="hover:bg-zinc-50/70 transition-colors">
+                      <tr
+                        key={customer.id}
+                        onClick={() => setSelectedProfileCustomer(customer)}
+                        className="hover:bg-indigo-50/40 transition-colors cursor-pointer group"
+                      >
                         <td className="px-6 py-3.5">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-xs font-bold text-blue-700">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-xs font-bold text-blue-700 group-hover:bg-indigo-600 group-hover:text-white transition">
                               {customer.name?.charAt(0).toUpperCase() || 'C'}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-bold text-zinc-900 truncate max-w-xs">{customer.name}</p>
+                              <p className="font-bold text-zinc-900 truncate max-w-xs group-hover:text-indigo-700 transition">
+                                {customer.name}
+                              </p>
                               {customer.email ? (
-                                <a
-                                  href={`mailto:${customer.email}`}
-                                  className="flex items-center gap-1 text-xs text-zinc-500 hover:text-blue-600 truncate mt-0.5"
-                                >
+                                <span className="flex items-center gap-1 text-xs text-zinc-500 truncate mt-0.5">
                                   <Mail className="h-3 w-3 shrink-0" />
                                   <span className="truncate max-w-[200px]">{customer.email}</span>
-                                </a>
+                                </span>
                               ) : (
                                 <span className="text-[11px] text-zinc-400">
-                                  {customer.source || 'Walk In'} customer
+                                  {customer.source || 'Walk In'} customer · Click for AI Report
                                 </span>
                               )}
                             </div>
@@ -478,14 +505,26 @@ export default function CustomersView() {
                         </td>
 
                         <td className="px-6 py-3.5 text-right">
-                          {points > 0 ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-extrabold text-amber-800">
-                              <Sparkles className="h-3 w-3" />
-                              {points.toLocaleString('en-PH', { maximumFractionDigits: 0 })} pts
-                            </span>
-                          ) : (
-                            <span className="text-xs font-semibold text-zinc-700">{formatCurrency(totalSpent)}</span>
-                          )}
+                          <div className="space-y-1">
+                            {totalSpent > 0 ? (
+                              <>
+                                <p className="text-xs font-extrabold text-indigo-700 tabular-nums">
+                                  {formatCurrency(totalSpent)}
+                                </p>
+                                <p className="text-[10px] font-semibold text-zinc-500">
+                                  {Number(customer.total_orders || 0)} orders
+                                  {points > 0 ? ` · ${points.toLocaleString('en-PH', { maximumFractionDigits: 0 })} pts` : ''}
+                                </p>
+                              </>
+                            ) : points > 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-extrabold text-amber-800">
+                                <Sparkles className="h-3 w-3" />
+                                {points.toLocaleString('en-PH', { maximumFractionDigits: 0 })} pts
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold text-zinc-500">₱0.00</span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="px-6 py-3.5 text-right">
@@ -495,18 +534,36 @@ export default function CustomersView() {
                         </td>
 
                         <td className="px-6 py-3.5 text-right text-xs text-zinc-500">
-                          {formatDate(customer.created_at)}
+                          {customer.last_order_date ? (
+                            <div>
+                              <span className="font-semibold text-zinc-800">{formatDate(customer.last_order_date)}</span>
+                              <span className="block text-[10px] text-zinc-400">Joined {formatDate(customer.created_at)}</span>
+                            </div>
+                          ) : (
+                            formatDate(customer.created_at)
+                          )}
                         </td>
 
-                        <td className="px-6 py-3.5 text-center">
-                          <Link
-                            href="/pos"
-                            onClick={() => requestAppFullscreen()}
-                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
-                          >
-                            <ShoppingBag className="h-3 w-3" />
-                            <span>POS</span>
-                          </Link>
+                        <td className="px-6 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedProfileCustomer(customer)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition"
+                              title="View Past Orders, Frequency Graph & AI Report"
+                            >
+                              <BarChart3 className="h-3 w-3" />
+                              <span>Report</span>
+                            </button>
+                            <Link
+                              href="/pos"
+                              onClick={() => requestAppFullscreen()}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
+                            >
+                              <ShoppingBag className="h-3 w-3" />
+                              <span>POS</span>
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -537,6 +594,12 @@ export default function CustomersView() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSuccess={handleCustomerCreated}
+      />
+
+      <CustomerProfileModal
+        customer={selectedProfileCustomer}
+        isOpen={Boolean(selectedProfileCustomer)}
+        onClose={() => setSelectedProfileCustomer(null)}
       />
     </DashboardShell>
   )

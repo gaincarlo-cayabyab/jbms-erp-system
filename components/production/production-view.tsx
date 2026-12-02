@@ -16,6 +16,15 @@ import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import { cn } from '@/lib/utils'
 import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+} from 'recharts'
+import {
   Layers,
   Plus,
   Search,
@@ -34,23 +43,31 @@ import {
   Zap,
   User2,
   FileText,
-  Package,
+  BarChart3,
+  Sparkles,
+  Truck,
+  ArrowRight,
+  DollarSign,
 } from 'lucide-react'
 
 const KANBAN_STAGES: Array<{
   id: JobStageStatus
+  stepNum: number
   title: string
+  shortTitle: string
   color: string
+  topBand: string
   badgeBg: string
   dotColor: string
+  barHex: string
 }> = [
-  { id: 'Queued', title: '📋 Queued', color: 'border-zinc-300 bg-zinc-50/70', badgeBg: 'bg-zinc-200 text-zinc-700', dotColor: 'bg-zinc-400' },
-  { id: 'Pre_Press', title: '🎨 Pre-Press', color: 'border-amber-300 bg-amber-50/40', badgeBg: 'bg-amber-100 text-amber-800', dotColor: 'bg-amber-500' },
-  { id: 'Printing', title: '🖨️ Printing', color: 'border-blue-300 bg-blue-50/40', badgeBg: 'bg-blue-100 text-blue-800', dotColor: 'bg-blue-500' },
-  { id: 'Finishing', title: '✂️ Finishing', color: 'border-purple-300 bg-purple-50/40', badgeBg: 'bg-purple-100 text-purple-800', dotColor: 'bg-purple-500' },
-  { id: 'Quality_Check', title: '🔍 Quality Check', color: 'border-teal-300 bg-teal-50/40', badgeBg: 'bg-teal-100 text-teal-800', dotColor: 'bg-teal-500' },
-  { id: 'Ready', title: '📦 Ready / Pickup', color: 'border-orange-300 bg-orange-50/40', badgeBg: 'bg-orange-100 text-orange-800', dotColor: 'bg-orange-500' },
-  { id: 'Done', title: '✅ Completed', color: 'border-emerald-300 bg-emerald-50/40', badgeBg: 'bg-emerald-100 text-emerald-800', dotColor: 'bg-emerald-500' },
+  { id: 'Queued', stepNum: 1, title: '📋 Queued', shortTitle: 'Queued', color: 'border-slate-300 bg-slate-50/70', topBand: 'border-t-4 border-t-slate-500', badgeBg: 'bg-slate-200 text-slate-800', dotColor: 'bg-slate-500', barHex: '#64748B' },
+  { id: 'Pre_Press', stepNum: 2, title: '🎨 Artwork / Film', shortTitle: 'Pre-Press', color: 'border-amber-300 bg-amber-50/40', topBand: 'border-t-4 border-t-amber-500', badgeBg: 'bg-amber-100 text-amber-800', dotColor: 'bg-amber-500', barHex: '#F59E0B' },
+  { id: 'Printing', stepNum: 3, title: '🖨️ Printing', shortTitle: 'Printing', color: 'border-blue-300 bg-blue-50/40', topBand: 'border-t-4 border-t-blue-600', badgeBg: 'bg-blue-100 text-blue-800', dotColor: 'bg-blue-600', barHex: '#2563EB' },
+  { id: 'Finishing', stepNum: 4, title: '✂️ Sewing / Cut', shortTitle: 'Finishing', color: 'border-purple-300 bg-purple-50/40', topBand: 'border-t-4 border-t-purple-600', badgeBg: 'bg-purple-100 text-purple-800', dotColor: 'bg-purple-600', barHex: '#7C3AED' },
+  { id: 'Quality_Check', stepNum: 5, title: '🔍 QC Check', shortTitle: 'QC Check', color: 'border-teal-300 bg-teal-50/40', topBand: 'border-t-4 border-t-teal-600', badgeBg: 'bg-teal-100 text-teal-800', dotColor: 'bg-teal-600', barHex: '#0D9488' },
+  { id: 'Ready', stepNum: 6, title: '📦 Ready Pickup', shortTitle: 'Ready', color: 'border-orange-300 bg-orange-50/40', topBand: 'border-t-4 border-t-orange-500', badgeBg: 'bg-orange-100 text-orange-800', dotColor: 'bg-orange-500', barHex: '#F97316' },
+  { id: 'Done', stepNum: 7, title: '✅ Claimed', shortTitle: 'Claimed', color: 'border-emerald-300 bg-emerald-50/40', topBand: 'border-t-4 border-t-emerald-600', badgeBg: 'bg-emerald-100 text-emerald-800', dotColor: 'bg-emerald-600', barHex: '#059669' },
 ]
 
 export default function ProductionView() {
@@ -67,6 +84,9 @@ export default function ProductionView() {
   const [tablePage, setTablePage] = useState(1)
   const [activeTabStage, setActiveTabStage] = useState<string>('all')
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [preselectedOrderId, setPreselectedOrderId] = useState<string | null>(null)
+  const [showFloorStats, setShowFloorStats] = useState(false)
+  const [showOrderQueueBar, setShowOrderQueueBar] = useState(true)
   const [selectedJob, setSelectedJob] = useState<JobOrder | null>(null)
   const [showTicketModal, setShowTicketModal] = useState(false)
   const [isPending, startTransition] = useTransition()
@@ -93,11 +113,12 @@ export default function ProductionView() {
 
       if (jobError) throw new Error(jobError.message)
 
-      // Fetch confirmed / active sales orders for linking
+      // Fetch confirmed / active sales orders with items for smart Print Ticket auto-fill
       const { data: soData, error: soError } = await supabase
         .from('sales_orders')
-        .select('*, customers(*)')
+        .select('*, customers(*), items:sales_order_items(*)')
         .order('created_at', { ascending: false })
+        .limit(500)
 
       if (soError) console.warn('Sales orders load warning:', soError.message)
 
@@ -251,6 +272,35 @@ export default function ProductionView() {
     return filteredJobs.slice(start, start + 10)
   }, [filteredJobs, tablePage])
 
+  // Orders needing a Print Job Ticket (Sublimation, Jerseys, Tarps, Downpayments without active ticket)
+  const pendingPrintOrders = useMemo(() => {
+    const linkedIds = new Set(jobs.map((j) => j.sales_order_id).filter(Boolean))
+    return salesOrders
+      .filter((so) => {
+        if (linkedIds.has(so.id) || so.order_status === 'Cancelled' || so.order_type === 'quotation') return false
+        const text = `${so.customer_notes || ''} ${(so.items || []).map((i) => i.item_name).join(' ')}`.toUpperCase()
+        return /SUBLI|JERSEY|DOWNPAYMENT|\bDP\b|TARP|POLO|UPPER|UNIFORM|PRINT ONLY|PAHABOL|KYO|PPF/.test(text)
+      })
+      .slice(0, 6)
+  }, [jobs, salesOrders])
+
+  const stageWorkloadData = useMemo(() => {
+    return KANBAN_STAGES.map((col) => {
+      const count = filteredJobs.filter((j) => {
+        if (col.id === 'Queued') return j.stage_status === 'Queued' || j.stage_status === 'Pending'
+        if (col.id === 'Printing') return j.stage_status === 'Printing' || j.stage_status === 'In_Production'
+        if (col.id === 'Ready') return j.stage_status === 'Ready' || j.stage_status === 'Ready_For_Pickup'
+        if (col.id === 'Done') return j.stage_status === 'Done' || j.stage_status === 'Completed'
+        return j.stage_status === col.id
+      }).length
+      return {
+        stage: col.shortTitle,
+        count,
+        fill: col.barHex,
+      }
+    })
+  }, [filteredJobs])
+
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return 'No deadline'
     return new Date(dateStr).toLocaleDateString('en-US', {
@@ -360,23 +410,37 @@ export default function ProductionView() {
   return (
     <DashboardShell>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Page Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        {/* Vibrant Print Shop Hero Header */}
+        <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 p-5 sm:p-6 text-white shadow-lg flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-black tracking-tight text-white">
                 Print Jobs &amp; Shop Floor
               </h1>
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Workflow Board
+              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-indigo-100 border border-white/15">
+                7-Stage Color Board
               </span>
             </div>
-            <p className="mt-1 text-sm text-zinc-500">
-              Follow every job from artwork check and printing to sewing, finishing, and pickup.
+            <p className="mt-1 text-xs sm:text-sm text-indigo-200/90">
+              Follow every shirt, jersey, tarpaulin, and signage job from artwork to printing, sewing, and customer pickup.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFloorStats((v) => !v)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition',
+                showFloorStats
+                  ? 'border-emerald-300 bg-emerald-400/20 text-emerald-100'
+                  : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
+              )}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Floor Graph</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -385,37 +449,132 @@ export default function ProductionView() {
                 })
               }}
               disabled={isLoading || isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 shadow-2xs hover:bg-zinc-50 hover:text-zinc-900 transition disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition disabled:opacity-50"
               title="Refresh Queue"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
-            {/* Direct Link to Cashier POS */}
             <Link
               href="/pos"
               onClick={() => requestAppFullscreen()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-2xs hover:bg-rose-100 transition active:scale-95"
-              title="Open POS Terminal for retail apparel & print checkout"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/40 bg-rose-500/25 px-3.5 py-2 text-xs font-bold text-rose-100 hover:bg-rose-500/35 transition"
             >
               <Receipt className="h-3.5 w-3.5" />
-              <span>🛒 POS Counter Orders</span>
+              <span>POS Counter</span>
             </Link>
 
             <button
               type="button"
-              onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-blue-700 transition active:scale-95"
+              onClick={() => {
+                setPreselectedOrderId(null)
+                setIsModalOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-black text-slate-950 shadow-md hover:opacity-95 transition active:scale-95"
             >
               <Plus className="h-4 w-4" />
-              <span>Create Job Order</span>
+              <span>+ New Print Job</span>
             </button>
           </div>
         </div>
 
         {/* Metric Cards */}
         <ProductionSummaryCards jobs={jobs} isLoading={isLoading} />
+
+        {/* Collapsible Shop Workload Stage Chart */}
+        {showFloorStats && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Jobs Across the 7 Print Shop Stages</h3>
+                <p className="text-xs text-slate-500">Spot bottlenecks instantly across Intake, Printing, Sewing &amp; Ready Pickup</p>
+              </div>
+              <button type="button" onClick={() => setShowFloorStats(false)} className="text-xs font-bold text-slate-400 hover:text-slate-700">
+                Hide
+              </button>
+            </div>
+            <div className="h-52">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stageWorkloadData} margin={{ top: 5, right: 12, left: 0, bottom: 5 }}>
+                  <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#475569' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} width={32} />
+                  <Tooltip contentStyle={{ borderRadius: '12px', fontSize: '12px' }} />
+                  <Bar dataKey="count" name="Print Jobs" radius={[6, 6, 0, 0]}>
+                    {stageWorkloadData.map((entry, idx) => (
+                      <Cell key={idx} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {/* Quick-Queue From Real Customer Print Orders */}
+        {pendingPrintOrders.length > 0 && showOrderQueueBar && (
+          <div className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/80 via-white to-violet-50/70 p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
+                  <Sparkles className="h-3.5 w-3.5" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                    Customer Print Orders Waiting for Tickets ({pendingPrintOrders.length}+ ready to queue)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Click &ldquo;Create Ticket →&rdquo; on any customer print order to launch the 3-Step Ticket Wizard pre-filled!
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOrderQueueBar(false)}
+                className="text-xs font-semibold text-slate-400 hover:text-slate-700"
+              >
+                Hide
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              {pendingPrintOrders.map((ord) => {
+                const itemsText = ord.items && ord.items.length > 0
+                  ? ord.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')
+                  : ord.customer_notes || 'Custom Print Job'
+                return (
+                  <div
+                    key={ord.id}
+                    className="rounded-xl border border-indigo-200/80 bg-white p-3 flex items-center justify-between gap-3 hover:border-indigo-400 transition shadow-2xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
+                          {ord.tracking_number || ord.order_number}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {ord.customers?.name || ord.recipient_name || 'Walk-in'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate mt-1">{itemsText}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreselectedOrderId(ord.id)
+                        setIsModalOpen(true)
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 transition"
+                    >
+                      <span>Ticket</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Supabase policy notice if error */}
         {fetchError && (
@@ -577,8 +736,9 @@ export default function ProductionView() {
                 <div
                   key={col.id}
                   className={cn(
-                    'flex flex-col rounded-xl border p-2.5 min-h-[500px]',
-                    col.color
+                    'flex flex-col rounded-2xl border p-2.5 min-h-[500px] shadow-2xs',
+                    col.color,
+                    col.topBand
                   )}
                 >
                   {/* Column Header */}
@@ -677,11 +837,45 @@ export default function ProductionView() {
                               )}
                             </div>
 
-                            {/* Production Area */}
-                            <div className="text-[10px] text-zinc-600 bg-zinc-50 rounded px-2 py-1 border border-zinc-100 flex items-center gap-1">
-                              <Layers className="h-2.5 w-2.5 text-zinc-400 shrink-0" />
-                              <span className="truncate">{job.production_area || 'General Printing'}</span>
+                            {/* Production Area & Progress Dots */}
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] text-zinc-700 bg-indigo-50/70 rounded-md px-2 py-1 border border-indigo-100 flex items-center justify-between gap-1 font-semibold">
+                                <span className="truncate flex items-center gap-1">
+                                  <Layers className="h-2.5 w-2.5 text-indigo-600 shrink-0" />
+                                  {job.production_area || 'General Printing'}
+                                </span>
+                                <span className="text-[9px] text-indigo-700 font-bold shrink-0">
+                                  Step {col.stepNum}/7
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-7 gap-0.5">
+                                {[1, 2, 3, 4, 5, 6, 7].map((sIdx) => (
+                                  <span
+                                    key={sIdx}
+                                    className={cn(
+                                      'h-1 rounded-full',
+                                      sIdx <= col.stepNum ? col.dotColor : 'bg-zinc-200'
+                                    )}
+                                  />
+                                ))}
+                              </div>
                             </div>
+
+                            {/* Vehicle / Cost Badges if set */}
+                            {(job.dispatch_vehicle || (Number(job.estimated_cost) || 0) > 0) && (
+                              <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                {job.dispatch_vehicle && (
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-semibold text-blue-700">
+                                    <Truck className="h-2.5 w-2.5" /> {job.dispatch_vehicle}
+                                  </span>
+                                )}
+                                {(Number(job.estimated_cost) || 0) > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-semibold text-emerald-700">
+                                    <DollarSign className="h-2.5 w-2.5" /> ₱{Number(job.estimated_cost).toLocaleString()}
+                                  </span>
+                                )}
+                              </div>
+                            )}
 
                             {/* Specifications snippet */}
                             {job.specifications && (
@@ -1013,10 +1207,14 @@ export default function ProductionView() {
       {/* Create Job Order Modal */}
       <JobOrderFormModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false)
+          setPreselectedOrderId(null)
+        }}
         onSuccess={handleJobCreated}
         salesOrders={salesOrders}
         defaultBranch={branchFilter !== 'all' ? branchFilter : 'dagupan_main'}
+        preselectedOrderId={preselectedOrderId}
       />
 
       {/* Printable Job Ticket Modal */}

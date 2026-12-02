@@ -227,9 +227,9 @@ const helpSections: HelpSection[] = [
         whatItDoes: 'Searches all Dagupan Main (3,397) and Manila Hub (3,618) customer records 10 rows at a time without slowing down your browser.',
         steps: [
           'Open "Customers" under Front Desk in the sidebar.',
-          'Click Dagupan Main, Manila Hub, or All Customers pill tabs to narrow the branch.',
+          'Click All Customers (7,015), Dagupan Main (3,397), or Manila Hub (3,618) pill tabs — or toggle "With Past Orders" to see repeat buyers first.',
           'Type part of the customer name, phone number, or email in the search bar (e.g. "Zoren" or "0945").',
-          'Check their Loyalty Points badge, Customer Tier (VIP Loyal, Repeat Buyer, Corporate), Total Spent, and any Unpaid Balance.',
+          'Click any customer row (or the green "Report" button) to open their 360° AI Customer Report: see ordering frequency (e.g. Every 2.4 days), Spend & Order Timeline charts, Favorite Print Products, Payment Channels, and full Past Orders history (10 per page)!',
         ],
         tip: 'Need to add a walk-in client on the spot? Click "+ Add Customer" at the top right, or add them straight inside POS Counter during checkout.',
         goToHref: '/customers',
@@ -245,15 +245,15 @@ const helpSections: HelpSection[] = [
     color: 'violet',
     items: [
       {
-        question: 'How to move a Print Job across the 7 stages & print a Machine Routing Slip',
-        whatItDoes: 'Gives artists, printers, sewers, and front-desk cashiers one live board showing where every custom order stands.',
+        question: 'How to create a ticket with the 3-Step Print Job Wizard & manage the 7 stages',
+        whatItDoes: 'Gives artists, printers, sewers, and front-desk cashiers a clean colorful board showing where every custom print job stands.',
         steps: [
           'Open "Print Jobs" under Print Shop & Stock in the sidebar.',
-          'Click "+ New Print Job Ticket" (or send directly from Orders & Quotes), select assigned staff, deadline, and delivery vehicle.',
-          'Track or drag/update the job across stages: 1. Artwork Approval → 2. Film / Pre-Press → 3. Blank Prep → 4. Printing / Pressing → 5. QC / Curing → 6. Folding & Packing → 7. Ready for Pickup / Delivery.',
-          'Enter Material Cost and Sewer Cost inside the ticket to monitor true job margin, and click Print Ticket for the physical shop traveler.',
+          'Click "+ New Print Job" (or click "Ticket →" on any Customer Print Order card waiting at the top) to launch the 3-Step Guided Wizard: Step 1 Pick Print Type, Branch & Order -> Step 2 Print Specs, Operator & Artwork -> Step 3 Due Date, Job Cost & Delivery Vehicle.',
+          'Track or advance jobs across all 7 color-coded columns: 1. Queued -> 2. Artwork / Film -> 3. Printing -> 4. Sewing / Cut -> 5. QC Check -> 6. Ready Pickup -> 7. Claimed.',
+          'Click "Floor Graph" at the top anytime to view bottlenecks across stages, or "Ticket" on any card to print a shop routing slip.',
         ],
-        tip: 'Moving a Print Job to "Ready" or "Done" automatically notifies and updates the linked order inside Orders & Quotes.',
+        tip: 'Moving a Print Job to "Ready Pickup" or "Claimed" automatically updates the linked order status inside Orders & Quotes.',
         goToHref: '/production',
         goToLabel: 'Open Print Jobs Board',
       },

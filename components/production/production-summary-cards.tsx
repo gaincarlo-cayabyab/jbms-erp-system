@@ -1,6 +1,6 @@
 'use client'
 
-import { Layers, AlertTriangle, Zap, Package } from 'lucide-react'
+import { Layers, AlertTriangle, Zap, Package, CheckCircle2 } from 'lucide-react'
 import { JobOrder } from '@/types/production'
 import { cn } from '@/lib/utils'
 
@@ -13,12 +13,10 @@ export default function ProductionSummaryCards({
   jobs,
   isLoading = false,
 }: ProductionSummaryCardsProps) {
-  // 1. Active Jobs (all not Done / Cancelled)
   const activeJobs = jobs.filter(
     (j) => j.stage_status !== 'Done' && j.stage_status !== 'Completed' && j.stage_status !== 'Cancelled'
   )
 
-  // In active machine / press / finishing stages
   const inProductionJobs = activeJobs.filter(
     (j) =>
       j.stage_status === 'Printing' ||
@@ -26,63 +24,60 @@ export default function ProductionSummaryCards({
       j.stage_status === 'Finishing'
   )
 
-  // 2. Rush / High Priority Jobs (active)
   const rushJobs = activeJobs.filter(
     (j) => j.priority === 'Rush' || j.priority === 'High'
   )
 
-  // 3. Overdue Jobs (deadline past midnight today, still active)
   const todayMidnight = new Date(new Date().setHours(0, 0, 0, 0))
   const overdueJobs = activeJobs.filter((j) => {
     if (!j.deadline) return false
     return new Date(j.deadline) < todayMidnight
   })
 
-  // 4. Ready for Pickup / Released
   const readyJobs = jobs.filter(
     (j) => j.stage_status === 'Ready' || j.stage_status === 'Ready_For_Pickup'
   )
 
+  const doneJobs = jobs.filter(
+    (j) => j.stage_status === 'Done' || j.stage_status === 'Completed'
+  )
+
   const cards = [
     {
-      title: 'Active in Queue',
+      title: 'Active Print Jobs',
       value: activeJobs.length.toString(),
-      subtitle: `${inProductionJobs.length} currently printing or in finishing`,
+      subtitle: `${inProductionJobs.length} on machines right now`,
       icon: Layers,
-      color: 'bg-blue-600',
-      isAlert: false,
+      accentTop: 'border-t-4 border-t-indigo-600',
+      iconClass: 'bg-indigo-100 text-indigo-700',
+      valClass: 'text-indigo-950',
     },
     {
-      title: '⚡ Rush & High Priority',
+      title: 'Rush & High Priority',
       value: rushJobs.length.toString(),
-      subtitle:
-        rushJobs.length > 0
-          ? `${rushJobs.length} expedited orders requiring focus`
-          : 'Normal schedule, no expedited jobs',
+      subtitle: rushJobs.length > 0 ? `${rushJobs.length} need fast turnaround` : 'No rush backlog right now',
       icon: Zap,
-      color: rushJobs.length > 0 ? 'bg-red-600' : 'bg-emerald-600',
-      isAlert: rushJobs.length > 0,
-      alertBorder: 'border-red-300 ring-1 ring-red-200 bg-red-50/20',
+      accentTop: rushJobs.length > 0 ? 'border-t-4 border-t-rose-500' : 'border-t-4 border-t-emerald-500',
+      iconClass: rushJobs.length > 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700',
+      valClass: rushJobs.length > 0 ? 'text-rose-700' : 'text-emerald-700',
     },
     {
-      title: 'Overdue Deadlines',
+      title: 'Due Soon / Late',
       value: overdueJobs.length.toString(),
-      subtitle:
-        overdueJobs.length > 0
-          ? `${overdueJobs.length} orders past scheduled date!`
-          : 'All job schedules on track',
+      subtitle: overdueJobs.length > 0 ? `${overdueJobs.length} past deadline!` : 'All schedules on time',
       icon: AlertTriangle,
-      color: overdueJobs.length > 0 ? 'bg-rose-600' : 'bg-emerald-600',
-      isAlert: overdueJobs.length > 0,
-      alertBorder: 'border-rose-300 ring-1 ring-rose-200 bg-rose-50/20',
+      accentTop: overdueJobs.length > 0 ? 'border-t-4 border-t-amber-500' : 'border-t-4 border-t-teal-500',
+      iconClass: overdueJobs.length > 0 ? 'bg-amber-100 text-amber-700' : 'bg-teal-100 text-teal-700',
+      valClass: overdueJobs.length > 0 ? 'text-amber-700' : 'text-teal-700',
     },
     {
-      title: 'Ready for Pickup',
-      value: readyJobs.length.toString(),
-      subtitle: 'Awaiting customer claim or delivery',
-      icon: Package,
-      color: 'bg-orange-500',
-      isAlert: false,
+      title: 'Ready & Claimed',
+      value: `${readyJobs.length} / ${doneJobs.length}`,
+      subtitle: `${readyJobs.length} waiting pickup · ${doneJobs.length} completed`,
+      icon: readyJobs.length > 0 ? Package : CheckCircle2,
+      accentTop: 'border-t-4 border-t-violet-500',
+      iconClass: 'bg-violet-100 text-violet-700',
+      valClass: 'text-violet-900',
     },
   ]
 
@@ -94,51 +89,29 @@ export default function ProductionSummaryCards({
           <div
             key={card.title}
             className={cn(
-              'flex flex-col justify-between rounded-xl border bg-white p-5 shadow-sm transition hover:shadow-md',
-              card.isAlert && card.alertBorder ? card.alertBorder : 'border-zinc-200'
+              'flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:shadow-md',
+              card.accentTop
             )}
           >
-            <div className="flex items-start justify-between">
-              <div className="min-w-0 flex-1 pr-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 truncate">
                   {card.title}
                 </p>
                 {isLoading ? (
-                  <div className="mt-2 h-8 w-20 animate-pulse rounded bg-zinc-200" />
+                  <div className="mt-2 h-8 w-20 animate-pulse rounded bg-slate-200" />
                 ) : (
-                  <p
-                    className={cn(
-                      'mt-2 text-2xl font-bold tracking-tight sm:text-3xl truncate',
-                      card.isAlert ? 'text-red-700' : 'text-zinc-900'
-                    )}
-                  >
+                  <p className={cn('mt-1.5 text-2xl sm:text-3xl font-black tracking-tight truncate', card.valClass)}>
                     {card.value}
                   </p>
                 )}
               </div>
-              <div
-                className={cn(
-                  'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm',
-                  card.color
-                )}
-              >
+              <div className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', card.iconClass)}>
                 <Icon className="h-5 w-5" />
               </div>
             </div>
-
-            <div className="mt-3 border-t border-zinc-100 pt-3">
-              {isLoading ? (
-                <div className="h-3 w-32 animate-pulse rounded bg-zinc-100" />
-              ) : (
-                <p
-                  className={cn(
-                    'text-xs truncate',
-                    card.isAlert ? 'font-semibold text-red-600' : 'text-zinc-500'
-                  )}
-                >
-                  {card.subtitle}
-                </p>
-              )}
+            <div className="mt-3 border-t border-slate-100 pt-2.5">
+              <p className="text-xs text-slate-500 truncate">{card.subtitle}</p>
             </div>
           </div>
         )

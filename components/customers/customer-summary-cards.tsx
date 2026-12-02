@@ -50,12 +50,16 @@ export default function CustomerSummaryCards({
       minimumFractionDigits: 2,
     }).format(amount)
 
+  const totalSpendShown = summaryData
+    ? Number(summaryData.total_spent || 0)
+    : customers.reduce((sum, c) => sum + (Number(c.total_spent) || 0), 0)
+
   const cards = [
     {
       title: 'Total Customers',
       value: totalCustomers.toLocaleString(),
       subtitle: summaryData
-        ? `Dagupan: ${summaryData.dagupan.toLocaleString()} · Manila: ${summaryData.manila.toLocaleString()}`
+        ? `Dagupan: ${summaryData.dagupan.toLocaleString()} · Manila: ${summaryData.manila.toLocaleString()} (7,015 combined)`
         : `${repeatLoyalAccounts.toLocaleString()} repeat & loyal buyers`,
       icon: Users,
       color: 'bg-blue-600',
@@ -64,8 +68,8 @@ export default function CustomerSummaryCards({
       title: 'VIP & Repeat Buyers',
       value: repeatLoyalAccounts.toLocaleString(),
       subtitle:
-        totalCustomers > 0
-          ? `${Math.round((repeatLoyalAccounts / totalCustomers) * 100)}% loyal & business accounts`
+        totalSpendShown > 0
+          ? `Tracked Sales: ${formatCurrency(totalSpendShown)}`
           : 'Recognized at POS counter',
       icon: Crown,
       color: 'bg-amber-500',
