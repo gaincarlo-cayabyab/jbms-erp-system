@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   X,
   Layers,
@@ -26,6 +26,7 @@ import { createClient } from '@/lib/supabase/client'
 import { SalesOrder } from '@/types/sales'
 import { JobOrder, JobStageStatus, JobPriority } from '@/types/production'
 import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
+import SearchableSelect from '@/components/ui/searchable-select'
 import { cn } from '@/lib/utils'
 
 interface JobOrderFormModalProps {
@@ -122,6 +123,18 @@ export default function JobOrderFormModal({
   const [dispatchVehicle, setDispatchVehicle] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const salesOrderOptions = useMemo(
+    () =>
+      salesOrders.map((so) => ({
+        value: so.id,
+        label: `${so.order_number} · ${so.customers?.name || so.recipient_name || 'Walk-in'}`,
+        sublabel: so.customer_notes || so.items?.map((i) => i.item_name).join(', ') || undefined,
+        badge: `₱${Number(so.total_amount || 0).toLocaleString()}`,
+        searchText: `${so.order_number} ${so.customers?.name || ''} ${so.recipient_name || ''} ${so.customer_notes || ''}`,
+      })),
+    [salesOrders]
+  )
 
   const applyOrderSelection = (soId: string) => {
     setSalesOrderId(soId)
@@ -417,21 +430,16 @@ export default function JobOrderFormModal({
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Link Existing Customer Order (Optional — auto-fills items!)
                 </label>
-                <div className="relative">
-                  <FileText className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <select
-                    value={salesOrderId}
-                    onChange={(e) => applyOrderSelection(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs text-slate-900 bg-white font-medium focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                  >
-                    <option value="">Standalone Print Ticket (No order linked)</option>
-                    {salesOrders.slice(0, 120).map((so) => (
-                      <option key={so.id} value={so.id}>
-                        {so.order_number} · {so.customers?.name || so.recipient_name || 'Walk-in'} (₱{Number(so.total_amount || 0).toLocaleString()})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SearchableSelect
+                  value={salesOrderId}
+                  onChange={applyOrderSelection}
+                  emptyOptionValue=""
+                  emptyOptionLabel="Standalone Print Ticket (No order linked)"
+                  placeholder="Standalone Print Ticket (No order linked)"
+                  searchPlaceholder="Search order number, customer, or item…"
+                  leadingIcon={<FileText className="h-4 w-4 text-slate-400" />}
+                  options={salesOrderOptions}
+                />
               </div>
 
               <div>

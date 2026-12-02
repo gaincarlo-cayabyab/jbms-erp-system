@@ -27,27 +27,27 @@ function getToneStyles(tone: BusinessReportResult['aiDiagnosis']['statusTone']) 
   switch (tone) {
     case 'excellent':
       return {
-        ringColor: '#34D399',
-        badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
-        gradeBg: 'bg-emerald-500 text-slate-950',
+        ringColor: '#10B981',
+        badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        gradeBg: 'bg-emerald-600 text-white',
       }
     case 'healthy':
       return {
-        ringColor: '#38BDF8',
-        badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
-        gradeBg: 'bg-sky-400 text-slate-950',
+        ringColor: '#0284C7',
+        badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
+        gradeBg: 'bg-sky-600 text-white',
       }
     case 'caution':
       return {
-        ringColor: '#FBBF24',
-        badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
-        gradeBg: 'bg-amber-400 text-slate-950',
+        ringColor: '#D97706',
+        badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+        gradeBg: 'bg-amber-500 text-white',
       }
     default:
       return {
-        ringColor: '#FB7185',
-        badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
-        gradeBg: 'bg-rose-500 text-white',
+        ringColor: '#E11D48',
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+        gradeBg: 'bg-rose-600 text-white',
       }
   }
 }
@@ -67,15 +67,15 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
 
   return (
     <div className="space-y-4">
-      {/* ── HERO CARD: Dark Slate/Indigo AI Business Health Doctor ────── */}
-      <div className="relative overflow-hidden rounded-3xl border border-indigo-900/40 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-5 sm:p-7 text-white shadow-xl">
-        {/* Decorative ambient glow */}
-        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-indigo-500/15 blur-3xl" />
-        <div className="pointer-events-none absolute -left-20 -bottom-24 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl" />
+      {/* ── HERO CARD: Crisp Light MultiPrint AI Business Health Doctor ── */}
+      <div className="relative overflow-hidden rounded-3xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/90 via-white to-sky-50/90 p-5 sm:p-7 text-slate-900 shadow-sm">
+        {/* Subtle ambient tint */}
+        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-indigo-200/35 blur-3xl" />
+        <div className="pointer-events-none absolute -left-20 -bottom-24 h-64 w-64 rounded-full bg-emerald-200/30 blur-3xl" />
 
         <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           {/* Col 1: Health Score Gauge & Grade (3 cols) */}
-          <div className="lg:col-span-3 flex flex-col items-center justify-center rounded-2xl bg-white/5 border border-white/10 p-4 backdrop-blur-xs">
+          <div className="lg:col-span-3 flex flex-col items-center justify-center rounded-2xl bg-white/95 border border-indigo-100 p-4 shadow-2xs">
             <div className="relative flex items-center justify-center">
               <svg className="h-32 w-32 -rotate-90" viewBox="0 0 128 128">
                 <circle
@@ -83,7 +83,7 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
                   cy="64"
                   r={radius}
                   fill="none"
-                  stroke="rgba(255,255,255,0.12)"
+                  stroke="#E2E8F0"
                   strokeWidth="10"
                 />
                 <circle
@@ -100,10 +100,10 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-black tracking-tight tabular-nums">
+                <span className="text-3xl font-black tracking-tight tabular-nums text-slate-900">
                   {aiDiagnosis.overallScore}
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-300">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
                   / 100 Health
                 </span>
               </div>
@@ -116,10 +116,10 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
               {scoreDiff !== null && (
                 <span
                   className={cn(
-                    'rounded-lg px-2 py-0.5 text-[11px] font-bold',
+                    'rounded-lg border px-2 py-0.5 text-[11px] font-bold',
                     scoreDiff >= 0
-                      ? 'bg-emerald-500/20 text-emerald-200'
-                      : 'bg-rose-500/20 text-rose-200'
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                      : 'bg-rose-100 text-rose-800 border-rose-200'
                   )}
                 >
                   {scoreDiff >= 0 ? '+' : ''}
@@ -128,8 +128,8 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
               )}
             </div>
 
-            <div className="mt-2.5 text-center text-[11px] text-slate-300">
-              <ShieldCheck className="inline h-3.5 w-3.5 mr-1 text-emerald-300" />
+            <div className="mt-2.5 text-center text-[11px] text-slate-600 font-medium">
+              <ShieldCheck className="inline h-3.5 w-3.5 mr-1 text-emerald-600" />
               {cashPosition.daysRunway !== null
                 ? `${cashPosition.daysRunway} days cash runway`
                 : 'Live treasury connected'}
@@ -139,8 +139,8 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
           {/* Col 2: Plain-English AI Teller Summary & ₱100 Split (5 cols) */}
           <div className="lg:col-span-5 space-y-3.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/25 border border-indigo-400/40 px-3 py-1 text-[11px] font-bold text-indigo-200">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 border border-indigo-200 px-3 py-1 text-[11px] font-bold text-indigo-800">
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                 <span>AI Business Teller</span>
               </span>
               <span className={cn('rounded-full border px-3 py-1 text-[11px] font-bold', tone.badgeClass)}>
@@ -148,50 +148,50 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
               </span>
             </div>
 
-            <h2 className="text-lg sm:text-xl font-black leading-snug text-white">
+            <h2 className="text-lg sm:text-xl font-black leading-snug text-slate-900">
               {aiDiagnosis.headline}
             </h2>
 
-            <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               {aiDiagnosis.summaryParagraph}
             </p>
 
             {/* Visual "For Every ₱100 Earned" Split Bar */}
             {primary.moneyIn > 0 && (
-              <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 space-y-2">
+              <div className="rounded-2xl bg-white/95 border border-slate-200 p-3.5 space-y-2 shadow-2xs">
                 <div className="flex items-center justify-between text-[11px] font-bold">
-                  <span className="text-slate-300">For every ₱100 your shop earned:</span>
+                  <span className="text-slate-600">For every ₱100 your shop earned:</span>
                   {aiDiagnosis.per100.profitPesos > 0 ? (
-                    <span className="text-emerald-300">
+                    <span className="text-emerald-700">
                       ₱{aiDiagnosis.per100.profitPesos} kept as Net Profit
                     </span>
                   ) : (
-                    <span className="text-rose-300">
+                    <span className="text-rose-700">
                       Spent ₱{100 + aiDiagnosis.per100.deficitPesos} per ₱100 earned
                     </span>
                   )}
                 </div>
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
-                    className="bg-rose-400 transition-all duration-500"
+                    className="bg-rose-500 transition-all duration-500"
                     style={{ width: `${aiDiagnosis.per100.costPesos}%` }}
                     title={`Store Costs: ₱${aiDiagnosis.per100.costPesos} per ₱100`}
                   />
                   {aiDiagnosis.per100.profitPesos > 0 && (
                     <div
-                      className="bg-emerald-400 transition-all duration-500"
+                      className="bg-emerald-500 transition-all duration-500"
                       style={{ width: `${aiDiagnosis.per100.profitPesos}%` }}
                       title={`Net Profit: ₱${aiDiagnosis.per100.profitPesos} per ₱100`}
                     />
                   )}
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-slate-300">
+                <div className="flex items-center justify-between text-[10px] text-slate-600 font-medium">
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-rose-400" />
+                    <span className="h-2 w-2 rounded-full bg-rose-500" />
                     Costs: ₱{aiDiagnosis.per100.costPesos}
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     Net Profit: ₱{aiDiagnosis.per100.profitPesos}
                   </span>
                 </div>
@@ -200,20 +200,20 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
           </div>
 
           {/* Col 3: 6-Pillar Business Health Radar Chart (4 cols) */}
-          <div className="lg:col-span-4 rounded-2xl bg-white/5 border border-white/10 p-3 backdrop-blur-xs">
+          <div className="lg:col-span-4 rounded-2xl bg-white/95 border border-indigo-100 p-3 shadow-2xs">
             <div className="flex items-center justify-between px-2 mb-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                 6-Pillar Health Checkup
               </p>
-              <span className="text-[10px] text-slate-400">0–100 Scale</span>
+              <span className="text-[10px] font-semibold text-slate-400">0–100 Scale</span>
             </div>
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={aiDiagnosis.pillars} outerRadius="70%">
-                  <PolarGrid stroke="rgba(255,255,255,0.16)" />
+                  <PolarGrid stroke="#CBD5E1" />
                   <PolarAngleAxis
                     dataKey="pillar"
-                    tick={{ fill: '#CBD5E1', fontSize: 10, fontWeight: 600 }}
+                    tick={{ fill: '#334155', fontSize: 10, fontWeight: 600 }}
                   />
                   <PolarRadiusAxis
                     angle={30}
@@ -224,17 +224,17 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
                   <Radar
                     name={primary.shortLabel}
                     dataKey="primaryScore"
-                    stroke="#34D399"
-                    fill="#34D399"
-                    fillOpacity={0.32}
+                    stroke="#4F46E5"
+                    fill="#4F46E5"
+                    fillOpacity={0.22}
                     strokeWidth={2}
                   />
                   {compare && (
                     <Radar
                       name={compare.shortLabel}
                       dataKey="compareScore"
-                      stroke="#FBBF24"
-                      fill="#FBBF24"
+                      stroke="#0D9488"
+                      fill="#0D9488"
                       fillOpacity={0.12}
                       strokeWidth={1.8}
                       strokeDasharray="4 4"
@@ -242,14 +242,14 @@ export default function AiBusinessTeller({ report }: { report: BusinessReportRes
                   )}
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#0F172A',
-                      borderColor: '#334155',
+                      backgroundColor: '#FFFFFF',
+                      borderColor: '#CBD5E1',
                       borderRadius: '12px',
                       fontSize: '11px',
-                      color: '#F8FAFC',
+                      color: '#0F172A',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '10px', color: '#E2E8F0' }} />
+                  <Legend wrapperStyle={{ fontSize: '10px', color: '#334155' }} />
                 </RadarChart>
               </ResponsiveContainer>
             </div>

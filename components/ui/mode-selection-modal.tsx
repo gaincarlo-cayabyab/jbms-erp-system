@@ -125,7 +125,7 @@ export const ModeSelectionModal: React.FC<Props> = ({ isOpen, onClose }) => {
         <button
           type="button"
           onClick={handleClose}
-          className="w-full py-3 bg-slate-900 text-white font-bold text-xs sm:text-sm rounded-xl hover:bg-slate-800 active:scale-[0.99] transition shadow-md"
+          className="w-full py-3 bg-indigo-600 text-white font-bold text-xs sm:text-sm rounded-xl hover:bg-indigo-700 active:scale-[0.99] transition shadow-md"
         >
           Confirm &amp; Continue
         </button>

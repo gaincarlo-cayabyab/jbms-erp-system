@@ -207,7 +207,7 @@ export default function AuditLogsView() {
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
               Activity History
             </h1>
-            <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-semibold text-white">
+            <span className="rounded-full bg-indigo-100 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
               Store Change Log
             </span>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-bold text-emerald-800">

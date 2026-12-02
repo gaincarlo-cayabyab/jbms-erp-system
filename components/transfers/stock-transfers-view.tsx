@@ -9,6 +9,7 @@ import { StockTransfer, StockTransferItem, TransferStatus } from '@/types/transf
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import ShippingVehiclePicker, { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import TablePagination from '@/components/ui/table-pagination'
+import SearchableSelect from '@/components/ui/searchable-select'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -874,19 +875,23 @@ export default function StockTransfersView() {
                       key={idx}
                       className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 bg-white shadow-2xs"
                     >
-                      <select
+                      <SearchableSelect
                         value={item.product_id}
-                        onChange={(e) => updateItemRow(idx, 'product_id', e.target.value)}
+                        onChange={(val) => updateItemRow(idx, 'product_id', val)}
                         required
-                        className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-semibold"
-                      >
-                        <option value="">Select product to transfer…</option>
-                        {catalogProducts.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            [{p.sku}] {p.item_name}
-                          </option>
-                        ))}
-                      </select>
+                        compact
+                        className="flex-1"
+                        buttonClassName="bg-slate-50 border-slate-200 rounded-lg font-semibold"
+                        placeholder="Select product to transfer…"
+                        searchPlaceholder="Search SKU or product name…"
+                        options={catalogProducts.map((p) => ({
+                          value: p.id,
+                          label: `[${p.sku}] ${p.item_name}`,
+                          sublabel: p.category || undefined,
+                          badge: `${p.stock_quantity} in stock`,
+                          searchText: `${p.sku} ${p.item_name} ${p.category || ''}`,
+                        }))}
+                      />
 
                       <div className="w-28 flex items-center gap-1">
                         <input

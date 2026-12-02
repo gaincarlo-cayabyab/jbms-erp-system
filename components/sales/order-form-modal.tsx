@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
+import { useState, useEffect, useId, useMemo } from 'react'
 import {
   X,
   Plus,
@@ -19,6 +19,7 @@ import { useBranch } from '@/lib/branch-context'
 import { Customer } from '@/types/customer'
 import { OrderStatus, PaymentStatus, SalesOrder } from '@/types/sales'
 import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
+import SearchableSelect from '@/components/ui/searchable-select'
 
 interface OrderFormModalProps {
   isOpen: boolean
@@ -64,6 +65,18 @@ export default function OrderFormModal({
   ])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const customerOptions = useMemo(
+    () =>
+      customers.map((c) => ({
+        value: c.id,
+        label: c.name,
+        sublabel: c.contact_number || c.address || undefined,
+        badge: Number(c.total_orders) > 0 ? `${c.total_orders} orders` : undefined,
+        searchText: `${c.name} ${c.contact_number || ''} ${c.email || ''}`,
+      })),
+    [customers]
+  )
 
   // Populate or generate Order/Quotation Number on open
   useEffect(() => {
@@ -477,21 +490,17 @@ export default function OrderFormModal({
               <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                 Customer / Account <span className="text-red-500">*</span>
               </label>
-              <div className="relative">
-                <User className="absolute left-3 top-2.5 h-4 w-4 text-zinc-400" />
-                <select
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-300 py-2 pl-9 pr-3 text-sm text-zinc-900 bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
-                >
-                  <option value="">Walk-in / General Customer</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} {c.contact_number ? `(${c.contact_number})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <SearchableSelect
+                value={customerId}
+                onChange={setCustomerId}
+                options={customerOptions}
+                emptyOptionValue=""
+                emptyOptionLabel="Walk-in / General Customer"
+                placeholder="Walk-in / General Customer"
+                searchPlaceholder="Search customer name or phone…"
+                leadingIcon={<User className="h-4 w-4 text-zinc-400" />}
+                buttonClassName="rounded-lg border-zinc-300"
+              />
             </div>
 
             <div>

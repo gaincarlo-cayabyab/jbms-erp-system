@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { soundEffects } from '@/lib/sound-effects'
 import ShippingVehiclePicker, { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import TablePagination from '@/components/ui/table-pagination'
+import SearchableSelect from '@/components/ui/searchable-select'
 import StockTransfersView from '@/components/transfers/stock-transfers-view'
 import type {
   Supplier,
@@ -725,16 +726,22 @@ export default function PurchasingView() {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Directory Vendor / Sewer</label>
-                  <select
+                  <SearchableSelect
                     value={poSupplierId}
-                    onChange={(e) => handleSelectSupplier(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 bg-white"
-                  >
-                    <option value="">-- Custom / Manual --</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.supplier_type === 'subcontractor' ? 'Sewer' : 'Supplier'})</option>
-                    ))}
-                  </select>
+                    onChange={handleSelectSupplier}
+                    emptyOptionValue=""
+                    emptyOptionLabel="-- Custom / Manual --"
+                    placeholder="-- Custom / Manual --"
+                    searchPlaceholder="Search supplier or sewer…"
+                    compact
+                    buttonClassName="rounded-xl border-slate-300 py-2"
+                    options={suppliers.map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                      badge: s.supplier_type === 'subcontractor' ? 'Sewer' : 'Supplier',
+                      searchText: `${s.name} ${s.supplier_type}`,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Receiving Branch</label>
@@ -798,10 +805,10 @@ export default function PurchasingView() {
                 </div>
                 {poItems.map((it, idx) => (
                   <div key={it.id} className="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-slate-200">
-                    <select
+                    <SearchableSelect
                       value={it.product_id}
-                      onChange={(e) => {
-                        const prod = catalog.find((p) => p.id === e.target.value)
+                      onChange={(selectedId) => {
+                        const prod = catalog.find((p) => p.id === selectedId)
                         setPoItems((prev) =>
                           prev.map((row, i) =>
                             i === idx
@@ -816,13 +823,21 @@ export default function PurchasingView() {
                           )
                         )
                       }}
-                      className="col-span-5 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-800"
-                    >
-                      <option value="">(Custom item / piece rate)</option>
-                      {catalog.slice(0, 200).map((p) => (
-                        <option key={p.id} value={p.id}>{p.item_name}</option>
-                      ))}
-                    </select>
+                      emptyOptionValue=""
+                      emptyOptionLabel="(Custom item / piece rate)"
+                      placeholder="(Custom item / piece rate)"
+                      searchPlaceholder="Search SKU or supply item…"
+                      compact
+                      className="col-span-5"
+                      buttonClassName="rounded-md border-slate-200 px-2 py-1 text-[11px]"
+                      options={catalog.map((p) => ({
+                        value: p.id,
+                        label: p.item_name,
+                        sublabel: p.sku || undefined,
+                        badge: p.cost_price ? `₱${Number(p.cost_price).toLocaleString()}` : undefined,
+                        searchText: `${p.sku || ''} ${p.item_name}`,
+                      }))}
+                    />
                     <input
                       type="text"
                       placeholder="Item or service description..."

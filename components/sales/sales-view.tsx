@@ -80,11 +80,13 @@ export default function SalesView() {
 
       if (ordersError) throw new Error(ordersError.message)
 
-      // Fetch customers for selector
+      // Fetch active & top buyers first so important customers load inside default page limit
       const { data: customersData, error: customersError } = await supabase
         .from('customers')
         .select('*')
+        .order('total_spent', { ascending: false })
         .order('name', { ascending: true })
+        .limit(1000)
 
       if (customersError) {
         console.warn('Customer list warning:', customersError.message)

@@ -746,7 +746,7 @@ export default function HelpView() {
               className={cn(
                 'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition',
                 !isDetailedView
-                  ? 'bg-zinc-900 text-white shadow-2xs'
+                  ? 'bg-indigo-600 text-white shadow-2xs'
                   : 'text-zinc-600 hover:text-zinc-900'
               )}
             >
@@ -759,7 +759,7 @@ export default function HelpView() {
               className={cn(
                 'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition',
                 isDetailedView
-                  ? 'bg-zinc-900 text-white shadow-2xs'
+                  ? 'bg-indigo-600 text-white shadow-2xs'
                   : 'text-zinc-600 hover:text-zinc-900'
               )}
             >

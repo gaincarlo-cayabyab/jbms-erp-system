@@ -342,44 +342,44 @@ export default function CustomerProfileModal({
         className="relative w-full max-w-5xl max-h-[92vh] rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ── Hero Header ─────────────────────────────────────────────── */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-5 text-white shrink-0">
+        {/* ── Hero Header (Crisp Light Theme) ───────────────────────────── */}
+        <div className="bg-gradient-to-r from-indigo-50 via-white to-sky-50 border-b border-indigo-100 px-6 py-5 text-slate-900 shrink-0">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-4 min-w-0">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/30 border border-indigo-400/40 text-xl font-black text-white shadow-inner">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 border border-indigo-700 text-xl font-black text-white shadow-xs">
                 {customer.name?.charAt(0).toUpperCase() || 'C'}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-lg sm:text-xl font-black tracking-tight truncate">
+                  <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 truncate">
                     {customer.name}
                   </h2>
                   <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border', badgeInfo.badgeClass)}>
                     {badgeInfo.label}
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                     <Building2 className="h-3 w-3" />
                     {isManila ? 'Manila Hub' : 'Dagupan Main'}
                   </span>
                 </div>
 
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                   {customer.contact_number && (
                     <span className="flex items-center gap-1 font-mono">
-                      <Phone className="h-3 w-3 text-emerald-300" /> {customer.contact_number}
+                      <Phone className="h-3 w-3 text-emerald-600" /> {customer.contact_number}
                     </span>
                   )}
                   {customer.email && (
                     <span className="flex items-center gap-1 truncate max-w-xs">
-                      <Mail className="h-3 w-3 text-sky-300" /> {customer.email}
+                      <Mail className="h-3 w-3 text-sky-600" /> {customer.email}
                     </span>
                   )}
                   {customer.address && (
                     <span className="flex items-center gap-1 truncate max-w-xs">
-                      <MapPin className="h-3 w-3 text-amber-300" /> {customer.address}
+                      <MapPin className="h-3 w-3 text-amber-600" /> {customer.address}
                     </span>
                   )}
-                  <span className="flex items-center gap-1 text-amber-300 font-bold">
+                  <span className="flex items-center gap-1 text-amber-600 font-bold">
                     <Sparkles className="h-3 w-3" />
                     {(Number(customer.loyalty_points) || 0).toLocaleString()} pts
                   </span>
@@ -391,7 +391,7 @@ export default function CustomerProfileModal({
               <Link
                 href="/pos"
                 onClick={() => requestAppFullscreen()}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 transition"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs transition"
               >
                 <Receipt className="h-3.5 w-3.5" />
                 <span>Ring POS Order</span>
@@ -400,7 +400,7 @@ export default function CustomerProfileModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl p-2 text-slate-300 hover:bg-white/10 hover:text-white transition"
+                className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -408,15 +408,15 @@ export default function CustomerProfileModal({
           </div>
 
           {/* Sub-Tabs */}
-          <div className="mt-4 flex items-center gap-2 border-t border-white/10 pt-3">
+          <div className="mt-4 flex items-center gap-2 border-t border-indigo-100 pt-3">
             <button
               type="button"
               onClick={() => setActiveTab('overview')}
               className={cn(
                 'rounded-xl px-3.5 py-1.5 text-xs font-bold transition',
                 activeTab === 'overview'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-300 hover:bg-white/10'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
               )}
             >
               AI Customer Report &amp; Frequency Graphs
@@ -427,8 +427,8 @@ export default function CustomerProfileModal({
               className={cn(
                 'rounded-xl px-3.5 py-1.5 text-xs font-bold transition',
                 activeTab === 'orders'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-300 hover:bg-white/10'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
               )}
             >
               Past Orders &amp; Items ({profileStats.totalOrders})

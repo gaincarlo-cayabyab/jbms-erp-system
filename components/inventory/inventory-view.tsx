@@ -8,6 +8,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import InventorySummaryCards from './inventory-summary-cards'
 import ProductFormModal from './product-form-modal'
 import StockAdjustmentModal from './stock-adjustment-modal'
+import SearchableSelect from '@/components/ui/searchable-select'
 import { createClient } from '@/lib/supabase/client'
 import { ProductItem, StockStatusTab } from '@/types/inventory'
 import { parseProductPresentation } from '@/lib/product-presentation'
@@ -492,7 +493,7 @@ export default function InventoryView() {
             <button
               type="button"
               onClick={() => setIsDetailedView((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-slate-900 transition active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-indigo-700 transition active:scale-95"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>{isDetailedView ? 'Standard View' : 'Detailed View'}</span>
@@ -691,36 +692,34 @@ export default function InventoryView() {
             <div className="flex flex-wrap items-center gap-2">
               {/* Brand Filter */}
               <div className="flex items-center gap-1.5">
-                <Tag className="h-3.5 w-3.5 text-zinc-400" />
-                <select
+                <Tag className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                <SearchableSelect
+                  compact
                   value={brandFilter}
-                  onChange={(e) => setBrandFilter(e.target.value)}
-                  className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700 focus:border-blue-500 focus:outline-none"
-                >
-                  <option value="all">All Brands</option>
-                  {availableBrands.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBrandFilter}
+                  emptyOptionValue="all"
+                  emptyOptionLabel="All Brands"
+                  placeholder="All Brands"
+                  searchPlaceholder="Search brand…"
+                  buttonClassName="rounded-lg border-zinc-300 bg-white min-w-[130px] max-w-[175px]"
+                  options={availableBrands.map((b) => ({ value: b, label: b }))}
+                />
               </div>
 
               {/* Category Filter */}
               <div className="flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-zinc-400" />
-                <select
+                <Layers className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                <SearchableSelect
+                  compact
                   value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700 focus:border-blue-500 focus:outline-none max-w-[160px] truncate"
-                >
-                  <option value="all">All Categories</option>
-                  {availableCategories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCategoryFilter}
+                  emptyOptionValue="all"
+                  emptyOptionLabel="All Categories"
+                  placeholder="All Categories"
+                  searchPlaceholder="Search category…"
+                  buttonClassName="rounded-lg border-zinc-300 bg-white min-w-[145px] max-w-[190px]"
+                  options={availableCategories.map((c) => ({ value: c, label: c }))}
+                />
               </div>
 
               {/* Sort By */}

@@ -196,7 +196,7 @@ export default function MonthlyReportsPanel({
                   <span className="text-slate-600">Open Customer Receivables (Collectible AR)</span>
                   <span className="font-bold text-amber-700 tabular-nums">{PHP(kpis.accountsReceivable)}</span>
                 </div>
-                <div className="flex justify-between px-4 py-3 bg-slate-900 text-white font-black">
+                <div className="flex justify-between px-4 py-3 bg-indigo-50 border-t border-indigo-200 text-indigo-950 font-black">
                   <span>Current Cash Liquidity (All Accounts)</span>
                   <span className="tabular-nums">{PHP(kpis.totalLiquidCash)}</span>
                 </div>

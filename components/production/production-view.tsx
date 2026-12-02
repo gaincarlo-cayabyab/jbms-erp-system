@@ -272,16 +272,35 @@ export default function ProductionView() {
     return filteredJobs.slice(start, start + 10)
   }, [filteredJobs, tablePage])
 
-  // Orders needing a Print Job Ticket (Sublimation, Jerseys, Tarps, Downpayments without active ticket)
+  // Genuine live customer print orders still open (excludes handed-over/delivered & Nov archive imports)
   const pendingPrintOrders = useMemo(() => {
     const linkedIds = new Set(jobs.map((j) => j.sales_order_id).filter(Boolean))
-    return salesOrders
-      .filter((so) => {
-        if (linkedIds.has(so.id) || so.order_status === 'Cancelled' || so.order_type === 'quotation') return false
-        const text = `${so.customer_notes || ''} ${(so.items || []).map((i) => i.item_name).join(' ')}`.toUpperCase()
-        return /SUBLI|JERSEY|DOWNPAYMENT|\bDP\b|TARP|POLO|UPPER|UNIFORM|PRINT ONLY|PAHABOL|KYO|PPF/.test(text)
-      })
-      .slice(0, 6)
+    return salesOrders.filter((so) => {
+      if (linkedIds.has(so.id)) return false
+      const ordNo = (so.order_number || '').toUpperCase()
+      if (ordNo.startsWith('CSV-NOV26-') || ordNo.startsWith('XLSX-NOV26-')) return false
+      if (
+        so.order_type === 'quotation' ||
+        so.order_status === 'Cancelled' ||
+        so.order_status === 'Delivered' ||
+        so.order_status === 'Ready'
+      ) {
+        return false
+      }
+      if (
+        so.fulfillment_status === 'handed_over' ||
+        so.fulfillment_status === 'delivered' ||
+        so.fulfillment_status === 'picked_up' ||
+        so.fulfillment_status === 'cancelled'
+      ) {
+        return false
+      }
+      const text = `${so.customer_notes || ''} ${(so.items || []).map((i) => i.item_name).join(' ')}`.toUpperCase()
+      if (/QUAFF|SUPPLY|MUG\b|PAPER|INK|TAPE/.test(text) && !/PRINT|JERSEY|TARP|POLO|UNIFORM/.test(text)) {
+        return false
+      }
+      return /SUBLI|JERSEY|DOWNPAYMENT|\bDP\b|TARP|POLO|UPPER|UNIFORM|PRINT ONLY|PAHABOL|KYO|PPF/.test(text)
+    })
   }, [jobs, salesOrders])
 
   const stageWorkloadData = useMemo(() => {
@@ -410,18 +429,18 @@ export default function ProductionView() {
   return (
     <DashboardShell>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Vibrant Print Shop Hero Header */}
-        <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-violet-950 p-5 sm:p-6 text-white shadow-lg flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        {/* Light Corporate Print Shop Hero Header */}
+        <div className="rounded-3xl border border-indigo-200/90 bg-gradient-to-r from-indigo-50/90 via-white to-sky-50/90 p-5 sm:p-6 text-slate-900 shadow-xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl font-black tracking-tight text-white">
+              <h1 className="text-2xl font-black tracking-tight text-slate-900">
                 Print Jobs &amp; Shop Floor
               </h1>
-              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-indigo-100 border border-white/15">
+              <span className="rounded-full bg-indigo-100 border border-indigo-200 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
                 7-Stage Color Board
               </span>
             </div>
-            <p className="mt-1 text-xs sm:text-sm text-indigo-200/90">
+            <p className="mt-1 text-xs sm:text-sm text-slate-600">
               Follow every shirt, jersey, tarpaulin, and signage job from artwork to printing, sewing, and customer pickup.
             </p>
           </div>
@@ -431,13 +450,13 @@ export default function ProductionView() {
               type="button"
               onClick={() => setShowFloorStats((v) => !v)}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition',
+                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition shadow-2xs',
                 showFloorStats
-                  ? 'border-emerald-300 bg-emerald-400/20 text-emerald-100'
-                  : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               )}
             >
-              <BarChart3 className="h-3.5 w-3.5" />
+              <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
               <span>Floor Graph</span>
             </button>
 
@@ -449,17 +468,17 @@ export default function ProductionView() {
                 })
               }}
               disabled={isLoading || isPending}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition disabled:opacity-50"
               title="Refresh Queue"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${isLoading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
             <Link
               href="/pos"
               onClick={() => requestAppFullscreen()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/40 bg-rose-500/25 px-3.5 py-2 text-xs font-bold text-rose-100 hover:bg-rose-500/35 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition shadow-2xs"
             >
               <Receipt className="h-3.5 w-3.5" />
               <span>POS Counter</span>
@@ -471,7 +490,7 @@ export default function ProductionView() {
                 setPreselectedOrderId(null)
                 setIsModalOpen(true)
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-black text-slate-950 shadow-md hover:opacity-95 transition active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition active:scale-95"
             >
               <Plus className="h-4 w-4" />
               <span>+ New Print Job</span>
@@ -520,8 +539,8 @@ export default function ProductionView() {
                   <Sparkles className="h-3.5 w-3.5" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-black uppercase tracking-wider text-indigo-950">
-                    Customer Print Orders Waiting for Tickets ({pendingPrintOrders.length}+ ready to queue)
+                  <h3 className="text-xs font-black uppercase tracking-wider text-indigo-900">
+                    Live Customer Print Orders Waiting for Tickets ({pendingPrintOrders.length} open)
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Click &ldquo;Create Ticket →&rdquo; on any customer print order to launch the 3-Step Ticket Wizard pre-filled!
