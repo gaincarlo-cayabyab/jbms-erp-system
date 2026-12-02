@@ -79,6 +79,12 @@ export default function CustomersView() {
     if (searchParams.get('new') === 'true') {
       setIsModalOpen(true)
     }
+    const qParam = searchParams.get('search')
+    if (qParam) {
+      setSearchQuery(qParam)
+      setDebouncedSearch(qParam.trim())
+      setCurrentPage(1)
+    }
   }, [searchParams])
 
   // Server-side 20-row fetch + summary RPC (instant across 7,015+ customers)

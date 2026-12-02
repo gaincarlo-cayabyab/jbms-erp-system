@@ -38,8 +38,6 @@ import type { ProductItem } from '@/types/inventory'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import type { Expense } from '@/types/financials'
 import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
-import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
-import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
 import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 
 const fmt = (n: number) =>
@@ -706,37 +704,152 @@ export default function ExecutiveDashboard() {
         </Link>
       </div>
 
-      {/* ── MultiPrint Monthly Cashflow Analytics & Dagupan Pulse ─────────────── */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h2 className="text-base font-extrabold tracking-tight text-slate-900">
-              Monthly Cashflow Intelligence — {cashflowAnalytics.periodLabel}
-            </h2>
-            <p className="text-xs text-slate-500">
-              Separating true store operating surplus from BDO bank transfers & owner draws.
-            </p>
+      {/* ── Live Attention Queues (Connected Cross-Module Action Deck) ──── */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Queue 1: Unpaid Customer Balances -> /sales & /financials */}
+        <div className="rounded-2xl border border-amber-200/90 bg-white p-4 shadow-2xs flex flex-col">
+          <div className="flex items-center justify-between border-b border-amber-100 pb-2.5 mb-3">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-amber-800">
+                Open Client Balances ({pendingSales.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">Total collectible AR: {fmt(accountsReceivable)}</p>
+            </div>
+            <Link
+              href="/sales?status=Pending"
+              className="text-[11px] font-bold text-amber-700 hover:underline shrink-0"
+            >
+              Collect All →
+            </Link>
           </div>
-          <Link
-            href="/cash-management"
-            className="text-xs font-bold text-indigo-600 hover:text-indigo-700"
-          >
-            Open Full Treasury & Z-Read Reports →
-          </Link>
+          <div className="space-y-2 flex-1">
+            {pendingSales.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-400">Zero open unpaid balances!</p>
+            ) : (
+              pendingSales.slice(0, 4).map((ord) => {
+                const due =
+                  ord.balance_due !== undefined && ord.balance_due !== null && Number(ord.balance_due) > 0
+                    ? Number(ord.balance_due)
+                    : Math.max(0, Number(ord.total_amount) - Number(ord.amount_paid || 0))
+                return (
+                  <Link
+                    key={ord.id}
+                    href={`/sales?search=${encodeURIComponent(ord.order_number)}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 hover:border-amber-300 hover:bg-amber-50/40 transition"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">
+                        {ord.customers?.name || ord.recipient_name || 'Walk-in Client'}
+                      </p>
+                      <p className="text-[10px] font-mono text-slate-500">{ord.order_number}</p>
+                    </div>
+                    <span className="shrink-0 text-xs font-black text-rose-700 tabular-nums">
+                      {fmt(due)}
+                    </span>
+                  </Link>
+                )
+              })
+            )}
+          </div>
         </div>
 
-        <MonthlyFilterBar
-          filter={analyticsFilter}
-          monthOptions={cashflowAnalytics.monthOptions}
-          onChange={(next) => {
-            if (next.selectedMonth !== analyticsFilter.selectedMonth) {
-              setHasManualMonthSelect(true)
-            }
-            setAnalyticsFilter(next)
-          }}
-        />
+        {/* Queue 2: Low Stock Items -> /inventory & /purchasing */}
+        <div className="rounded-2xl border border-orange-200/90 bg-white p-4 shadow-2xs flex flex-col">
+          <div className="flex items-center justify-between border-b border-orange-100 pb-2.5 mb-3">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-orange-800">
+                Low Stock Alerts ({lowStockItems.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">SKUs at or below branch reorder point</p>
+            </div>
+            <Link
+              href="/inventory?status=low_stock"
+              className="text-[11px] font-bold text-orange-700 hover:underline shrink-0"
+            >
+              View Stock →
+            </Link>
+          </div>
+          <div className="space-y-2 flex-1">
+            {lowStockItems.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-400">All catalog items are well-stocked!</p>
+            ) : (
+              lowStockItems.slice(0, 4).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate">{item.item_name}</p>
+                    <p className="text-[10px] font-mono text-slate-500">
+                      {item.sku} · <strong className="text-amber-700">{item.stock_quantity} left</strong>
+                    </p>
+                  </div>
+                  <Link
+                    href={`/purchasing?restockSku=${encodeURIComponent(item.sku)}`}
+                    className="shrink-0 rounded-lg bg-orange-100 px-2 py-1 text-[10px] font-bold text-orange-800 hover:bg-orange-200 transition"
+                  >
+                    Restock PO →
+                  </Link>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
 
-        <CashflowChartsSuite analytics={cashflowAnalytics} mode="dashboard" />
+        {/* Queue 3: Active Print Floor Jobs + Deep Links -> /production & /reports */}
+        <div className="rounded-2xl border border-violet-200/90 bg-white p-4 shadow-2xs flex flex-col">
+          <div className="flex items-center justify-between border-b border-violet-100 pb-2.5 mb-3">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-violet-800">
+                Active Print Floor ({activeJobs.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">Live production, pressing &amp; sewing tickets</p>
+            </div>
+            <Link
+              href="/production"
+              className="text-[11px] font-bold text-violet-700 hover:underline shrink-0"
+            >
+              Print Board →
+            </Link>
+          </div>
+          <div className="space-y-2 flex-1">
+            {activeJobs.length === 0 ? (
+              <div className="py-4 text-center space-y-2">
+                <p className="text-xs text-slate-500">No print jobs queued on the shop floor right now.</p>
+                <div className="flex items-center justify-center gap-2">
+                  <Link
+                    href="/production?new=true"
+                    className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-violet-700 transition"
+                  >
+                    + New Print Ticket
+                  </Link>
+                  <Link
+                    href="/reports"
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 transition"
+                  >
+                    AI Reports →
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              activeJobs.slice(0, 4).map((job) => (
+                <Link
+                  key={job.id}
+                  href={`/production?search=${encodeURIComponent(job.job_number)}`}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 hover:border-violet-300 transition"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate font-mono">{job.job_number}</p>
+                    <p className="text-[10px] text-slate-500 truncate">{job.production_area || 'Print Shop'}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                    {job.stage_status.replace(/_/g, ' ')}
+                  </span>
+                </Link>
+              ))
+            )}
+          </div>
+        </div>
       </div>
 
       {/* ── Main Activity & Quick Actions Grid ──────────────────────────────── */}
@@ -930,7 +1043,7 @@ export default function ExecutiveDashboard() {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-8">
           {moduleHub.map((mod) => (
             <Link
               key={mod.label}

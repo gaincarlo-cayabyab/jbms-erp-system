@@ -1,22 +1,28 @@
 'use client'
 
-import { TrendingUp, TrendingDown, DollarSign, Receipt, CreditCard, AlertCircle } from 'lucide-react'
+import { TrendingUp, TrendingDown, DollarSign, Receipt, AlertCircle } from 'lucide-react'
 
 interface FinancialsSummaryCardsProps {
   grossRevenue: number
   totalExpenses: number
+  expenseCount?: number
+  ownerDraws?: number
   accountsReceivable: number
   paidOrdersCount: number
   unpaidOrdersCount: number
+  periodLabel?: string
   isLoading?: boolean
 }
 
 export default function FinancialsSummaryCards({
   grossRevenue,
   totalExpenses,
+  expenseCount = 0,
+  ownerDraws = 0,
   accountsReceivable,
   paidOrdersCount,
   unpaidOrdersCount,
+  periodLabel,
   isLoading = false,
 }: FinancialsSummaryCardsProps) {
   const netProfit = grossRevenue - totalExpenses
@@ -35,35 +41,42 @@ export default function FinancialsSummaryCards({
 
   const cards = [
     {
-      title: 'Gross Revenue',
+      title: `Store Revenue${periodLabel ? ` (${periodLabel})` : ''}`,
       value: formatCurrency(grossRevenue),
-      subtitle: `${paidOrdersCount} collected sales orders`,
+      subtitle: `${paidOrdersCount} collected sales & POS receipts`,
       icon: TrendingUp,
       color: 'bg-emerald-600',
+      borderTint: 'border-emerald-200/80 bg-gradient-to-br from-emerald-50/50 via-white to-white',
     },
     {
-      title: 'Total Expenses',
+      title: 'Operating Expenses',
       value: formatCurrency(totalExpenses),
-      subtitle: 'Materials, utilities, logistics & operations',
+      subtitle:
+        expenseCount > 0
+          ? `${expenseCount} payouts (Payroll, Sewers, Courier, Supplies)${ownerDraws > 0 ? ` · Excl. ${formatCurrency(ownerDraws)} Draws` : ''}`
+          : 'Payroll, sewers, couriers, supplies & vouchers',
       icon: Receipt,
       color: 'bg-rose-600',
+      borderTint: 'border-rose-200/80 bg-gradient-to-br from-rose-50/50 via-white to-white',
     },
     {
-      title: 'Net Profit',
+      title: 'Net Operating Profit',
       value: formatCurrency(netProfit),
       subtitle: isProfitable
-        ? `${profitMargin}% operating margin (Profitable)`
-        : 'Net loss recorded for current period',
+        ? `${profitMargin}% clean store operating margin`
+        : 'Operating expenses exceeded inflows',
       icon: isProfitable ? DollarSign : TrendingDown,
-      color: isProfitable ? 'bg-blue-600' : 'bg-red-600',
+      color: isProfitable ? 'bg-indigo-600' : 'bg-red-600',
+      borderTint: 'border-indigo-200/80 bg-gradient-to-br from-indigo-50/50 via-white to-white',
       highlightProfit: true,
     },
     {
-      title: 'Pending Accounts Receivable',
+      title: 'Open Accounts Receivable',
       value: formatCurrency(accountsReceivable),
-      subtitle: `${unpaidOrdersCount} pending / partial client invoices`,
+      subtitle: `${unpaidOrdersCount} pending / partial invoices to collect`,
       icon: AlertCircle,
-      color: accountsReceivable > 0 ? 'bg-amber-600' : 'bg-zinc-600',
+      color: accountsReceivable > 0 ? 'bg-amber-600' : 'bg-slate-600',
+      borderTint: 'border-amber-200/80 bg-gradient-to-br from-amber-50/50 via-white to-white',
     },
   ]
 
@@ -74,23 +87,23 @@ export default function FinancialsSummaryCards({
         return (
           <div
             key={card.title}
-            className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-sm transition hover:shadow-md"
+            className={`flex flex-col justify-between rounded-2xl border p-5 shadow-2xs transition hover:shadow-md ${card.borderTint}`}
           >
             <div className="flex items-start justify-between">
               <div className="min-w-0 flex-1 pr-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 truncate">
                   {card.title}
                 </p>
                 {isLoading ? (
-                  <div className="mt-2 h-8 w-28 animate-pulse rounded bg-zinc-200" />
+                  <div className="mt-2 h-8 w-28 animate-pulse rounded bg-slate-200" />
                 ) : (
                   <p
-                    className={`mt-2 text-2xl font-bold tracking-tight sm:text-3xl truncate ${
+                    className={`mt-2 text-2xl font-black tracking-tight sm:text-[26px] truncate tabular-nums ${
                       card.highlightProfit
                         ? isProfitable
                           ? 'text-emerald-700'
                           : 'text-rose-700'
-                        : 'text-zinc-900'
+                        : 'text-slate-900'
                     }`}
                   >
                     {card.value}
@@ -104,11 +117,13 @@ export default function FinancialsSummaryCards({
               </div>
             </div>
 
-            <div className="mt-3 border-t border-zinc-100 pt-3">
+            <div className="mt-3 border-t border-slate-100 pt-2.5">
               {isLoading ? (
-                <div className="h-3 w-32 animate-pulse rounded bg-zinc-100" />
+                <div className="h-3 w-32 animate-pulse rounded bg-slate-100" />
               ) : (
-                <p className="text-xs text-zinc-500 truncate">{card.subtitle}</p>
+                <p className="text-[11px] font-medium text-slate-500 truncate" title={card.subtitle}>
+                  {card.subtitle}
+                </p>
               )}
             </div>
           </div>
@@ -117,4 +132,3 @@ export default function FinancialsSummaryCards({
     </div>
   )
 }
-

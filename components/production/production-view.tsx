@@ -91,10 +91,18 @@ export default function ProductionView() {
   const [showTicketModal, setShowTicketModal] = useState(false)
   const [isPending, startTransition] = useTransition()
 
-  // URL query params: e.g. /production?new=true
+  // URL query params: /production?new=true&orderId=..., ?search=...
   useEffect(() => {
-    if (searchParams.get('new') === 'true') {
+    const ordId = searchParams.get('orderId')
+    if (ordId) {
+      setPreselectedOrderId(ordId)
       setIsModalOpen(true)
+    } else if (searchParams.get('new') === 'true') {
+      setIsModalOpen(true)
+    }
+    const qParam = searchParams.get('search')
+    if (qParam) {
+      setSearchQuery(qParam)
     }
   }, [searchParams])
 

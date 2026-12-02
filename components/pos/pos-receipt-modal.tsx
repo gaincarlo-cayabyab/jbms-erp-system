@@ -1,8 +1,9 @@
 'use client'
 
 import { useRef } from 'react'
+import Link from 'next/link'
 import { toast } from 'sonner'
-import { Download, Printer, PlusCircle, CheckCircle, Share2, Mail } from 'lucide-react'
+import { Download, Printer, PlusCircle, CheckCircle, Share2, Mail, Layers, ShoppingCart } from 'lucide-react'
 import type { Transaction } from '@/types/pos'
 import { parseProductPresentation } from '@/lib/product-presentation'
 
@@ -432,6 +433,24 @@ export default function POSReceiptModal({ transaction, onNewSale }: Props) {
               <Mail className="h-4 w-4" />
               <span>Email / SMS</span>
             </button>
+          </div>
+
+          {/* Cross-Module Handoff Shortcuts */}
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href={`/production?new=true&search=${encodeURIComponent(transaction.invoiceNo)}`}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-[11px] font-bold text-violet-700 hover:bg-violet-100 transition"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Queue Print Ticket →</span>
+            </Link>
+            <Link
+              href={`/sales?search=${encodeURIComponent(transaction.invoiceNo)}`}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-blue-700 hover:bg-blue-100 transition"
+            >
+              <ShoppingCart className="h-3.5 w-3.5" />
+              <span>View in Orders →</span>
+            </Link>
           </div>
 
           {/* Start New Sale — resets POS ready state */}

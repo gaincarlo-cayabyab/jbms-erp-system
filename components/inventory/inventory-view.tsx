@@ -39,6 +39,7 @@ import {
   AlertOctagon,
   ChevronLeft,
   ChevronRight,
+  ShoppingBag,
   Layers,
   Sparkles,
 } from 'lucide-react'
@@ -203,6 +204,25 @@ export default function InventoryView() {
   useEffect(() => {
     loadProducts()
   }, [activeBranchId])
+
+  useEffect(() => {
+    const statusParam = searchParams.get('status')
+    if (
+      statusParam === 'available' ||
+      statusParam === 'low_stock' ||
+      statusParam === 'out_of_stock' ||
+      statusParam === 'reserved' ||
+      statusParam === 'quarantine'
+    ) {
+      setStockStatusTab(statusParam)
+      setCurrentPage(1)
+    }
+    const qParam = searchParams.get('search')
+    if (qParam) {
+      setSearchQuery(qParam)
+      setCurrentPage(1)
+    }
+  }, [searchParams])
 
   // Supabase Realtime — auto-refresh inventory when stock changes from any source (POS, edits, etc.)
   useEffect(() => {
@@ -995,6 +1015,15 @@ export default function InventoryView() {
                               <Boxes className="h-3.5 w-3.5" />
                               <span>Adjust</span>
                             </button>
+
+                            {/* Restock via PO */}
+                            <Link
+                              href={`/purchasing?restockSku=${encodeURIComponent(product.sku)}`}
+                              className="rounded-md border border-orange-200 bg-orange-50 p-1.5 text-orange-700 hover:bg-orange-100 transition"
+                              title="Create Restock Purchase Order for this SKU"
+                            >
+                              <ShoppingBag className="h-3.5 w-3.5" />
+                            </Link>
 
                             {/* Edit */}
                             <button

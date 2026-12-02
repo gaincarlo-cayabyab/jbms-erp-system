@@ -1,11 +1,19 @@
 'use client'
 
-import { X, Printer, Building, User, Calendar, FileText, CheckCircle2, Clock, Edit2, Trash2, Ban, Wallet, ArrowRightLeft, Wrench } from 'lucide-react'
+import Link from 'next/link'
+import { X, Printer, Building, User, Calendar, FileText, CheckCircle2, Clock, Edit2, Trash2, Ban, Wallet, ArrowRightLeft, Wrench, Layers, ExternalLink } from 'lucide-react'
 import { SalesOrder } from '@/types/sales'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 
+export interface LinkedJobSummary {
+  id: string
+  job_number: string
+  stage_status: string
+}
+
 interface OrderDetailModalProps {
   order: SalesOrder | null
+  linkedJob?: LinkedJobSummary | null
   onClose: () => void
   onEdit?: (order: SalesOrder) => void
   onDelete?: (order: SalesOrder) => void
@@ -17,6 +25,7 @@ interface OrderDetailModalProps {
 
 export default function OrderDetailModal({
   order,
+  linkedJob,
   onClose,
   onEdit,
   onDelete,
@@ -93,9 +102,17 @@ export default function OrderDetailModal({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Customer Information
               </span>
-              <p className="mt-1 font-semibold text-zinc-900">
-                {order.customers?.name || order.recipient_name || 'Walk-in Customer'}
-              </p>
+              {order.customers?.name || order.recipient_name ? (
+                <Link
+                  href={`/customers?search=${encodeURIComponent(order.customers?.name || order.recipient_name || '')}`}
+                  className="mt-1 inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline"
+                >
+                  <span>{order.customers?.name || order.recipient_name}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </Link>
+              ) : (
+                <p className="mt-1 font-semibold text-zinc-900">Walk-in Customer</p>
+              )}
               {(order.customers?.contact_number || order.recipient_phone) && (
                 <p className="text-xs text-zinc-500 mt-0.5">
                   📞 {order.customers?.contact_number || order.recipient_phone}
@@ -133,7 +150,25 @@ export default function OrderDetailModal({
                   <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
                 )}
               </div>
-              <p className="text-xs text-zinc-500 mt-1">Branch: {order.branch || 'Main Branch'}</p>
+              <div className="flex items-center justify-between gap-2 mt-1.5 flex-wrap">
+                <p className="text-xs text-zinc-500">Branch: {order.branch || 'Main Branch'}</p>
+                {linkedJob ? (
+                  <Link
+                    href={`/production?search=${encodeURIComponent(linkedJob.job_number)}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-violet-100 border border-violet-200 px-2 py-0.5 text-[10px] font-bold text-violet-800 hover:bg-violet-200 transition"
+                  >
+                    <Layers className="h-3 w-3" />
+                    <span>{linkedJob.job_number} · {linkedJob.stage_status.replace(/_/g, ' ')}</span>
+                  </Link>
+                ) : (order.payment_status === 'Paid' || order.payment_status === 'Partial') ? (
+                  <Link
+                    href="/financials?tab=income"
+                    className="text-[11px] font-bold text-emerald-700 hover:underline"
+                  >
+                    View Income Ledger →
+                  </Link>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -284,7 +319,7 @@ export default function OrderDetailModal({
                 <span>Collect Balance</span>
               </button>
             )}
-            {onSendToProduction && order.order_type !== 'quotation' && order.order_status !== 'Cancelled' && (
+            {onSendToProduction && !linkedJob && order.order_type !== 'quotation' && order.order_status !== 'Cancelled' && (
               <button
                 type="button"
                 onClick={() => {
@@ -294,7 +329,7 @@ export default function OrderDetailModal({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100 transition"
               >
                 <Wrench className="h-3.5 w-3.5" />
-                <span>Send to Job Order</span>
+                <span>Send to Print Job</span>
               </button>
             )}
             {onEdit && (

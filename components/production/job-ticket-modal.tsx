@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef } from 'react'
+import Link from 'next/link'
 import {
   X,
   Printer,
@@ -126,10 +127,18 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
 
               <div>
                 <span className="text-slate-500 text-[11px] block">Customer / Account:</span>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="font-bold text-slate-900 text-sm">
-                    {customer?.name || salesOrder?.recipient_name || 'Walk-in Customer'}
-                  </span>
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                  {customer?.name || salesOrder?.recipient_name ? (
+                    <Link
+                      href={`/customers?search=${encodeURIComponent(customer?.name || salesOrder?.recipient_name || '')}`}
+                      className="font-bold text-indigo-700 hover:underline text-sm inline-flex items-center gap-1"
+                    >
+                      <span>{customer?.name || salesOrder?.recipient_name}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </Link>
+                  ) : (
+                    <span className="font-bold text-slate-900 text-sm">Walk-in Customer</span>
+                  )}
                   {loyaltyInfo && (
                     <span
                       className={cn(
@@ -152,9 +161,13 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
                 <div className="pt-2 border-t border-slate-200">
                   <span className="text-slate-500 text-[11px] block">Linked Sales Order:</span>
                   <div className="flex items-center justify-between mt-0.5">
-                    <span className="font-mono font-bold text-indigo-700">
-                      {salesOrder.order_number}
-                    </span>
+                    <Link
+                      href={`/sales?search=${encodeURIComponent(salesOrder.order_number)}`}
+                      className="font-mono font-bold text-indigo-700 hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>{salesOrder.order_number}</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
                     <span
                       className={cn(
                         'text-[10px] font-bold px-2 py-0.5 rounded-full',
@@ -250,7 +263,17 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
               </div>
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-500">Est. Total Cost</span>
-                <p className="font-extrabold text-emerald-700">{PHP.format(Number(job.estimated_cost) || 0)}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-extrabold text-emerald-700">{PHP.format(Number(job.estimated_cost) || 0)}</p>
+                  {Number(job.sewer_cost) > 0 && (
+                    <Link
+                      href="/purchasing?type=subcon"
+                      className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-lg hover:bg-amber-200 transition"
+                    >
+                      Pay Sewer PO →
+                    </Link>
+                  )}
+                </div>
               </div>
             </div>
           )}

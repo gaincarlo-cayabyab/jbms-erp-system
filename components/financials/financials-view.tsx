@@ -6,7 +6,6 @@ import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import DashboardShell from '@/components/dashboard-shell'
 import FinancialsSummaryCards from './financials-summary-cards'
-import FinancialsChartsAndAdvisor from './financials-charts-and-advisor'
 import TablePagination from '@/components/ui/table-pagination'
 import ExpenseFormModal from './expense-form-modal'
 import { createClient } from '@/lib/supabase/client'
@@ -21,43 +20,58 @@ import CollectBalanceModal from '@/components/sales/collect-balance-modal'
 import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
 import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
 import MonthlyReportsPanel from '@/components/analytics/MonthlyReportsPanel'
-import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
+import { buildMonthlyCashflowAnalytics, getBucket, normalizeBranch, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import SearchableSelect from '@/components/ui/searchable-select'
+import { cn } from '@/lib/utils'
 import {
-  DollarSign,
-  TrendingUp,
   Receipt,
   Plus,
   Search,
   Filter,
   RefreshCw,
-  Calendar,
-  CreditCard,
-  Building,
   Trash2,
-  CheckCircle2,
   AlertCircle,
   X,
   ArrowUpRight,
   ArrowDownRight,
-  FileSpreadsheet,
   Sparkles,
+  FileBarChart2,
+  Wallet,
+  ExternalLink,
 } from 'lucide-react'
+
+interface UnifiedExpenseEntry {
+  id: string
+  source: 'voucher' | 'cash_tx'
+  bucket: 'operating_outflow' | 'owner_draw'
+  category: string
+  description: string
+  payee: string
+  payment_method: string
+  reference_no: string
+  branch: string
+  amount: number
+  date: string
+  sourceModule: string
+  salesOrderId?: string | null
+  rawExpenseId?: string
+}
 
 export default function FinancialsView() {
   const { activeBranchId } = useBranch()
   const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState<'income' | 'expenses' | 'pnl'>('income')
+  const [activeTab, setActiveTab] = useState<'pnl' | 'expenses' | 'income'>('pnl')
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([])
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
   const [reconciliations, setReconciliations] = useState<CashReconciliation[]>([])
-  const [posSalesTotal, setPosSalesTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [isUsingMockNotice, setIsUsingMockNotice] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('all')
+  const [expenseBucketFilter, setExpenseBucketFilter] = useState<'operating_outflow' | 'owner_draw' | 'all'>('operating_outflow')
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all')
   const [incomePage, setIncomePage] = useState(1)
   const [expensePage, setExpensePage] = useState(1)
@@ -78,14 +92,17 @@ export default function FinancialsView() {
     }))
   }, [activeBranchId])
 
-  // URL query check (e.g. /financials?new=true)
   useEffect(() => {
     if (searchParams.get('new') === 'true') {
       setIsExpenseModalOpen(true)
     }
+    const tabParam = searchParams.get('tab')
+    if (tabParam === 'expenses' || tabParam === 'income' || tabParam === 'pnl') {
+      setActiveTab(tabParam)
+    }
   }, [searchParams])
 
-  // Load Income (Sales Orders), Expenses, Cashflow & Payroll
+  // Load Income (Sales Orders), Direct Expense Vouchers, Cash Drawer Outflows & Accounts
   const loadFinancialData = async () => {
     setIsLoading(true)
     setIsUsingMockNotice(null)
@@ -103,7 +120,7 @@ export default function FinancialsView() {
           .from('cash_transactions')
           .select('*, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)')
           .order('created_at', { ascending: false })
-          .limit(1000),
+          .limit(1500),
         supabase.from('cash_accounts').select('*').eq('is_active', true),
         supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(100),
       ])
@@ -121,11 +138,6 @@ export default function FinancialsView() {
       setCashTransactions(txList)
       setCashAccounts((accRes.data as CashAccount[]) || [])
       setReconciliations((recRes.data as CashReconciliation[]) || [])
-
-      const totalPos = txList
-        .filter((t) => t.source_module === 'pos' && t.flow_type === 'inflow' && t.status === 'completed')
-        .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
-      setPosSalesTotal(totalPos)
 
       if (!hasManualMonthSelect && txList.length > 0) {
         const curYm = analyticsFilter.selectedMonth
@@ -148,85 +160,40 @@ export default function FinancialsView() {
     loadFinancialData()
   }, [])
 
-  // Realtime sync — auto-refresh when sales orders, expenses, or cash transactions change
+  // Realtime sync
   useEffect(() => {
     const supabase = createClient()
     const channel = supabase
       .channel('financials-realtime-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sales_orders' }, () => {
-        loadFinancialData()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, () => {
-        loadFinancialData()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_transactions' }, () => {
-        loadFinancialData()
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sales_orders' }, () => loadFinancialData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, () => loadFinancialData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_transactions' }, () => loadFinancialData())
       .subscribe()
     return () => {
       supabase.removeChannel(channel)
     }
   }, [])
 
-  const handleExpenseCreated = (_newExp: Expense) => {
-    // Reload full data so all totals (income + expenses) are consistent
+  const handleExpenseCreated = () => {
     loadFinancialData()
-    toast.success('Expense recorded — financials updated.')
+    toast.success('Expense recorded — monthly summary & cash drawer updated.')
   }
 
   const confirm = useConfirm()
 
-  const handleDeleteExpense = async (id: string, desc: string) => {
+  const handleDeleteExpense = async (entry: UnifiedExpenseEntry) => {
+    if (entry.source !== 'voucher' || !entry.rawExpenseId) return
     const ok = await confirm({
       title: 'Delete Expense Voucher?',
-      message: `Are you sure you want to delete "${desc}"? This will update accounting totals.`,
+      message: `Are you sure you want to delete "${entry.description}"? This will update accounting totals.`,
       confirmText: 'Delete Entry',
       variant: 'danger',
     })
     if (!ok) return
-    await removeExpense(id)
-    // Reload full financial data so all metrics recalculate correctly
+    await removeExpense(entry.rawExpenseId)
     await loadFinancialData()
     toast.success('Expense entry removed — financials updated.')
   }
-
-  // Financial Metrics Calculations
-  const metrics = useMemo(() => {
-    const paidOrders = salesOrders.filter((o) => o.payment_status === 'Paid')
-    const partialOrders = salesOrders.filter((o) => o.payment_status === 'Partial')
-    const unpaidOrders = salesOrders.filter((o) => o.payment_status !== 'Paid')
-
-    // Count POS orders already stored in sales_orders
-    const posInSales = paidOrders.filter((o) => o.order_number?.startsWith('INV-'))
-    const posInSalesTotal = posInSales.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0)
-    const extraPosTotal = Math.max(0, posSalesTotal - posInSalesTotal)
-
-    const grossRevenue =
-      paidOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0) +
-      partialOrders.reduce((sum, o) => sum + (Number(o.amount_paid) || 0), 0) +
-      extraPosTotal
-
-    const accountsReceivable = unpaidOrders.reduce((sum, o) => {
-      if (o.payment_status === 'Partial' && o.balance_due !== undefined) {
-        return sum + (Number(o.balance_due) || 0)
-      }
-      return sum + (Number(o.total_amount) || 0)
-    }, 0)
-
-    const totalExpenses = expenses.reduce(
-      (sum, e) => sum + (Number(e.amount) || 0),
-      0
-    )
-
-    return {
-      grossRevenue,
-      totalExpenses,
-      accountsReceivable,
-      paidOrdersCount: paidOrders.length + partialOrders.length,
-      unpaidOrdersCount: unpaidOrders.length,
-      posSalesTotal,
-    }
-  }, [salesOrders, expenses, posSalesTotal])
 
   const cashflowAnalytics = useMemo(() => {
     return buildMonthlyCashflowAnalytics({
@@ -239,45 +206,136 @@ export default function FinancialsView() {
     })
   }, [cashTransactions, cashAccounts, reconciliations, salesOrders, expenses, analyticsFilter])
 
-  // Filtered Income (Sales Orders)
-  const filteredIncome = useMemo(() => {
+  // Unify Direct Expense Vouchers + Cash Drawer Operating Outflows (deduped & period/branch matched)
+  const unifiedExpenses = useMemo<UnifiedExpenseEntry[]>(() => {
+    const list: UnifiedExpenseEntry[] = []
+    const voucherRefs = new Set(expenses.map((e) => e.reference_no).filter(Boolean))
+
+    // Helper for period range check matching analyticsFilter
+    const matchesPeriod = (dateStr: string) => {
+      if (!dateStr) return false
+      const d = dateStr.slice(0, 10)
+      const ym = dateStr.slice(0, 7)
+      if (analyticsFilter.periodMode === 'all_time') return true
+      if (analyticsFilter.periodMode === 'month') return ym === analyticsFilter.selectedMonth
+      if (analyticsFilter.periodMode === 'custom') {
+        if (analyticsFilter.customStart && d < analyticsFilter.customStart) return false
+        if (analyticsFilter.customEnd && d > analyticsFilter.customEnd) return false
+        return true
+      }
+      // last_3_months / last_6_months
+      const n = analyticsFilter.periodMode === 'last_3_months' ? 3 : 6
+      const [y, m] = analyticsFilter.selectedMonth.split('-').map(Number)
+      const startDt = new Date(y, m - n, 1)
+      const startYm = `${startDt.getFullYear()}-${String(startDt.getMonth() + 1).padStart(2, '0')}`
+      return ym >= startYm && ym <= analyticsFilter.selectedMonth
+    }
+
+    // 1) Operating Outflows & Owner Draws from cash_transactions
+    cashTransactions.forEach((tx) => {
+      if (tx.status !== 'completed' || tx.flow_type !== 'outflow') return
+      const b = getBucket(tx)
+      if (b !== 'operating_outflow' && b !== 'owner_draw') return
+      const txBranch = normalizeBranch(tx.branch_id)
+      if (analyticsFilter.branchId !== 'all' && txBranch !== analyticsFilter.branchId) return
+      if (!matchesPeriod(tx.created_at)) return
+      if (tx.reference_no && voucherRefs.has(tx.reference_no)) return
+
+      const catName = tx.cash_categories?.category_name || (b === 'owner_draw' ? 'Owner / Executive Draw' : 'Store Expense')
+      list.push({
+        id: `tx-${tx.id}`,
+        source: 'cash_tx',
+        bucket: b,
+        category: catName,
+        description: tx.notes || tx.payee_or_payer || catName,
+        payee: tx.payee_or_payer || tx.staff_name || '—',
+        payment_method: (tx.payment_method || 'cash').toUpperCase(),
+        reference_no: tx.reference_no || tx.transaction_no,
+        branch: txBranch === 'manila_branch' ? 'Manila Hub' : 'Dagupan Main',
+        amount: Number(tx.amount) || 0,
+        date: tx.created_at,
+        sourceModule: tx.source_module || 'manual',
+        salesOrderId: tx.sales_order_id,
+      })
+    })
+
+    // 2) Direct vouchers from expenses table
+    expenses.forEach((exp) => {
+      const expBranch = normalizeBranch(exp.branch)
+      if (analyticsFilter.branchId !== 'all' && expBranch !== analyticsFilter.branchId) return
+      if (!matchesPeriod(exp.date || exp.created_at)) return
+
+      list.push({
+        id: `exp-${exp.id}`,
+        source: 'voucher',
+        bucket: 'operating_outflow',
+        category: exp.category,
+        description: exp.description,
+        payee: 'Direct Voucher',
+        payment_method: exp.payment_method || 'Cash',
+        reference_no: exp.reference_no || '—',
+        branch: expBranch === 'manila_branch' ? 'Manila Hub' : 'Dagupan Main',
+        amount: Number(exp.amount) || 0,
+        date: exp.date || exp.created_at,
+        sourceModule: 'voucher',
+        rawExpenseId: exp.id,
+      })
+    })
+
+    return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  }, [cashTransactions, expenses, analyticsFilter])
+
+  const operatingExpenseEntries = useMemo(
+    () => unifiedExpenses.filter((e) => e.bucket === 'operating_outflow'),
+    [unifiedExpenses]
+  )
+
+  const branchSalesOrders = useMemo(() => {
     return salesOrders.filter((order) => {
+      if (analyticsFilter.branchId !== 'all' && normalizeBranch(order.branch) !== analyticsFilter.branchId) {
+        return false
+      }
+      if (analyticsFilter.periodMode === 'month') {
+        return (order.created_at || '').slice(0, 7) === analyticsFilter.selectedMonth
+      }
+      return true
+    })
+  }, [salesOrders, analyticsFilter])
+
+  const filteredIncome = useMemo(() => {
+    return branchSalesOrders.filter((order) => {
       const q = searchQuery.toLowerCase().trim()
       const customerName = (order.customers?.name || order.recipient_name || '').toLowerCase()
       const matchesSearch =
         !q ||
         order.order_number.toLowerCase().includes(q) ||
-        customerName.includes(q)
-
+        customerName.includes(q) ||
+        (order.customer_notes || '').toLowerCase().includes(q)
       if (!matchesSearch) return false
-
-      if (paymentStatusFilter !== 'all' && order.payment_status !== paymentStatusFilter) {
-        return false
-      }
-
+      if (paymentStatusFilter !== 'all' && order.payment_status !== paymentStatusFilter) return false
       return true
     })
-  }, [salesOrders, searchQuery, paymentStatusFilter])
+  }, [branchSalesOrders, searchQuery, paymentStatusFilter])
 
-  // Filtered Expenses
   const filteredExpenses = useMemo(() => {
-    return expenses.filter((exp) => {
+    return unifiedExpenses.filter((exp) => {
+      if (expenseBucketFilter !== 'all' && exp.bucket !== expenseBucketFilter) return false
+      if (expenseCategoryFilter !== 'all' && exp.category !== expenseCategoryFilter) return false
       const q = searchQuery.toLowerCase().trim()
-      const matchesSearch =
-        !q ||
+      if (!q) return true
+      return (
         exp.description.toLowerCase().includes(q) ||
         exp.category.toLowerCase().includes(q) ||
-        exp.reference_no?.toLowerCase().includes(q)
-
-      if (!matchesSearch) return false
-
-      if (expenseCategoryFilter !== 'all' && exp.category !== expenseCategoryFilter) {
-        return false
-      }
-
-      return true
+        exp.payee.toLowerCase().includes(q) ||
+        exp.reference_no.toLowerCase().includes(q)
+      )
     })
-  }, [expenses, searchQuery, expenseCategoryFilter])
+  }, [unifiedExpenses, expenseBucketFilter, expenseCategoryFilter, searchQuery])
+
+  const filteredExpenseTotal = useMemo(
+    () => filteredExpenses.reduce((sum, e) => sum + e.amount, 0),
+    [filteredExpenses]
+  )
 
   const PAGE_SIZE = 10
 
@@ -293,80 +351,79 @@ export default function FinancialsView() {
     return filteredExpenses.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
   }, [filteredExpenses, expensePage])
 
-  // Categories list for filter
   const expenseCategories = useMemo(() => {
     const set = new Set<string>()
-    expenses.forEach((e) => set.add(e.category))
+    unifiedExpenses.forEach((e) => set.add(e.category))
     return Array.from(set).sort()
-  }, [expenses])
+  }, [unifiedExpenses])
 
-  const formatCurrency = (val: number | string) => {
-    return new Intl.NumberFormat('en-PH', {
-      style: 'currency',
-      currency: 'PHP',
-      minimumFractionDigits: 2,
-    }).format(Number(val) || 0)
-  }
+  const formatCurrency = (val: number | string) =>
+    new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }).format(Number(val) || 0)
 
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '—'
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    })
+    return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   }
 
   return (
     <DashboardShell>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Page Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        {/* Crisp Light Header */}
+        <div className="rounded-3xl border border-teal-200/90 bg-gradient-to-r from-teal-50/90 via-white to-indigo-50/90 p-5 sm:p-6 shadow-xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                Profit &amp; Reports
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-black tracking-tight text-slate-900">
+                Profit &amp; Monthly Summary
               </h1>
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                Monthly Summary
+              <span className="rounded-full bg-teal-100 border border-teal-200 px-2.5 py-0.5 text-xs font-bold text-teal-800">
+                Unified Expenses &amp; Cashflow Statement
               </span>
             </div>
-            <p className="mt-1 text-sm text-zinc-500">
-              See how much your shop earned, spent on supplies and bills, and netted each month.
+            <p className="mt-1 text-xs sm:text-sm text-slate-600">
+              Every peso earned vs. every payroll, sewer payout, courier fee, and supply cost—synced live from Cash Drawers &amp; Vouchers.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                startTransition(() => {
-                  loadFinancialData()
-                })
-              }}
+              onClick={() => startTransition(() => { loadFinancialData() })}
               disabled={isLoading || isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 shadow-2xs hover:bg-zinc-50 hover:text-zinc-900 transition disabled:opacity-50"
-              title="Refresh Financials"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
-            {/* Direct Link to Cashier POS Terminal */}
+            <Link
+              href="/reports"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-2xs hover:bg-indigo-100 transition"
+            >
+              <FileBarChart2 className="h-3.5 w-3.5" />
+              <span>AI Period Compare →</span>
+            </Link>
+
+            <Link
+              href="/cash-management"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 shadow-2xs hover:bg-emerald-100 transition"
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>Cash &amp; Bank</span>
+            </Link>
+
             <Link
               href="/pos"
               onClick={() => requestAppFullscreen()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-2xs hover:bg-rose-100 transition active:scale-95"
-              title="Launch Cashier POS Register"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 shadow-2xs hover:bg-rose-100 transition"
             >
               <Receipt className="h-3.5 w-3.5" />
-              <span>🛒 Cashier POS</span>
+              <span>POS</span>
             </Link>
 
             <button
               type="button"
               onClick={() => setIsExpenseModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-rose-700 transition active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 transition active:scale-95"
             >
               <Plus className="h-4 w-4" />
               <span>Record Expense</span>
@@ -374,46 +431,60 @@ export default function FinancialsView() {
           </div>
         </div>
 
-        {/* Metric Cards */}
+        {/* Single Unified Period & Branch Filter Bar governing KPIs + Tabs */}
+        <MonthlyFilterBar
+          filter={analyticsFilter}
+          monthOptions={cashflowAnalytics.monthOptions}
+          onChange={(next) => {
+            if (next.selectedMonth !== analyticsFilter.selectedMonth) {
+              setHasManualMonthSelect(true)
+            }
+            setAnalyticsFilter(next)
+            setExpensePage(1)
+            setIncomePage(1)
+          }}
+          onPrintReport={() => window.print()}
+        />
+
+        {/* 4 Unified Metric Cards (Real Numbers Matching Statement) */}
         <FinancialsSummaryCards
-          grossRevenue={metrics.grossRevenue}
-          totalExpenses={metrics.totalExpenses}
-          accountsReceivable={metrics.accountsReceivable}
-          paidOrdersCount={metrics.paidOrdersCount}
-          unpaidOrdersCount={metrics.unpaidOrdersCount}
+          grossRevenue={cashflowAnalytics.kpis.storeRevenue}
+          totalExpenses={cashflowAnalytics.kpis.trueOperatingOutflows}
+          expenseCount={operatingExpenseEntries.length}
+          ownerDraws={cashflowAnalytics.kpis.ownerDraws}
+          accountsReceivable={cashflowAnalytics.kpis.accountsReceivable}
+          paidOrdersCount={cashflowAnalytics.kpis.validOrderCount}
+          unpaidOrdersCount={cashflowAnalytics.kpis.unpaidOrderCount}
+          periodLabel={cashflowAnalytics.periodLabel}
           isLoading={isLoading}
         />
 
-        {/* Informative notice for cloud DB sync */}
         {isUsingMockNotice && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800 flex items-start gap-2.5">
             <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="flex-1">
-              <p className="font-semibold">Local Storage Mode Active</p>
+              <p className="font-semibold">Notice</p>
               <p className="mt-0.5">{isUsingMockNotice}</p>
             </div>
           </div>
         )}
 
         {/* Main Tabbed Container */}
-        <div className="rounded-xl border border-zinc-200 bg-white shadow-sm overflow-hidden">
-          {/* Tab Navigation */}
-          <div className="border-b border-zinc-200 bg-zinc-50/50">
-            <div className="flex border-b border-zinc-200 px-4 pt-2">
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+          <div className="border-b border-slate-200 bg-slate-50/70">
+            <div className="flex flex-wrap border-b border-slate-200 px-4 pt-2 gap-1">
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('income')
-                  setSearchQuery('')
-                }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'income'
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                onClick={() => setActiveTab('pnl')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold transition',
+                  activeTab === 'pnl'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                )}
               >
-                <ArrowUpRight className="h-4 w-4 text-emerald-600" />
-                <span>Sales Income ({salesOrders.length})</span>
+                <Sparkles className="h-4 w-4 text-indigo-600" />
+                <span>1. Monthly Summary &amp; Z-Read Charts</span>
               </button>
 
               <button
@@ -423,35 +494,40 @@ export default function FinancialsView() {
                   setSearchQuery('')
                   setExpensePage(1)
                 }}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+                className={cn(
+                  'inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold transition',
                   activeTab === 'expenses'
                     ? 'border-rose-600 text-rose-700'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                )}
               >
                 <ArrowDownRight className="h-4 w-4 text-rose-600" />
-                <span>Shop Expenses ({expenses.length})</span>
+                <span>2. Shop Expenses Ledger ({operatingExpenseEntries.length})</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveTab('pnl')}
-                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
-                  activeTab === 'pnl'
-                    ? 'border-indigo-600 text-indigo-700'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-800'
-                }`}
+                onClick={() => {
+                  setActiveTab('income')
+                  setSearchQuery('')
+                  setIncomePage(1)
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold transition',
+                  activeTab === 'income'
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                )}
               >
-                <Sparkles className="h-4 w-4 text-indigo-600" />
-                <span>Profit Summary &amp; Charts</span>
+                <ArrowUpRight className="h-4 w-4 text-emerald-600" />
+                <span>3. Sales Income &amp; Receivables ({branchSalesOrders.length})</span>
               </button>
             </div>
 
-            {/* Search and Filters row (for Income & Expenses tabs) */}
             {activeTab !== 'pnl' && (
               <div className="p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-zinc-400" />
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <input
                     type="text"
                     value={searchQuery}
@@ -462,10 +538,10 @@ export default function FinancialsView() {
                     }}
                     placeholder={
                       activeTab === 'income'
-                        ? 'Search income by order # or customer...'
-                        : 'Search expenses by description, category, or ref...'
+                        ? 'Search income by order #, customer, or items...'
+                        : 'Search expenses by payee, category, note, or ref...'
                     }
-                    className="w-full rounded-lg border border-zinc-300 py-2 pl-9 pr-9 text-sm text-zinc-900 placeholder-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-9 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 transition"
                   />
                   {searchQuery && (
                     <button
@@ -475,7 +551,7 @@ export default function FinancialsView() {
                         setIncomePage(1)
                         setExpensePage(1)
                       }}
-                      className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-600"
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -485,143 +561,283 @@ export default function FinancialsView() {
                 <div className="flex flex-wrap items-center gap-2">
                   {activeTab === 'income' ? (
                     <div className="flex items-center gap-1.5">
-                      <Filter className="h-3.5 w-3.5 text-zinc-400" />
+                      <Filter className="h-3.5 w-3.5 text-slate-400" />
                       <select
                         value={paymentStatusFilter}
                         onChange={(e) => {
                           setPaymentStatusFilter(e.target.value)
                           setIncomePage(1)
                         }}
-                        className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        className="rounded-xl border border-slate-300 bg-white py-1.5 px-2.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
                       >
                         <option value="all">All Payment Statuses</option>
-                        <option value="Paid">Fully Paid (Realized Revenue)</option>
+                        <option value="Paid">Fully Paid</option>
                         <option value="Partial">Partial Payment</option>
-                        <option value="Pending">Pending / Receivables</option>
+                        <option value="Pending">Pending / Unpaid AR</option>
                         <option value="Overdue">Overdue Invoices</option>
                       </select>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1.5">
-                      <Filter className="h-3.5 w-3.5 text-zinc-400" />
-                      <select
+                    <>
+                      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                        {[
+                          { id: 'operating_outflow', label: 'Store Operating Expenses' },
+                          { id: 'owner_draw', label: 'Owner Draws' },
+                          { id: 'all', label: 'All Outflows' },
+                        ].map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setExpenseBucketFilter(b.id as typeof expenseBucketFilter)
+                              setExpensePage(1)
+                            }}
+                            className={cn(
+                              'rounded-lg px-2.5 py-1 text-[11px] font-bold transition',
+                              expenseBucketFilter === b.id
+                                ? 'bg-rose-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:bg-slate-50'
+                            )}
+                          >
+                            {b.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <SearchableSelect
+                        compact
                         value={expenseCategoryFilter}
-                        onChange={(e) => {
-                          setExpenseCategoryFilter(e.target.value)
+                        onChange={(val) => {
+                          setExpenseCategoryFilter(val)
                           setExpensePage(1)
                         }}
-                        className="rounded-lg border border-zinc-300 bg-white py-1.5 px-2.5 text-xs font-medium text-zinc-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                      >
-                        <option value="all">All Expense Categories</option>
-                        {expenseCategories.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {(searchQuery || paymentStatusFilter !== 'all' || expenseCategoryFilter !== 'all') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('')
-                        setPaymentStatusFilter('all')
-                        setExpenseCategoryFilter('all')
-                        setIncomePage(1)
-                        setExpensePage(1)
-                      }}
-                      className="text-xs text-blue-600 hover:text-blue-800 font-medium px-2 py-1"
-                    >
-                      Reset filters
-                    </button>
+                        emptyOptionValue="all"
+                        emptyOptionLabel="All Expense Categories"
+                        placeholder="All Expense Categories"
+                        searchPlaceholder="Search expense category…"
+                        buttonClassName="rounded-xl border-slate-300 bg-white min-w-[175px]"
+                        options={expenseCategories.map((c) => ({ value: c, label: c }))}
+                      />
+                    </>
                   )}
                 </div>
               </div>
             )}
           </div>
 
-          {/* TAB 1: INCOME TABLE */}
-          {activeTab === 'income' && (
+          {/* TAB 1: CLEAN MONTHLY SUMMARY, WATERFALL, EXPENSE DONUT & Z-READ PANEL */}
+          {activeTab === 'pnl' && (
+            <div className="p-4 sm:p-6 space-y-6 bg-slate-50/50">
+              <CashflowChartsSuite analytics={cashflowAnalytics} mode="financials" />
+              <MonthlyReportsPanel
+                analytics={cashflowAnalytics}
+                onCollectBalance={(ord) => setCollectOrder(ord)}
+              />
+            </div>
+          )}
+
+          {/* TAB 2: UNIFIED SHOP EXPENSES LEDGER */}
+          {activeTab === 'expenses' && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-zinc-600">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <table className="w-full text-left text-xs text-slate-600">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th scope="col" className="px-6 py-3.5">Sales Order #</th>
-                    <th scope="col" className="px-6 py-3.5">Customer / Client</th>
-                    <th scope="col" className="px-6 py-3.5">Branch</th>
-                    <th scope="col" className="px-6 py-3.5">Payment Status</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Order Amount</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Date</th>
-                    <th scope="col" className="px-6 py-3.5 text-center">Settlement</th>
+                    <th className="px-5 py-3.5">Date &amp; Source</th>
+                    <th className="px-5 py-3.5">Category</th>
+                    <th className="px-5 py-3.5">Payee / Description</th>
+                    <th className="px-5 py-3.5">Method &amp; Ref</th>
+                    <th className="px-5 py-3.5">Branch</th>
+                    <th className="px-5 py-3.5 text-right">Amount</th>
+                    <th className="px-5 py-3.5 text-center">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-200">
+                <tbody className="divide-y divide-slate-100">
                   {isLoading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
+                    Array.from({ length: 5 }).map((_, i) => (
                       <tr key={i} className="animate-pulse">
-                        <td className="px-6 py-4"><div className="h-4 w-28 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-4 w-36 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-4 w-20 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-5 w-16 rounded-full bg-zinc-200" /></td>
-                        <td className="px-6 py-4 text-right"><div className="h-4 w-20 rounded bg-zinc-200 ml-auto" /></td>
-                        <td className="px-6 py-4 text-right"><div className="h-3 w-16 rounded bg-zinc-200 ml-auto" /></td>
-                        <td className="px-6 py-4 text-center"><div className="h-4 w-16 rounded bg-zinc-200 mx-auto" /></td>
+                        <td colSpan={7} className="px-5 py-4">
+                          <div className="h-4 w-full rounded bg-slate-100" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : pagedExpenses.length > 0 ? (
+                    pagedExpenses.map((exp) => (
+                      <tr key={exp.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          <p className="font-semibold text-slate-900">{formatDate(exp.date)}</p>
+                          <span
+                            className={cn(
+                              'inline-block mt-0.5 rounded px-1.5 py-0.2 text-[10px] font-bold',
+                              exp.bucket === 'owner_draw'
+                                ? 'bg-violet-50 text-violet-700 border border-violet-200'
+                                : exp.source === 'voucher'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            )}
+                          >
+                            {exp.bucket === 'owner_draw'
+                              ? 'Owner Draw'
+                              : exp.source === 'voucher'
+                              ? 'Direct Voucher'
+                              : exp.sourceModule === 'procurement'
+                              ? 'PO / Sewer Settlement'
+                              : 'Cash Register Paid Out'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="inline-flex items-center rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-800">
+                            {exp.category}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 max-w-xs">
+                          <p className="font-bold text-slate-900 truncate">{exp.payee}</p>
+                          <p className="text-[11px] text-slate-500 truncate" title={exp.description}>
+                            {exp.description}
+                          </p>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="text-[11px] font-semibold text-slate-700">{exp.payment_method}</span>
+                          <p className="font-mono text-[10px] text-slate-400">{exp.reference_no}</p>
+                        </td>
+                        <td className="px-5 py-3.5 text-slate-600 font-medium whitespace-nowrap">
+                          {exp.branch}
+                        </td>
+                        <td className="px-5 py-3.5 text-right font-black text-rose-700 tabular-nums whitespace-nowrap">
+                          -{formatCurrency(exp.amount)}
+                        </td>
+                        <td className="px-5 py-3.5 text-center whitespace-nowrap">
+                          {exp.source === 'voucher' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteExpense(exp)}
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 hover:border-rose-200 transition"
+                              title="Remove expense voucher"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <Link
+                              href="/cash-management"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                              title="Inspect or reverse in Cash & Bank Journal"
+                            >
+                              <span>Cash Ledger</span>
+                              <ExternalLink className="h-3 w-3 text-slate-400" />
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs text-slate-500">
+                        No expenses match the selected month, bucket, or search filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              <TablePagination
+                currentPage={expensePage}
+                totalItems={filteredExpenses.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setExpensePage}
+                itemLabel="expense entries"
+                rightSlot={
+                  <span className="font-bold text-rose-700 tabular-nums">
+                    Showing Total: {formatCurrency(filteredExpenseTotal)}
+                  </span>
+                }
+              />
+            </div>
+          )}
+
+          {/* TAB 3: SALES INCOME & RECEIVABLES */}
+          {activeTab === 'income' && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-5 py-3.5">Sales Order #</th>
+                    <th className="px-5 py-3.5">Customer / Client</th>
+                    <th className="px-5 py-3.5">Branch</th>
+                    <th className="px-5 py-3.5">Payment Status</th>
+                    <th className="px-5 py-3.5 text-right">Order Amount</th>
+                    <th className="px-5 py-3.5 text-right">Date</th>
+                    <th className="px-5 py-3.5 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {isLoading ? (
+                    Array.from({ length: 5 }).map((_, i) => (
+                      <tr key={i} className="animate-pulse">
+                        <td colSpan={7} className="px-5 py-4">
+                          <div className="h-4 w-full rounded bg-slate-100" />
+                        </td>
                       </tr>
                     ))
                   ) : pagedIncome.length > 0 ? (
                     pagedIncome.map((order) => {
                       const isPaid = order.payment_status === 'Paid'
+                      const custName = order.customers?.name || order.recipient_name || 'Walk-in Customer'
                       return (
-                        <tr key={order.id} className="hover:bg-zinc-50/70 transition-colors">
-                          <td className="px-6 py-4">
-                            <span className="font-mono text-xs font-bold text-blue-700">
+                        <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="px-5 py-3.5">
+                            <Link
+                              href={`/sales?search=${encodeURIComponent(order.order_number)}`}
+                              className="font-mono text-xs font-bold text-indigo-700 hover:underline"
+                            >
                               {order.order_number}
-                            </span>
+                            </Link>
                             {order.dispatch_vehicle && (
                               <div className="mt-1">
                                 <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
                               </div>
                             )}
                           </td>
-                          <td className="px-6 py-4">
-                            <p className="font-semibold text-zinc-900 truncate">
-                              {order.customers?.name || order.recipient_name || 'Walk-in Customer'}
-                            </p>
+                          <td className="px-5 py-3.5">
+                            <Link
+                              href={`/customers?search=${encodeURIComponent(custName)}`}
+                              className="font-bold text-slate-900 hover:text-indigo-700 hover:underline truncate block max-w-[200px]"
+                            >
+                              {custName}
+                            </Link>
                             {order.fulfillment_type && (
-                              <p className="text-[10px] text-zinc-400">
-                                {order.fulfillment_type === 'walk_in' ? '🛍️ Walk-in (Cash & Carry)' :
-                                 order.fulfillment_type === 'pickup' ? '📦 Store Pickup' :
-                                 '🚚 Delivery'}
+                              <p className="text-[10px] text-slate-400">
+                                {order.fulfillment_type === 'walk_in'
+                                  ? 'Cash & Carry'
+                                  : order.fulfillment_type === 'pickup'
+                                  ? 'Store Pickup'
+                                  : 'Delivery'}
                               </p>
                             )}
                           </td>
-                          <td className="px-6 py-4 text-xs text-zinc-600">
-                            {order.branch || 'dagupan_main'}
+                          <td className="px-5 py-3.5 text-slate-600">
+                            {normalizeBranch(order.branch) === 'manila_branch' ? 'Manila Hub' : 'Dagupan Main'}
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-5 py-3.5">
                             <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              className={cn(
+                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold',
                                 isPaid
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : order.payment_status === 'Partial'
                                   ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-zinc-100 text-zinc-700'
-                              }`}
+                                  : 'bg-slate-100 text-slate-700'
+                              )}
                             >
                               {order.payment_status}
                             </span>
                           </td>
-                          <td className="px-6 py-4 text-right font-bold text-zinc-900">
-                            <span className={isPaid ? 'text-emerald-700' : 'text-zinc-800'}>
+                          <td className="px-5 py-3.5 text-right font-black tabular-nums">
+                            <span className={isPaid ? 'text-emerald-700' : 'text-slate-900'}>
                               +{formatCurrency(order.total_amount)}
                             </span>
                           </td>
-                          <td className="px-6 py-4 text-right text-xs text-zinc-500">
+                          <td className="px-5 py-3.5 text-right text-slate-500 whitespace-nowrap">
                             {formatDate(order.created_at)}
                           </td>
-                          <td className="px-6 py-4 text-center">
+                          <td className="px-5 py-3.5 text-center whitespace-nowrap">
                             {!isPaid && order.order_type !== 'quotation' ? (
                               <button
                                 type="button"
@@ -631,7 +847,12 @@ export default function FinancialsView() {
                                 Collect
                               </button>
                             ) : (
-                              <span className="text-[11px] text-zinc-400">—</span>
+                              <Link
+                                href={`/sales?search=${encodeURIComponent(order.order_number)}`}
+                                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                              >
+                                View Order
+                              </Link>
                             )}
                           </td>
                         </tr>
@@ -639,8 +860,8 @@ export default function FinancialsView() {
                     })
                   ) : (
                     <tr>
-                      <td colSpan={7} className="px-6 py-12 text-center text-xs text-zinc-500">
-                        No sales order transactions found.
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs text-slate-500">
+                        No sales orders found for this period &amp; branch.
                       </td>
                     </tr>
                   )}
@@ -653,256 +874,22 @@ export default function FinancialsView() {
                 onPageChange={setIncomePage}
                 itemLabel="sales orders"
                 rightSlot={
-                  <span className="font-semibold text-emerald-700">
-                    Total Realized: {formatCurrency(metrics.grossRevenue)}
+                  <span className="font-bold text-emerald-700">
+                    Period Collected Revenue: {formatCurrency(cashflowAnalytics.kpis.storeRevenue)}
                   </span>
                 }
               />
-            </div>
-          )}
-
-          {/* TAB 2: EXPENSES TABLE */}
-          {activeTab === 'expenses' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-zinc-600">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  <tr>
-                    <th scope="col" className="px-6 py-3.5">Category</th>
-                    <th scope="col" className="px-6 py-3.5">Description</th>
-                    <th scope="col" className="px-6 py-3.5">Payment Method</th>
-                    <th scope="col" className="px-6 py-3.5">Ref No.</th>
-                    <th scope="col" className="px-6 py-3.5">Branch</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Amount</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Date</th>
-                    <th scope="col" className="px-6 py-3.5 text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-200">
-                  {isLoading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <tr key={i} className="animate-pulse">
-                        <td className="px-6 py-4"><div className="h-4 w-24 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-4 w-40 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-4 w-20 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-4 w-20 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4"><div className="h-4 w-20 rounded bg-zinc-200" /></td>
-                        <td className="px-6 py-4 text-right"><div className="h-4 w-20 rounded bg-zinc-200 ml-auto" /></td>
-                        <td className="px-6 py-4 text-right"><div className="h-3 w-16 rounded bg-zinc-200 ml-auto" /></td>
-                        <td className="px-6 py-4 text-center"><div className="h-6 w-8 rounded bg-zinc-200 mx-auto" /></td>
-                      </tr>
-                    ))
-                  ) : pagedExpenses.length > 0 ? (
-                    pagedExpenses.map((exp) => (
-                      <tr key={exp.id} className="hover:bg-zinc-50/70 transition-colors">
-                        <td className="px-6 py-4">
-                          <span className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-800">
-                            {exp.category}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 font-medium text-zinc-900 max-w-xs truncate">
-                          {exp.description}
-                        </td>
-                        <td className="px-6 py-4 text-xs text-zinc-600">
-                          {exp.payment_method}
-                        </td>
-                        <td className="px-6 py-4 font-mono text-xs text-zinc-500">
-                          {exp.reference_no || '—'}
-                        </td>
-                        <td className="px-6 py-4 text-xs text-zinc-600">
-                          {exp.branch || 'Main Branch'}
-                        </td>
-                        <td className="px-6 py-4 text-right font-bold text-rose-700">
-                          -{formatCurrency(exp.amount)}
-                        </td>
-                        <td className="px-6 py-4 text-right text-xs text-zinc-500">
-                          {formatDate(exp.date)}
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteExpense(exp.id, exp.description)}
-                            className="rounded p-1 text-zinc-400 hover:text-rose-600 hover:bg-zinc-100 transition"
-                            title="Remove expense"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-xs text-zinc-500">
-                        No expenses recorded matching the criteria.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-              <TablePagination
-                currentPage={expensePage}
-                totalItems={filteredExpenses.length}
-                pageSize={PAGE_SIZE}
-                onPageChange={setExpensePage}
-                itemLabel="expense items"
-                rightSlot={
-                  <span className="font-semibold text-rose-700">
-                    Total Disbursed: {formatCurrency(metrics.totalExpenses)}
-                  </span>
-                }
-              />
-            </div>
-          )}
-
-          {/* TAB 3: P&L, AI ADVISOR & VISUAL REPORTS */}
-          {activeTab === 'pnl' && (
-            <div className="p-4 sm:p-6 space-y-8 bg-slate-50/50">
-              <MonthlyFilterBar
-                filter={analyticsFilter}
-                monthOptions={cashflowAnalytics.monthOptions}
-                onChange={(next) => {
-                  if (next.selectedMonth !== analyticsFilter.selectedMonth) {
-                    setHasManualMonthSelect(true)
-                  }
-                  setAnalyticsFilter(next)
-                }}
-                onPrintReport={() => window.print()}
-              />
-
-              <CashflowChartsSuite analytics={cashflowAnalytics} mode="financials" />
-
-              <MonthlyReportsPanel
-                analytics={cashflowAnalytics}
-                onCollectBalance={(ord) => setCollectOrder(ord)}
-              />
-
-              {/* AI Business Health Evaluator & Interactive Charts */}
-              <FinancialsChartsAndAdvisor
-                grossRevenue={metrics.grossRevenue}
-                totalExpenses={metrics.totalExpenses}
-                accountsReceivable={metrics.accountsReceivable}
-                salesOrders={salesOrders}
-                expenses={expenses}
-                posSalesTotal={metrics.posSalesTotal}
-              />
-
-              {/* Statement Summary Card */}
-              <div className="max-w-3xl mx-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm space-y-6">
-                <div>
-                  <h2 className="text-base font-bold text-zinc-900">
-                    Profit & Loss Statement Summary
-                  </h2>
-                  <p className="text-xs text-zinc-500">
-                    Operating cash flow comparing realized revenue against operational expenditures.
-                  </p>
-                </div>
-
-                <div className="space-y-3 divide-y divide-zinc-100 text-sm">
-                  <div className="flex items-center justify-between pt-2">
-                    <span className="font-semibold text-zinc-700">Gross Realized Revenue</span>
-                    <span className="font-bold text-emerald-700">
-                      +{formatCurrency(metrics.grossRevenue)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3">
-                    <span className="font-semibold text-zinc-700">Total Operating Expenses</span>
-                    <span className="font-bold text-rose-700">
-                      -{formatCurrency(metrics.totalExpenses)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-4 border-t-2 border-zinc-300">
-                    <div>
-                      <span className="text-base font-bold text-zinc-900">Net Operating Profit</span>
-                      <p className="text-xs text-zinc-500">
-                        {metrics.grossRevenue >= metrics.totalExpenses ? 'Net Gain' : 'Net Deficit'}
-                      </p>
-                    </div>
-                    <span
-                      className={`text-xl font-bold ${
-                        metrics.grossRevenue >= metrics.totalExpenses
-                          ? 'text-emerald-700'
-                          : 'text-rose-700'
-                      }`}
-                    >
-                      {formatCurrency(metrics.grossRevenue - metrics.totalExpenses)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3 bg-zinc-50 p-3 rounded-lg border border-zinc-200">
-                    <div>
-                      <span className="text-xs font-semibold text-zinc-700">
-                        Uncollected Accounts Receivable
-                      </span>
-                      <p className="text-[11px] text-zinc-500">
-                        Outstanding client orders awaiting collection
-                      </p>
-                    </div>
-                    <span className="text-sm font-bold text-amber-700">
-                      {formatCurrency(metrics.accountsReceivable)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Progress bar comparison */}
-                <div>
-                  <div className="flex justify-between text-xs font-semibold text-zinc-600 mb-1.5">
-                    <span>Revenue vs. Expense Ratio</span>
-                    <span>
-                      {metrics.grossRevenue + metrics.totalExpenses > 0
-                        ? `${Math.round(
-                            (metrics.grossRevenue /
-                              (metrics.grossRevenue + metrics.totalExpenses)) *
-                              100
-                          )}% Revenue / ${Math.round(
-                            (metrics.totalExpenses /
-                              (metrics.grossRevenue + metrics.totalExpenses)) *
-                              100
-                          )}% Expenses`
-                        : '0% / 0%'}
-                    </span>
-                  </div>
-                  <div className="h-3 w-full overflow-hidden rounded-full bg-zinc-100 flex">
-                    <div
-                      className="bg-emerald-500 transition-all duration-500"
-                      style={{
-                        width: `${
-                          metrics.grossRevenue + metrics.totalExpenses > 0
-                            ? (metrics.grossRevenue /
-                                (metrics.grossRevenue + metrics.totalExpenses)) *
-                              100
-                            : 50
-                        }%`,
-                      }}
-                    />
-                    <div
-                      className="bg-rose-500 transition-all duration-500"
-                      style={{
-                        width: `${
-                          metrics.grossRevenue + metrics.totalExpenses > 0
-                            ? (metrics.totalExpenses /
-                                (metrics.grossRevenue + metrics.totalExpenses)) *
-                              100
-                            : 50
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Record Expense Modal */}
       <ExpenseFormModal
         isOpen={isExpenseModalOpen}
         onClose={() => setIsExpenseModalOpen(false)}
         onSuccess={handleExpenseCreated}
       />
 
-      {/* Collect AR Balance Modal */}
       <CollectBalanceModal
         isOpen={!!collectOrder}
         order={collectOrder}
@@ -912,4 +899,3 @@ export default function FinancialsView() {
     </DashboardShell>
   )
 }
-

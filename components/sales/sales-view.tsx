@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import DashboardShell from '@/components/dashboard-shell'
 import SalesSummaryCards from './sales-summary-cards'
 import OrderFormModal from './order-form-modal'
-import OrderDetailModal from './order-detail-modal'
+import OrderDetailModal, { type LinkedJobSummary } from './order-detail-modal'
 import { createClient } from '@/lib/supabase/client'
 import { Customer } from '@/types/customer'
 import { SalesOrder, OrderStatus, PaymentStatus } from '@/types/sales'
@@ -43,6 +43,7 @@ export default function SalesView() {
   const searchParams = useSearchParams()
   const [orders, setOrders] = useState<SalesOrder[]>([])
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [jobByOrderId, setJobByOrderId] = useState<Record<string, LinkedJobSummary>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -58,10 +59,29 @@ export default function SalesView() {
   const [pendingDeleteOrder, setPendingDeleteOrder] = useState<SalesOrder | null>(null)
   const [isPending, startTransition] = useTransition()
 
-  // URL query params: e.g. /sales?new=true
+  // URL query params: /sales?new=true, ?search=..., ?status=..., ?payment=...
   useEffect(() => {
     if (searchParams.get('new') === 'true') {
       setIsModalOpen(true)
+    }
+    const qParam = searchParams.get('search')
+    if (qParam) {
+      setSearchQuery(qParam)
+      setCurrentPage(1)
+    }
+    const statusParam = searchParams.get('status')
+    if (statusParam) {
+      if (statusParam === 'Pending' || statusParam === 'Partial' || statusParam === 'Overdue') {
+        setPaymentFilter(statusParam)
+      } else {
+        setStatusFilter(statusParam)
+      }
+      setCurrentPage(1)
+    }
+    const payParam = searchParams.get('payment')
+    if (payParam) {
+      setPaymentFilter(payParam)
+      setCurrentPage(1)
     }
   }, [searchParams])
 
@@ -94,6 +114,24 @@ export default function SalesView() {
 
       setOrders((ordersData as SalesOrder[]) || [])
       setCustomers((customersData as Customer[]) || [])
+
+      // Fetch linked Print Shop Job Orders for 1-click cross-module badges
+      const { data: linkedJobsData } = await supabase
+        .from('job_orders')
+        .select('id, job_number, stage_status, sales_order_id')
+        .not('sales_order_id', 'is', null)
+
+      const jobMap: Record<string, LinkedJobSummary> = {}
+      for (const j of linkedJobsData || []) {
+        if (j.sales_order_id) {
+          jobMap[j.sales_order_id] = {
+            id: j.id,
+            job_number: j.job_number,
+            stage_status: j.stage_status,
+          }
+        }
+      }
+      setJobByOrderId(jobMap)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch sales data.'
       setFetchError(msg)
@@ -239,20 +277,25 @@ export default function SalesView() {
       const now = new Date()
       const jobNo = `JO-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`
       const itemsText = (order.items || [])
-        .map((it) => `${it.quantity}x ${it.item_name}`)
-        .join(', ')
+        .map((it) => `${it.quantity}× ${it.item_name}`)
+        .join(' · ')
+      const targetBranch = order.branch?.toLowerCase().includes('manila') ? 'manila_branch' : 'dagupan_main'
+      const deadlineStr = (order.pickup_date || order.due_date || new Date(Date.now() + 2 * 86400000).toISOString()).split('T')[0]
 
       const { error: joError } = await supabase.from('job_orders').insert({
         job_number: jobNo,
         sales_order_id: order.id,
-        customer_name: order.customers?.name || order.recipient_name || 'Walk-in Customer',
-        production_area: 'Sublimation',
-        stage_status: 'Design',
+        branch_id: targetBranch,
+        production_area: 'Sublimation & Apparel',
+        stage_status: 'Queued',
         priority: 'Normal',
-        due_date: order.pickup_date || order.due_date || null,
+        deadline: deadlineStr,
         dispatch_vehicle: order.dispatch_vehicle || null,
-        estimated_cost: order.estimated_cost || 0,
-        notes: itemsText ? `From ${order.order_number}: ${itemsText}` : `From ${order.order_number}`,
+        material_cost: 0,
+        sewer_cost: 0,
+        estimated_cost: Number(order.estimated_cost) || 0,
+        specifications: itemsText || order.customer_notes || `Order ${order.order_number}`,
+        notes: `Linked from ${order.order_number} (${order.customers?.name || order.recipient_name || 'Customer'})`,
       })
       if (joError) throw joError
 
@@ -261,7 +304,7 @@ export default function SalesView() {
         .update({ order_status: 'In_Production', fulfillment_status: 'in_production' })
         .eq('id', order.id)
 
-      toast.success(`Created Production Job ${jobNo} from ${order.order_number}!`)
+      toast.success(`Print Ticket ${jobNo} created on the Shop Floor Board!`)
       await loadData()
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to create job order')
@@ -715,6 +758,15 @@ export default function SalesView() {
                             {order.dispatch_vehicle && (
                               <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
                             )}
+                            {jobByOrderId[order.id] && (
+                              <Link
+                                href={`/production?search=${encodeURIComponent(jobByOrderId[order.id].job_number)}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-100"
+                              >
+                                {jobByOrderId[order.id].job_number} · {jobByOrderId[order.id].stage_status.replace(/_/g, ' ')}
+                              </Link>
+                            )}
                           </div>
                         </td>
 
@@ -864,6 +916,7 @@ export default function SalesView() {
       {/* Order Detail Modal */}
       <OrderDetailModal
         order={selectedOrder}
+        linkedJob={selectedOrder ? jobByOrderId[selectedOrder.id] || null : null}
         onClose={() => setSelectedOrder(null)}
         onEdit={(ord) => handleEditOrder(ord)}
         onDelete={(ord) => handleDeleteOrder(ord)}

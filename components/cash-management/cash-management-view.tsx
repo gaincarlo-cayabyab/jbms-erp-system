@@ -29,7 +29,6 @@ import PayoutSlipModal from './payout-slip-modal'
 import CsvImportModal from './csv-import-modal'
 import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
 import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
-import MonthlyReportsPanel from '@/components/analytics/MonthlyReportsPanel'
 import TablePagination from '@/components/ui/table-pagination'
 import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
@@ -950,7 +949,7 @@ export default function CashManagementView() {
                 }`}
               >
                 <BarChart3 className="h-4 w-4 text-violet-600" />
-                <span>Analytics & Monthly Z-Read</span>
+                <span>Container &amp; Register Charts</span>
               </button>
             </div>
           </div>
@@ -1548,6 +1547,25 @@ export default function CashManagementView() {
                               >
                                 {tx.transaction_no}
                               </span>
+                              {tx.reference_no && (
+                                <div className="mt-0.5">
+                                  {tx.source_module === 'procurement' ? (
+                                    <Link
+                                      href={`/purchasing?search=${encodeURIComponent(tx.reference_no)}`}
+                                      className="text-[10px] font-mono text-indigo-600 hover:underline"
+                                    >
+                                      PO: {tx.reference_no} →
+                                    </Link>
+                                  ) : tx.sales_order_id ? (
+                                    <Link
+                                      href={`/sales?search=${encodeURIComponent(tx.reference_no)}`}
+                                      className="text-[10px] font-mono text-blue-600 hover:underline"
+                                    >
+                                      Order: {tx.reference_no} →
+                                    </Link>
+                                  ) : null}
+                                </div>
+                              )}
                             </td>
 
                             {/* Date / Time */}
@@ -1815,9 +1833,34 @@ export default function CashManagementView() {
             </div>
           )}
 
-          {/* ── TAB 5: MONTHLY ANALYTICS & Z-READ REPORTS ───────────────────── */}
+          {/* ── TAB 5: CONTAINER LIQUIDITY & SHIFT VARIANCE CHARTS ─────────── */}
           {activeTab === 'analytics' && (
             <div className="p-4 sm:p-6 space-y-6 bg-slate-50/60">
+              <div className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/80 via-white to-teal-50/80 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-wider text-indigo-900">
+                    Register &amp; Vault Analytics
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Looking for the full Monthly Income Statement, Expenses Ledger, Sewer Payouts, or Unpaid AR? Open Profit &amp; Monthly Summary.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    href="/financials"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-700 transition shadow-2xs"
+                  >
+                    <span>Open Profit &amp; Monthly Summary →</span>
+                  </Link>
+                  <Link
+                    href="/reports"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition"
+                  >
+                    <span>AI Reports</span>
+                  </Link>
+                </div>
+              </div>
+
               <MonthlyFilterBar
                 filter={analyticsFilter}
                 monthOptions={cashflowAnalytics.monthOptions}
@@ -1832,7 +1875,6 @@ export default function CashManagementView() {
                 onPrintReport={() => window.print()}
               />
               <CashflowChartsSuite analytics={cashflowAnalytics} mode="cash" />
-              <MonthlyReportsPanel analytics={cashflowAnalytics} />
             </div>
           )}
         </div>

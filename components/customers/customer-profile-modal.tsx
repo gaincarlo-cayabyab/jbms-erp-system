@@ -389,6 +389,12 @@ export default function CustomerProfileModal({
 
             <div className="flex items-center gap-2 shrink-0">
               <Link
+                href="/sales?new=true"
+                className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition"
+              >
+                <span>Draft Order</span>
+              </Link>
+              <Link
                 href="/pos"
                 onClick={() => requestAppFullscreen()}
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs transition"
@@ -696,7 +702,12 @@ export default function CustomerProfileModal({
                                   year: 'numeric',
                                 })}
                               </p>
-                              <p className="font-mono text-[10px] text-indigo-700 mt-0.5">{ord.order_number}</p>
+                              <Link
+                                href={`/sales?search=${encodeURIComponent(ord.order_number)}`}
+                                className="font-mono text-[10px] font-bold text-indigo-700 hover:underline mt-0.5 block"
+                              >
+                                {ord.order_number} →
+                              </Link>
                               {ord.tracking_number && (
                                 <p className="font-mono text-[10px] text-slate-400">Rcpt: {ord.tracking_number}</p>
                               )}

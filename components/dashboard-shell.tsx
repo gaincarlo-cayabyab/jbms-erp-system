@@ -36,7 +36,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/transfers': 'Branch Stock Transfers',
   '/purchasing': 'Suppliers & Transfers',
   '/cash-management': 'Cash & Bank',
-  '/financials': 'Profit & Reports',
+  '/financials': 'Profit & Monthly Summary',
   '/reports': 'Business Reports',
   '/audit': 'Activity History',
   '/help': 'Help Guide',

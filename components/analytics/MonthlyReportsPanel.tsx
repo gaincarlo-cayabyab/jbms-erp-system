@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { FileSpreadsheet, Printer, CheckCircle2, AlertTriangle, Users, DollarSign } from 'lucide-react'
 import type { MonthlyCashflowAnalytics } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
@@ -284,7 +285,12 @@ export default function MonthlyReportsPanel({
                 subcontractorLedger.map((s) => (
                   <div key={s.payee} className="flex items-center justify-between px-4 py-2.5 text-xs">
                     <div>
-                      <p className="font-bold text-slate-900">{s.payee}</p>
+                      <Link
+                        href={`/purchasing?type=subcon&search=${encodeURIComponent(s.payee)}`}
+                        className="font-bold text-indigo-700 hover:underline"
+                      >
+                        {s.payee} →
+                      </Link>
                       <p className="text-[10px] text-slate-400">{s.count} payment(s) · Last: {s.lastDate}</p>
                     </div>
                     <span className="font-black text-rose-700 tabular-nums">{PHP(s.amount)}</span>
@@ -343,9 +349,25 @@ export default function MonthlyReportsPanel({
                     : Math.max(0, Number(o.total_amount) - Number(o.amount_paid || 0))
                   return (
                     <tr key={o.id} className="hover:bg-amber-50/40">
-                      <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{o.order_number}</td>
+                      <td className="px-4 py-2.5 font-mono font-bold">
+                        <Link
+                          href={`/sales?search=${encodeURIComponent(o.order_number)}`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {o.order_number}
+                        </Link>
+                      </td>
                       <td className="px-4 py-2.5 font-semibold text-slate-800">
-                        {o.customers?.name || o.recipient_name || 'Client'}
+                        {o.customers?.name || o.recipient_name ? (
+                          <Link
+                            href={`/customers?search=${encodeURIComponent(o.customers?.name || o.recipient_name || '')}`}
+                            className="hover:text-indigo-700 hover:underline"
+                          >
+                            {o.customers?.name || o.recipient_name}
+                          </Link>
+                        ) : (
+                          'Client'
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-slate-500">{new Date(o.created_at).toLocaleDateString()}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{PHP(Number(o.total_amount) || 0)}</td>

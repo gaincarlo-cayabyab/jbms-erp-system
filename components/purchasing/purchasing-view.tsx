@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useBranch } from '@/lib/branch-context'
 import { toast } from 'sonner'
@@ -72,6 +74,7 @@ const STATUS_BADGE: Record<PurchaseOrderStatus, string> = {
 
 export default function PurchasingView() {
   const { activeBranchId } = useBranch()
+  const searchParams = useSearchParams()
   const defaultBranch = activeBranchId === 'manila_branch' ? 'manila_branch' : 'dagupan_main'
 
   const [activeTab, setActiveTab] = useState<'pos' | 'sewers' | 'suppliers' | 'transfers'>('pos')
@@ -121,7 +124,7 @@ export default function PurchasingView() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const [supRes, poRes, prodRes] = await Promise.all([
+      const [supRes, poRes, p1Res, p2Res, p3Res] = await Promise.all([
         supabase.from('suppliers').select('*').eq('is_active', true).order('name', { ascending: true }),
         supabase
           .from('purchase_orders')
@@ -133,11 +136,25 @@ export default function PurchasingView() {
           .select('id, sku, item_name, cost_price')
           .order('item_name', { ascending: true })
           .range(0, 999),
+        supabase
+          .from('products_and_inventory')
+          .select('id, sku, item_name, cost_price')
+          .order('item_name', { ascending: true })
+          .range(1000, 1999),
+        supabase
+          .from('products_and_inventory')
+          .select('id, sku, item_name, cost_price')
+          .order('item_name', { ascending: true })
+          .range(2000, 2999),
       ])
 
       if (supRes.data) setSuppliers(supRes.data as Supplier[])
       if (poRes.data) setPurchaseOrders(poRes.data as PurchaseOrder[])
-      if (prodRes.data) setCatalog(prodRes.data as CatalogMini[])
+      setCatalog([
+        ...((p1Res.data as CatalogMini[]) || []),
+        ...((p2Res.data as CatalogMini[]) || []),
+        ...((p3Res.data as CatalogMini[]) || []),
+      ])
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed loading purchasing data')
     } finally {
@@ -152,6 +169,38 @@ export default function PurchasingView() {
   useEffect(() => {
     setPoBranch(defaultBranch)
   }, [defaultBranch])
+
+  // Handle cross-module deep links: ?restockSku=..., ?type=subcon, ?search=...
+  useEffect(() => {
+    const qParam = searchParams.get('search')
+    if (qParam) setSearchQuery(qParam)
+    const typeParam = searchParams.get('type')
+    if (typeParam === 'subcon') {
+      setActiveTab('sewers')
+    }
+    const restockSku = searchParams.get('restockSku')
+    if (restockSku && catalog.length > 0) {
+      const match = catalog.find((c) => c.sku.toLowerCase() === restockSku.toLowerCase())
+      if (match) {
+        setPoType('inventory_restock')
+        setPoSupplierId('')
+        setPoSupplierName('')
+        setPoBranch(defaultBranch)
+        setPoExpectedDate(new Date().toISOString().split('T')[0])
+        setPoItems([
+          {
+            id: String(Date.now()),
+            product_id: match.id,
+            sku: match.sku,
+            item_name: match.item_name,
+            quantity_ordered: 20,
+            unit_cost: Number(match.cost_price) || 0,
+          },
+        ])
+        setCreatePoOpen(true)
+      }
+    }
+  }, [searchParams, catalog, defaultBranch])
 
   const filteredPOs = useMemo(() => {
     return purchaseOrders.filter((po) => {
@@ -432,6 +481,13 @@ export default function PurchasingView() {
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
             <span>Refresh</span>
           </button>
+
+          <Link
+            href="/inventory"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100"
+          >
+            <span>Stock Catalog →</span>
+          </Link>
 
           <button
             type="button"
