@@ -26,6 +26,14 @@ import { createClient } from '@/lib/supabase/client'
 import ManagerPinModal from '@/components/ui/manager-pin-modal'
 import DrawerCashInOutModal from './drawer-cash-in-out-modal'
 import PayoutSlipModal from './payout-slip-modal'
+import CsvImportModal from './csv-import-modal'
+import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
+import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
+import MonthlyReportsPanel from '@/components/analytics/MonthlyReportsPanel'
+import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
+import type { SalesOrder } from '@/types/sales'
+import type { Expense } from '@/types/financials'
+import type { PayrollRecord } from '@/types/payroll'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import {
   Wallet,
@@ -37,6 +45,8 @@ import {
   Search,
   Filter,
   Download,
+  Upload,
+  BarChart3,
   Building2,
   Landmark,
   Receipt,
@@ -83,6 +93,9 @@ export default function CashManagementView() {
   const [categories, setCategories] = useState<CashCategory[]>([])
   const [transactions, setTransactions] = useState<CashTransaction[]>([])
   const [reconciliations, setReconciliations] = useState<CashReconciliation[]>([])
+  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
+  const [expenses, setExpenses] = useState<Expense[]>([])
+  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([])
   const [summary, setSummary] = useState<CashSummaryStats>({
     totalCashBalance: 0,
     dailyInflows: 0,
@@ -90,10 +103,31 @@ export default function CashManagementView() {
     netCashFlow: 0,
   })
 
-  // Tabs: 'accounts' | 'journal' | 'safedrops' | 'reconciliations'
-  const [activeTab, setActiveTab] = useState<'accounts' | 'journal' | 'safedrops' | 'reconciliations'>('accounts')
+  // Tabs: 'accounts' | 'journal' | 'safedrops' | 'reconciliations' | 'analytics'
+  const [activeTab, setActiveTab] = useState<'accounts' | 'journal' | 'safedrops' | 'reconciliations' | 'analytics'>('accounts')
+
+  // Monthly Analytics Filter
+  const [analyticsFilter, setAnalyticsFilter] = useState<AnalyticsFilter>({
+    branchId: activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main',
+    periodMode: 'month',
+    selectedMonth: new Date().toISOString().slice(0, 7),
+  })
+  const [hasManualMonthSelect, setHasManualMonthSelect] = useState(false)
+
+  useEffect(() => {
+    setAnalyticsFilter((prev) => ({
+      ...prev,
+      branchId:
+        selectedBranch === 'all'
+          ? 'all'
+          : selectedBranch.toLowerCase().includes('manila')
+          ? 'manila_branch'
+          : 'dagupan_main',
+    }))
+  }, [selectedBranch])
 
   // Modals
+  const [csvImportOpen, setCsvImportOpen] = useState(false)
   const [inflowModalOpen, setInflowModalOpen] = useState(false)
   const [outflowModalOpen, setOutflowModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
@@ -223,10 +257,10 @@ export default function CashManagementView() {
         .select(`
           *,
           cash_accounts (id, account_name, branch_id, account_type),
-          cash_categories (id, category_name, flow_type)
+          cash_categories (id, category_name, flow_type, accounting_bucket)
         `)
         .order('created_at', { ascending: false })
-        .limit(200)
+        .limit(1000)
 
       if (normalizedBranch) {
         txQuery = txQuery.eq('branch_id', normalizedBranch)
@@ -239,7 +273,7 @@ export default function CashManagementView() {
           cash_accounts (id, account_name, branch_id)
         `)
         .order('created_at', { ascending: false })
-        .limit(50)
+        .limit(100)
 
       if (normalizedBranch) {
         recsQuery = recsQuery.eq('branch_id', normalizedBranch)
@@ -258,13 +292,42 @@ export default function CashManagementView() {
         todayStatsQuery = todayStatsQuery.eq('branch_id', normalizedBranch)
       }
 
-      // Execute all 5 queries simultaneously in parallel via browser PostgREST (~150ms total)
-      const [accsRes, catsRes, txsRes, recsRes, todayRes] = await Promise.all([
+      let salesQuery = supabase
+        .from('sales_orders')
+        .select('*, customers(*), items:sales_order_items(*)')
+        .order('created_at', { ascending: false })
+        .limit(1000)
+
+      if (normalizedBranch) {
+        salesQuery = salesQuery.eq('branch', normalizedBranch === 'manila_branch' ? 'manila_branch' : 'dagupan_main')
+      }
+
+      let expensesQuery = supabase
+        .from('expenses')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500)
+
+      if (normalizedBranch) {
+        expensesQuery = expensesQuery.eq('branch', normalizedBranch)
+      }
+
+      const payrollQuery = supabase
+        .from('payroll_records')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300)
+
+      // Execute parallel PostgREST queries directly against Supabase
+      const [accsRes, catsRes, txsRes, recsRes, todayRes, salesRes, expRes, payRes] = await Promise.all([
         accountsQuery,
         categoriesQuery,
         txQuery,
         recsQuery,
         todayStatsQuery,
+        salesQuery,
+        expensesQuery,
+        payrollQuery,
       ])
 
       if (accsRes.error) throw accsRes.error
@@ -276,6 +339,21 @@ export default function CashManagementView() {
       const txs = (txsRes.data || []) as CashTransaction[]
       const recs = (recsRes.data || []) as CashReconciliation[]
       const todayTxs = todayRes.data || []
+      const soList = (salesRes.data || []) as SalesOrder[]
+      const expList = (expRes.data || []) as Expense[]
+      const payList = (payRes.data || []) as PayrollRecord[]
+
+      // Auto-select latest populated month when current month has no records yet
+      if (!hasManualMonthSelect && txs.length > 0) {
+        const curYm = analyticsFilter.selectedMonth
+        const hasInCurMonth = txs.some((t) => (t.created_at || '').startsWith(curYm))
+        if (!hasInCurMonth) {
+          const latestYm = txs[0].created_at?.slice(0, 7)
+          if (latestYm && latestYm !== curYm) {
+            setAnalyticsFilter((prev) => ({ ...prev, selectedMonth: latestYm }))
+          }
+        }
+      }
 
       // Calculate total liquid cash balance
       const totalCashBalance = accs.reduce(
@@ -295,6 +373,9 @@ export default function CashManagementView() {
       setAccounts(accs)
       setCategories(cats)
       setTransactions(txs)
+      setSalesOrders(soList)
+      setExpenses(expList)
+      setPayrollRecords(payList)
       setSummary({
         totalCashBalance,
         dailyInflows,
@@ -309,7 +390,7 @@ export default function CashManagementView() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [selectedBranch])
+  }, [selectedBranch, hasManualMonthSelect, analyticsFilter.selectedMonth])
 
   useEffect(() => {
     loadData()
@@ -345,6 +426,18 @@ export default function CashManagementView() {
   const reserveContainers = useMemo(() => {
     return accounts.filter((a) => a.account_type !== 'cash_drawer')
   }, [accounts])
+
+  const cashflowAnalytics = useMemo(() => {
+    return buildMonthlyCashflowAnalytics({
+      transactions,
+      accounts,
+      reconciliations,
+      salesOrders,
+      expenses,
+      payrollRecords,
+      filter: analyticsFilter,
+    })
+  }, [transactions, accounts, reconciliations, salesOrders, expenses, payrollRecords, analyticsFilter])
 
   // Pending Safe Drops
   const pendingSafeDrops = useMemo(() => {
@@ -638,6 +731,19 @@ export default function CashManagementView() {
             </button>
 
             {/* Secondary Utilities */}
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.keyClick()
+                setCsvImportOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100 active:scale-95 transition"
+              title="Import MultiPrint / POS Cashflow CSV"
+            >
+              <Upload className="h-3.5 w-3.5 text-emerald-700" />
+              <span>Import CSV</span>
+            </button>
+
             <Link
               href="/pos"
               onClick={() => {
@@ -827,6 +933,22 @@ export default function CashManagementView() {
               >
                 <Scale className="h-4 w-4 text-blue-600" />
                 <span>Shift Balancing Logs</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.keyClick()
+                  setActiveTab('analytics')
+                }}
+                className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+                  activeTab === 'analytics'
+                    ? 'border-violet-600 text-violet-700'
+                    : 'border-transparent text-zinc-500 hover:text-zinc-800'
+                }`}
+              >
+                <BarChart3 className="h-4 w-4 text-violet-600" />
+                <span>Analytics & Monthly Z-Read</span>
               </button>
             </div>
           </div>
@@ -1676,6 +1798,27 @@ export default function CashManagementView() {
               </div>
             </div>
           )}
+
+          {/* ── TAB 5: MONTHLY ANALYTICS & Z-READ REPORTS ───────────────────── */}
+          {activeTab === 'analytics' && (
+            <div className="p-4 sm:p-6 space-y-6 bg-slate-50/60">
+              <MonthlyFilterBar
+                filter={analyticsFilter}
+                monthOptions={cashflowAnalytics.monthOptions}
+                canSwitchBranch={false}
+                onChange={(next) => {
+                  if (next.selectedMonth !== analyticsFilter.selectedMonth) {
+                    setHasManualMonthSelect(true)
+                  }
+                  setAnalyticsFilter(next)
+                }}
+                onExportCsv={exportJournalCSV}
+                onPrintReport={() => window.print()}
+              />
+              <CashflowChartsSuite analytics={cashflowAnalytics} mode="cash" />
+              <MonthlyReportsPanel analytics={cashflowAnalytics} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -1808,6 +1951,15 @@ export default function CashManagementView() {
         branchId={selectedBranch}
         transactions={transactions}
         onClose={() => setPayoutSlipModalOpen(false)}
+      />
+
+      {/* CSV Importer Modal */}
+      <CsvImportModal
+        isOpen={csvImportOpen}
+        branchId={selectedBranch === 'all' ? 'dagupan_main' : selectedBranch}
+        drawerAccountId={posDrawers[0]?.id}
+        onClose={() => setCsvImportOpen(false)}
+        onSuccess={() => loadData(true)}
       />
     </DashboardShell>
   )

@@ -1,0 +1,490 @@
+import type { AccountingBucket } from '@/types/cash'
+
+export interface ParsedDrawerEntry {
+  rowIndex: number
+  date: string        // YYYY-MM-DD
+  rawDate: string     // DD/MM/YYYY
+  time: string        // HH:mm:ss
+  isoTimestamp: string
+  amount: number      // signed amount from CSV
+  summary: string     // 'Cash In' | 'Cash Out'
+  notes: string
+  staff: string
+  entryKind: 'opening_balance' | 'closing_balance' | 'transaction'
+  categoryName: string
+  accountingBucket: AccountingBucket
+  flowType: 'inflow' | 'outflow'
+  dispatchVehicle?: string | null
+  extractedStaff?: string | null
+  sourceModule: 'pos' | 'payroll' | 'procurement' | 'opex' | 'transfer' | 'manual'
+}
+
+export interface ParsedPosReceipt {
+  rowIndex: number
+  date: string        // YYYY-MM-DD
+  rawDate: string     // DD/MM/YYYY
+  time: string
+  isoTimestamp: string
+  receiptNo: string
+  cashAmount: number
+  summary: string
+  voided: boolean
+  isDownpayment: boolean
+  productBucket:
+    | 'polydex_fabrics'
+    | 'apparel'
+    | 'kyo_vinyl_tarps'
+    | 'sublimation_supplies'
+    | 'downpayment_balance'
+    | 'other'
+}
+
+export interface DailyZReadSummary {
+  date: string
+  rawDate: string
+  receiptCount: number
+  voidedCount: number
+  openingBalance: number
+  posSales: number
+  otherCashIn: number
+  bankTransfersIn: number
+  bankDepositsOut: number
+  operatingOutflows: number
+  ownerDraws: number
+  reversalsAndVariance: number
+  expectedEnding: number
+  actualEnding: number
+  variance: number
+  staffLabel: string
+}
+
+export interface ParsedCashCsvResult {
+  dateRangeLabel: string
+  drawerEntries: ParsedDrawerEntry[]
+  posReceipts: ParsedPosReceipt[]
+  dailySummaries: DailyZReadSummary[]
+  totals: {
+    validReceiptsCount: number
+    voidedReceiptsCount: number
+    posSalesTotal: number
+    otherCashInTotal: number
+    operatingOutflowsTotal: number
+    bankDepositsOutTotal: number
+    bankWithdrawalsInTotal: number
+    bankNetOutTotal: number
+    ownerDrawsTotal: number
+    netOperatingCashflow: number
+    latestClosingBalance: number
+  }
+}
+
+function parseCSVLine(line: string): string[] {
+  const res: string[] = []
+  let cur = ''
+  let inQ = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQ && line[i + 1] === '"') {
+        cur += '"'
+        i++
+      } else {
+        inQ = !inQ
+      }
+    } else if (ch === ',' && !inQ) {
+      res.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  res.push(cur.trim())
+  return res
+}
+
+function toIsoDateAndTimestamp(ddmmyyyy: string, timeStr: string): { date: string; time: string; isoTimestamp: string } {
+  const [dd, mm, yyyy] = ddmmyyyy.split('/').map((x) => x.padStart(2, '0'))
+  const date = `${yyyy}-${mm}-${dd}`
+  const parts = (timeStr || '08:00:00').split(':')
+  const hh = (parts[0] || '08').padStart(2, '0')
+  const mi = (parts[1] || '00').padStart(2, '0')
+  const ss = (parts[2] || '00').padStart(2, '0')
+  const time = `${hh}:${mi}:${ss}`
+  return {
+    date,
+    time,
+    isoTimestamp: `${date}T${time}+08:00`,
+  }
+}
+
+export function classifyDrawerEntry(notes: string, amount: number): {
+  entryKind: ParsedDrawerEntry['entryKind']
+  categoryName: string
+  accountingBucket: AccountingBucket
+  flowType: 'inflow' | 'outflow'
+  dispatchVehicle?: string | null
+  extractedStaff?: string | null
+  sourceModule: ParsedDrawerEntry['sourceModule']
+} {
+  const n = (notes || '').toUpperCase()
+  const flowType: 'inflow' | 'outflow' = amount >= 0 ? 'inflow' : 'outflow'
+
+  if (/BEGINNING|BEGGINING|BEG\s*BAL|OPENING/.test(n)) {
+    return {
+      entryKind: 'opening_balance',
+      categoryName: 'Register Change Float Addition',
+      accountingBucket: 'treasury_transfer',
+      flowType: 'inflow',
+      sourceModule: 'manual',
+    }
+  }
+
+  if (/ENDING|END\s*BAL/.test(n)) {
+    return {
+      entryKind: 'closing_balance',
+      categoryName: 'POS Cash Drawer Float Return',
+      accountingBucket: 'treasury_transfer',
+      flowType: 'outflow',
+      sourceModule: 'manual',
+    }
+  }
+
+  if (/^OVER\b|\bOVER\b|\bSHORT\b|SHORTAGE/.test(n)) {
+    return {
+      entryKind: 'transaction',
+      categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal',
+      accountingBucket: 'treasury_transfer',
+      flowType,
+      sourceModule: 'manual',
+    }
+  }
+
+  if (/REVERS/.test(n)) {
+    return {
+      entryKind: 'transaction',
+      categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal',
+      accountingBucket: 'treasury_transfer',
+      flowType,
+      sourceModule: 'manual',
+    }
+  }
+
+  if (/DEPOSIT.*BDO|DEPOSITBDO|DEPOSIT.*BPI|BANK DEPOSIT|BDO DEPOSIT/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'BDO Bank Deposit Out',
+      accountingBucket: 'treasury_transfer',
+      flowType: 'outflow',
+      sourceModule: 'transfer',
+    }
+  }
+
+  if (/WITHDRAW|WITHRAW|DOLLAR|FLOAT|ADD.*CASH|CASH.*ADD/.test(n) && amount > 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Bank / Vault Withdrawal In',
+      accountingBucket: 'treasury_transfer',
+      flowType: 'inflow',
+      sourceModule: 'transfer',
+    }
+  }
+
+  if (/MAM BEL|MAAM BEL|MA\'AM BEL|MAMM BEL|BELINDA|SIR ARNEL|SIR JERWIN|SIR |TUBOS/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Owner / Executive Draw',
+      accountingBucket: 'owner_draw',
+      flowType: 'outflow',
+      sourceModule: 'manual',
+    }
+  }
+
+  if (/INCENTIVE/.test(n) && amount < 0) {
+    const cleaned = n.replace(/INCENTIVES?/g, '').trim()
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Staff Performance Incentive',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      extractedStaff: cleaned || null,
+      sourceModule: 'payroll',
+    }
+  }
+
+  if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
+    const cleaned = n.replace(/PARTIAL PAYMENT TO|PAYMENT TO|PAYMENT|SEWER/g, '').trim()
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Subcontractor / Sewer Payout',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      extractedStaff: cleaned || null,
+      sourceModule: 'procurement',
+    }
+  }
+
+  if (/SALARY|SALARIES|WAGE|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
+    const cleaned = n.replace(/FULL SALARY|PARTIAL SALARY|SALARY|ADVANCE|BUDGET|CA |OT /g, '').trim()
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Staff Cash Advance / Payroll',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      extractedStaff: cleaned || null,
+      sourceModule: 'payroll',
+    }
+  }
+
+  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
+    let vehicle: string = 'courier'
+    if (/VICTORY|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
+    else if (/LALAMOVE|GRAB|RIDER|PANDAS/.test(n)) vehicle = 'motorcycle'
+    else if (/CARGO|TRUCK/.test(n)) vehicle = 'truck'
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Courier & Shipping Dispatch',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      dispatchVehicle: vehicle,
+      sourceModule: 'opex',
+    }
+  }
+
+  if (/GAS|DIESEL|FUEL|TRICYCLE|CLICK|MOTOR|FARE|PAMASAHE|TOLL|PARKING/.test(n) && amount < 0) {
+    const vehicle = /CLICK|MOTOR|GAS/.test(n) ? 'motorcycle' : null
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Transportation & Store Errands',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      dispatchVehicle: vehicle,
+      sourceModule: 'opex',
+    }
+  }
+
+  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Staff Meal & Emergency Allowance',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
+  if (amount > 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Miscellaneous Inflow',
+      accountingBucket: 'operating_inflow',
+      flowType: 'inflow',
+      sourceModule: 'manual',
+    }
+  }
+
+  return {
+    entryKind: 'transaction',
+    categoryName: /TAPE|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER/.test(n)
+      ? 'Store & Office Supplies'
+      : 'Other Store Expenses',
+    accountingBucket: 'operating_outflow',
+    flowType: 'outflow',
+    sourceModule: 'opex',
+  }
+}
+
+export function classifyPosProductBucket(summary: string): {
+  isDownpayment: boolean
+  productBucket: ParsedPosReceipt['productBucket']
+} {
+  const t = (summary || '').toUpperCase()
+  const isDownpayment = /\bDP\b|DOWN|BAL\b|BALANCE|PARTIAL/.test(t)
+  if (isDownpayment) return { isDownpayment: true, productBucket: 'downpayment_balance' }
+  if (/POLYDEX|JPOLYDEX|YONEX|LINING|TZFFETTA|TAFFETA|MESH|COTTON|FAB|CANVAS|LACOS|ROLL|KG/.test(t)) {
+    return { isDownpayment: false, productBucket: 'polydex_fabrics' }
+  }
+  if (/KYO|PPF|VINYL|TARP|STICKER/.test(t)) {
+    return { isDownpayment: false, productBucket: 'kyo_vinyl_tarps' }
+  }
+  if (/SUBLI|MUG|PAPER|INK|HEAT|TAPE|QUAFF/.test(t)) {
+    return { isDownpayment: false, productBucket: 'sublimation_supplies' }
+  }
+  if (/SHIRT|TSHIRT|SANDO|SHORT|UPPER|JERSEY|CAP|JACKET|HOODIE|UNIFORM|DRIFIT/.test(t)) {
+    return { isDownpayment: false, productBucket: 'apparel' }
+  }
+  return { isDownpayment: false, productBucket: 'other' }
+}
+
+export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
+  const clean = rawCsv.replace(/^\uFEFF/, '')
+  const lines = clean.split(/\r?\n/).filter((l) => l.trim().length > 0)
+  const firstCols = lines.length > 0 ? parseCSVLine(lines[0]) : []
+  const dateRangeLabel = /\d{2}\/\d{2}\/\d{4}/.test(firstCols[0] || '') ? firstCols[0] : 'CSV Export'
+
+  const drawerEntries: ParsedDrawerEntry[] = []
+  const posReceipts: ParsedPosReceipt[] = []
+  let mode: 0 | 1 | 2 = 0
+
+  for (let i = 0; i < lines.length; i++) {
+    const cols = parseCSVLine(lines[i])
+    if (cols[0] === 'Date' && cols[2] === 'Amount') {
+      mode = 1
+      continue
+    }
+    if (cols[0] === 'Date' && cols[2] === 'Receipt No.') {
+      mode = 2
+      continue
+    }
+    if (!cols[0] || !/^\d{2}\/\d{2}\/\d{4}$/.test(cols[0])) continue
+
+    if (mode === 1) {
+      const { date, time, isoTimestamp } = toIsoDateAndTimestamp(cols[0], cols[1])
+      const amount = parseFloat((cols[2] || '0').replace(/,/g, '')) || 0
+      const notes = cols[4] || ''
+      const cls = classifyDrawerEntry(notes, amount)
+      drawerEntries.push({
+        rowIndex: i + 1,
+        date,
+        rawDate: cols[0],
+        time,
+        isoTimestamp,
+        amount,
+        summary: cols[3] || (amount >= 0 ? 'Cash In' : 'Cash Out'),
+        notes,
+        staff: cols[5] || 'Cashier',
+        ...cls,
+      })
+    } else if (mode === 2) {
+      const { date, time, isoTimestamp } = toIsoDateAndTimestamp(cols[0], cols[1])
+      const cashAmount = parseFloat((cols[3] || '0').replace(/,/g, '')) || 0
+      const voided = (cols[5] || '').toUpperCase() === 'TRUE'
+      const summary = cols[4] || 'Counter Sale'
+      const cls = classifyPosProductBucket(summary)
+      posReceipts.push({
+        rowIndex: i + 1,
+        date,
+        rawDate: cols[0],
+        time,
+        isoTimestamp,
+        receiptNo: cols[2] || `RCPT-${i + 1}`,
+        cashAmount,
+        summary,
+        voided,
+        ...cls,
+      })
+    }
+  }
+
+  // Build daily Z-Read reconciliation summaries
+  const dateSet = new Set<string>([
+    ...drawerEntries.map((d) => d.date),
+    ...posReceipts.map((r) => r.date),
+  ])
+  const sortedDates = [...dateSet].sort()
+
+  const dailySummaries: DailyZReadSummary[] = []
+  let posSalesTotal = 0
+  let otherCashInTotal = 0
+  let operatingOutflowsTotal = 0
+  let bankDepositsOutTotal = 0
+  let bankWithdrawalsInTotal = 0
+  let ownerDrawsTotal = 0
+  let latestClosingBalance = 0
+
+  for (const d of sortedDates) {
+    const s1 = drawerEntries.filter((x) => x.date === d)
+    const s2 = posReceipts.filter((x) => x.date === d)
+    const validS2 = s2.filter((x) => !x.voided)
+
+    let openingBalance = 0
+    let actualEnding = 0
+    let otherCashIn = 0
+    let bankTransfersIn = 0
+    let bankDepositsOut = 0
+    let operatingOutflows = 0
+    let ownerDraws = 0
+    let reversalsAndVariance = 0
+    let rawDate = s1[0]?.rawDate || s2[0]?.rawDate || d
+
+    const posSales = validS2.reduce((sum, r) => sum + r.cashAmount, 0)
+
+    for (const r of s1) {
+      if (r.entryKind === 'opening_balance') {
+        openingBalance += r.amount
+      } else if (r.entryKind === 'closing_balance') {
+        actualEnding += Math.abs(r.amount)
+      } else if (r.accountingBucket === 'owner_draw') {
+        ownerDraws += Math.abs(r.amount)
+      } else if (r.categoryName === 'BDO Bank Deposit Out') {
+        bankDepositsOut += Math.abs(r.amount)
+      } else if (r.categoryName === 'Bank / Vault Withdrawal In') {
+        bankTransfersIn += r.amount
+      } else if (r.categoryName === 'Cash Count Overage' || r.categoryName === 'Cash Count Shortage / Reversal') {
+        reversalsAndVariance += r.amount
+      } else if (r.accountingBucket === 'operating_inflow') {
+        otherCashIn += r.amount
+      } else {
+        operatingOutflows += Math.abs(r.amount)
+      }
+    }
+
+    const expectedEnding =
+      openingBalance +
+      posSales +
+      otherCashIn +
+      bankTransfersIn +
+      reversalsAndVariance -
+      operatingOutflows -
+      bankDepositsOut -
+      ownerDraws
+
+    const variance = actualEnding - expectedEnding
+
+    posSalesTotal += posSales
+    otherCashInTotal += otherCashIn
+    operatingOutflowsTotal += operatingOutflows
+    bankDepositsOutTotal += bankDepositsOut
+    bankWithdrawalsInTotal += bankTransfersIn
+    ownerDrawsTotal += ownerDraws
+    if (actualEnding > 0) latestClosingBalance = actualEnding
+
+    dailySummaries.push({
+      date: d,
+      rawDate,
+      receiptCount: validS2.length,
+      voidedCount: s2.length - validS2.length,
+      openingBalance,
+      posSales,
+      otherCashIn,
+      bankTransfersIn,
+      bankDepositsOut,
+      operatingOutflows,
+      ownerDraws,
+      reversalsAndVariance,
+      expectedEnding,
+      actualEnding,
+      variance,
+      staffLabel: s1.find((x) => x.staff)?.staff || 'JAPA SALES DAGUPAN',
+    })
+  }
+
+  return {
+    dateRangeLabel,
+    drawerEntries,
+    posReceipts,
+    dailySummaries,
+    totals: {
+      validReceiptsCount: posReceipts.filter((r) => !r.voided).length,
+      voidedReceiptsCount: posReceipts.filter((r) => r.voided).length,
+      posSalesTotal,
+      otherCashInTotal,
+      operatingOutflowsTotal,
+      bankDepositsOutTotal,
+      bankWithdrawalsInTotal,
+      bankNetOutTotal: bankDepositsOutTotal - bankWithdrawalsInTotal,
+      ownerDrawsTotal,
+      netOperatingCashflow: posSalesTotal + otherCashInTotal - operatingOutflowsTotal,
+      latestClosingBalance,
+    },
+  }
+}

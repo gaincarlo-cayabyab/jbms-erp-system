@@ -15,8 +15,10 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { recordCashTransaction } from '@/app/actions/cash'
+import { useBranch } from '@/lib/branch-context'
 import { Customer } from '@/types/customer'
 import { OrderStatus, PaymentStatus, SalesOrder } from '@/types/sales'
+import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 
 interface OrderFormModalProps {
   isOpen: boolean
@@ -40,15 +42,25 @@ export default function OrderFormModal({
   customers,
   orderToEdit,
 }: OrderFormModalProps) {
+  const { activeBranchId } = useBranch()
+  const defaultBranchId = activeBranchId === 'manila_branch' ? 'manila_branch' : 'dagupan_main'
   const isEditMode = Boolean(orderToEdit)
   const [orderType, setOrderType] = useState<'quotation' | 'sales_order'>('quotation')
   const [orderNumber, setOrderNumber] = useState('')
   const [customerId, setCustomerId] = useState('')
   const [orderStatus, setOrderStatus] = useState<OrderStatus>('Draft')
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Pending')
-  const [branch, setBranch] = useState('Main Branch')
+  const [branch, setBranch] = useState(defaultBranchId)
+  const [fulfillmentType, setFulfillmentType] = useState<'walk_in' | 'pickup' | 'delivery'>('pickup')
+  const [dispatchVehicle, setDispatchVehicle] = useState('motorcycle')
+  const [courierName, setCourierName] = useState('')
+  const [shippingFee, setShippingFee] = useState('0')
+  const [shippingAddress, setShippingAddress] = useState('')
+  const [pickupDate, setPickupDate] = useState('')
+  const [amountPaidInput, setAmountPaidInput] = useState('0')
+  const [estimatedCostInput, setEstimatedCostInput] = useState('0')
   const [lineItems, setLineItems] = useState<LineItemDraft[]>([
-    { id: '1', item_name: 'Custom Tarpaulin Printing (3x4 ft)', quantity: 2, unit_price: 350 },
+    { id: '1', item_name: 'Custom Sublimation Jersey / T-Shirt', quantity: 10, unit_price: 450 },
   ])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -58,11 +70,24 @@ export default function OrderFormModal({
     if (isOpen) {
       setErrorMessage(null)
       if (orderToEdit) {
+        setOrderType(orderToEdit.order_type === 'quotation' ? 'quotation' : 'sales_order')
         setOrderNumber(orderToEdit.order_number)
         setCustomerId(orderToEdit.customer_id || '')
         setOrderStatus(orderToEdit.order_status)
         setPaymentStatus(orderToEdit.payment_status)
-        setBranch(orderToEdit.branch || 'Main Branch')
+        setBranch(
+          (orderToEdit.branch || '').toLowerCase().includes('manila')
+            ? 'manila_branch'
+            : 'dagupan_main'
+        )
+        setFulfillmentType(orderToEdit.fulfillment_type || 'pickup')
+        setDispatchVehicle(orderToEdit.dispatch_vehicle || 'motorcycle')
+        setCourierName(orderToEdit.courier_name || '')
+        setShippingFee(String(orderToEdit.shipping_fee || 0))
+        setShippingAddress(orderToEdit.shipping_address || '')
+        setPickupDate(orderToEdit.pickup_date ? orderToEdit.pickup_date.slice(0, 16) : '')
+        setAmountPaidInput(String(orderToEdit.amount_paid || 0))
+        setEstimatedCostInput(String(orderToEdit.estimated_cost || 0))
         if (orderToEdit.items && orderToEdit.items.length > 0) {
           setLineItems(
             orderToEdit.items.map((it) => ({
@@ -88,23 +113,36 @@ export default function OrderFormModal({
         const randPart = Math.floor(1000 + Math.random() * 9000)
         setOrderNumber(`${prefix}-${datePart}-${randPart}`)
         setCustomerId('')
-        setOrderStatus('Draft')
+        setOrderStatus(orderType === 'quotation' ? 'Draft' : 'Confirmed')
         setPaymentStatus('Pending')
-        setBranch('Main Branch')
+        setBranch(defaultBranchId)
+        setFulfillmentType('pickup')
+        setDispatchVehicle('motorcycle')
+        setCourierName('')
+        setShippingFee('0')
+        setShippingAddress('')
+        setPickupDate('')
+        setAmountPaidInput('0')
+        setEstimatedCostInput('0')
         setLineItems([
-          { id: '1', item_name: 'Custom Tarpaulin Printing (3x4 ft)', quantity: 2, unit_price: 350 },
+          { id: '1', item_name: 'Custom Sublimation Jersey / Print', quantity: 10, unit_price: 450 },
         ])
       }
     }
-  }, [isOpen, orderType, orderToEdit])
+  }, [isOpen, orderType, orderToEdit, defaultBranchId])
 
   if (!isOpen) return null
 
-  // Calculate total amount from line items
-  const totalAmount = lineItems.reduce(
+  // Calculate total amount from line items + shipping
+  const itemsSubtotal = lineItems.reduce(
     (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
     0
   )
+  const numericShippingFee = fulfillmentType === 'delivery' ? (parseFloat(shippingFee) || 0) : 0
+  const totalAmount = itemsSubtotal + numericShippingFee
+  const numericEstimatedCost = parseFloat(estimatedCostInput) || 0
+  const estimatedProfit = totalAmount - numericEstimatedCost
+  const estimatedMarginPct = totalAmount > 0 ? Math.round((estimatedProfit / totalAmount) * 100) : 0
 
   const handleAddLineItem = () => {
     setLineItems((prev) => [
@@ -157,15 +195,47 @@ export default function OrderFormModal({
     try {
       const supabase = createClient()
 
-      // Primary insertion attempt with selected status
-      let payloadStatus: string = orderStatus
-      let payload = {
+      // Primary insertion/update with MultiPrint fields
+      const selectedCustomerObj = customers.find((c) => c.id === customerId)
+      const effectivePaid =
+        paymentStatus === 'Paid'
+          ? totalAmount
+          : paymentStatus === 'Partial'
+          ? Math.min(totalAmount, Math.max(0, parseFloat(amountPaidInput) || 0))
+          : 0
+      const effectiveBalance = Math.max(0, totalAmount - effectivePaid)
+
+      const payload = {
         order_number: orderNumber.trim(),
         customer_id: customerId || null,
         total_amount: totalAmount,
         payment_status: paymentStatus,
-        order_status: payloadStatus,
-        branch: branch || 'Main Branch',
+        order_status: orderStatus as string,
+        branch: branch || 'dagupan_main',
+        order_type: orderType === 'quotation' ? 'quotation' : 'sale',
+        fulfillment_type: fulfillmentType,
+        fulfillment_status:
+          orderType === 'quotation'
+            ? 'draft'
+            : fulfillmentType === 'delivery'
+            ? 'pending_dispatch'
+            : 'pending_staging',
+        payment_terms:
+          paymentStatus === 'Paid'
+            ? 'full_payment'
+            : paymentStatus === 'Partial'
+            ? 'custom_deposit'
+            : 'pay_on_pickup',
+        amount_paid: effectivePaid,
+        balance_due: effectiveBalance,
+        recipient_name: selectedCustomerObj?.name || null,
+        recipient_phone: selectedCustomerObj?.contact_number || null,
+        shipping_address: fulfillmentType === 'delivery' ? (shippingAddress || selectedCustomerObj?.address || null) : null,
+        courier_name: fulfillmentType === 'delivery' ? (courierName || null) : null,
+        shipping_fee: numericShippingFee,
+        dispatch_vehicle: fulfillmentType === 'delivery' ? dispatchVehicle : null,
+        pickup_date: pickupDate ? new Date(pickupDate).toISOString() : null,
+        estimated_cost: numericEstimatedCost,
       }
 
       let res
@@ -189,8 +259,6 @@ export default function OrderFormModal({
         const fallbackStatus =
           orderStatus === 'Approved' || orderStatus === 'Invoiced'
             ? 'Confirmed'
-            : orderStatus === 'Pending'
-            ? 'Draft'
             : 'Draft'
 
         payload.order_status = fallbackStatus
@@ -222,6 +290,28 @@ export default function OrderFormModal({
         throw new Error(res.error.message || 'Failed to save sales order.')
       }
 
+      // Persist itemized rows into sales_order_items (zero-retype foundation)
+      const savedOrderId = (res.data as SalesOrder).id
+      if (savedOrderId) {
+        if (isEditMode) {
+          await supabase.from('sales_order_items').delete().eq('sales_order_id', savedOrderId)
+        }
+        const validItems = lineItems
+          .filter((it) => it.item_name.trim())
+          .map((it) => ({
+            sales_order_id: savedOrderId,
+            sku: null,
+            item_name: it.item_name.trim(),
+            quantity: Math.max(1, Number(it.quantity) || 1),
+            unit_price: Number(it.unit_price) || 0,
+            discount_amount: 0,
+            subtotal: (Math.max(1, Number(it.quantity) || 1)) * (Number(it.unit_price) || 0),
+          }))
+        if (validItems.length > 0) {
+          await supabase.from('sales_order_items').insert(validItems)
+        }
+      }
+
       // Attach client-side line items to returned order
       const completeOrder: SalesOrder = {
         ...(res.data as SalesOrder),
@@ -231,8 +321,8 @@ export default function OrderFormModal({
         })),
       }
 
-      // Cash Management Hook: If paid on creation, record cash inflow
-      if (paymentStatus === 'Paid' && totalAmount > 0) {
+      // Cash Management Hook: On new non-quotation order with collected amount, record inflow
+      if (!isEditMode && orderType !== 'quotation' && effectivePaid > 0) {
         try {
           const branchId = branch?.toLowerCase().includes('manila') ? 'manila_branch' : 'dagupan_main'
           const { data: targetAccount } = await supabase
@@ -255,12 +345,15 @@ export default function OrderFormModal({
               cashAccountId: targetAccount.id,
               categoryId: arCat.id,
               flowType: 'inflow',
-              amount: totalAmount,
+              accountingBucket: 'operating_inflow',
+              salesOrderId: savedOrderId,
+              dispatchVehicle: fulfillmentType === 'delivery' ? dispatchVehicle : undefined,
+              amount: effectivePaid,
               paymentMethod: 'bank_transfer',
               referenceNo: orderNumber,
               sourceModule: 'sales',
-              payeeOrPayer: customers.find((c) => c.id === customerId)?.name || 'Client Order',
-              notes: `Sales Order Settlement — Order #${orderNumber}`,
+              payeeOrPayer: selectedCustomerObj?.name || 'Client Order',
+              notes: `Sales Order ${paymentStatus === 'Partial' ? 'Deposit' : 'Settlement'} — Order #${orderNumber}`,
             })
           }
         } catch (cashErr) {
@@ -412,9 +505,8 @@ export default function OrderFormModal({
                   onChange={(e) => setBranch(e.target.value)}
                   className="w-full rounded-lg border border-zinc-300 py-2 pl-9 pr-3 text-sm text-zinc-900 bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
                 >
-                  <option value="Main Branch">Main Branch (HQ)</option>
-                  <option value="Branch 1 - North">Branch 1 - North Hub</option>
-                  <option value="Branch 2 - South">Branch 2 - South Hub</option>
+                  <option value="dagupan_main">JAPA Dagupan (Main Branch)</option>
+                  <option value="manila_branch">JAPA Manila Hub</option>
                 </select>
               </div>
             </div>
@@ -455,6 +547,107 @@ export default function OrderFormModal({
                 <option value="Overdue">Overdue</option>
               </select>
             </div>
+          </div>
+
+          {/* Fulfillment & MultiPrint Dispatch Mode */}
+          <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/30 p-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Fulfillment Mode</label>
+                <div className="flex rounded-lg border border-zinc-200 p-0.5 bg-white">
+                  {[
+                    { id: 'walk_in', label: 'Walk-in' },
+                    { id: 'pickup', label: 'Pickup' },
+                    { id: 'delivery', label: 'Delivery' },
+                  ].map((ft) => (
+                    <button
+                      key={ft.id}
+                      type="button"
+                      onClick={() => setFulfillmentType(ft.id as typeof fulfillmentType)}
+                      className={`flex-1 rounded-md py-1 text-[11px] font-bold transition ${
+                        fulfillmentType === ft.id
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'text-zinc-600 hover:bg-zinc-100'
+                      }`}
+                    >
+                      {ft.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Target Pickup / Release</label>
+                <input
+                  type="datetime-local"
+                  value={pickupDate}
+                  onChange={(e) => setPickupDate(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                />
+              </div>
+
+              {paymentStatus === 'Partial' ? (
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Downpayment Paid (₱)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={amountPaidInput}
+                    onChange={(e) => setAmountPaidInput(e.target.value)}
+                    className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-900"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Est. Material/Sewer Cost (₱)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={estimatedCostInput}
+                    onChange={(e) => setEstimatedCostInput(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                  />
+                </div>
+              )}
+            </div>
+
+            {fulfillmentType === 'delivery' && (
+              <div className="space-y-3 pt-2 border-t border-indigo-100">
+                <ShippingVehiclePicker
+                  compact
+                  value={dispatchVehicle}
+                  onChange={setDispatchVehicle}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Delivery address..."
+                    value={shippingAddress}
+                    onChange={(e) => setShippingAddress(e.target.value)}
+                    className="sm:col-span-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Courier"
+                      value={courierName}
+                      onChange={(e) => setCourierName(e.target.value)}
+                      className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-900"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="SF ₱"
+                      value={shippingFee}
+                      onChange={(e) => setShippingFee(e.target.value)}
+                      className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-900"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Line Items Section */}
@@ -552,12 +745,24 @@ export default function OrderFormModal({
               })}
             </div>
 
-            {/* Total Footer */}
-            <div className="flex items-center justify-between border-t border-zinc-200 pt-3 px-1">
-              <span className="text-xs font-semibold text-zinc-600">Total Order Amount:</span>
-              <span className="text-base font-bold text-blue-700">
-                {formatCurrency(totalAmount)}
-              </span>
+            {/* Total & Margin Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 px-1">
+              <div className="text-[11px] text-zinc-500">
+                {numericShippingFee > 0 && (
+                  <span>Includes +{formatCurrency(numericShippingFee)} Shipping · </span>
+                )}
+                {numericEstimatedCost > 0 && (
+                  <span className={`font-bold ${estimatedProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    Est. Profit: {formatCurrency(estimatedProfit)} ({estimatedMarginPct}% margin)
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-zinc-600">Total Order Amount:</span>
+                <span className="text-base font-bold text-blue-700">
+                  {formatCurrency(totalAmount)}
+                </span>
+              </div>
             </div>
           </div>
 

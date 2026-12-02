@@ -3,6 +3,9 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { recordCashTransaction } from '@/app/actions/cash'
+import { recordPayroll } from '@/lib/payroll/payroll-service'
+import type { AccountingBucket } from '@/types/cash'
+import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 import { soundEffects } from '@/lib/sound-effects'
 import { toast } from 'sonner'
 import {
@@ -21,6 +24,10 @@ import {
   AlertTriangle,
   Sparkles,
   FileText,
+  Scissors,
+  UserCheck,
+  Landmark,
+  Award,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -35,20 +42,25 @@ interface DrawerCashInOutModalProps {
   onSuccess: () => void
 }
 
-const OUTFLOW_CATEGORIES: { name: string; icon: React.ComponentType<{ className?: string }>; sublabel: string }[] = [
-  { name: 'Courier & Shipping Dispatch',      icon: Truck,       sublabel: 'Lalamove, Grab, J&T' },
-  { name: 'Parcel COD Supplier Delivery',     icon: Package,     sublabel: 'Inks, Vinyl, Shirts COD' },
-  { name: 'Store & Office Supplies',          icon: ShoppingBag, sublabel: 'Tape, Boxes, Cleaning' },
-  { name: 'Transportation & Store Errands',   icon: Car,         sublabel: 'Tricycle / Fare / Gas' },
-  { name: 'Staff Meal & Emergency Allowance', icon: Coffee,      sublabel: 'Food & Snacks' },
-  { name: 'Other Store Expenses',             icon: Sparkles,    sublabel: 'Other drawer expense' },
+const OUTFLOW_CATEGORIES: { name: string; icon: React.ComponentType<{ className?: string }>; sublabel: string; bucket: AccountingBucket }[] = [
+  { name: 'Courier & Shipping Dispatch',      icon: Truck,       sublabel: 'Lalamove, Grab, J&T, Bus', bucket: 'operating_outflow' },
+  { name: 'Subcontractor / Sewer Fees',       icon: Scissors,    sublabel: 'Somera, Daisy, Piece Rate', bucket: 'operating_outflow' },
+  { name: 'Staff Cash Advance / Payroll',     icon: UserCheck,   sublabel: 'Employee CA / Salary',      bucket: 'operating_outflow' },
+  { name: 'Staff Performance Incentive',      icon: Award,       sublabel: 'Quota / Rush Bonus',        bucket: 'operating_outflow' },
+  { name: 'Materials & Supplies',             icon: Package,     sublabel: 'Fabrics, Inks, Apparel',    bucket: 'operating_outflow' },
+  { name: 'Transportation & Store Errands',   icon: Car,         sublabel: 'Tricycle / Fuel / Fare',    bucket: 'operating_outflow' },
+  { name: 'Staff Meal & Emergency Allowance', icon: Coffee,      sublabel: 'Food & Pantry',             bucket: 'operating_outflow' },
+  { name: 'BDO Bank Deposit Out',             icon: Landmark,    sublabel: 'Transfer cash to BDO',      bucket: 'treasury_transfer' },
+  { name: 'Owner / Mam Bel Draw',             icon: Banknote,    sublabel: 'Owner / Executive Draw',    bucket: 'owner_draw' },
+  { name: 'Other Store Expenses',             icon: Sparkles,    sublabel: 'Utilities / Repairs / Misc',bucket: 'operating_outflow' },
 ]
 
-const INFLOW_CATEGORIES: { name: string; icon: React.ComponentType<{ className?: string }>; sublabel: string }[] = [
-  { name: 'Register Change Float Addition',   icon: Coins,          sublabel: 'Add small bills & coins' },
-  { name: 'Cash Injection from Manager',      icon: ArrowDownLeft,  sublabel: 'Operating funds from manager' },
-  { name: 'Customer COD Remittance',          icon: Truck,          sublabel: 'Courier remit payment' },
-  { name: 'Miscellaneous Inflow',             icon: Banknote,       sublabel: 'Other cash into till' },
+const INFLOW_CATEGORIES: { name: string; icon: React.ComponentType<{ className?: string }>; sublabel: string; bucket: AccountingBucket }[] = [
+  { name: 'Register Change Float Addition',   icon: Coins,          sublabel: 'Add small bills & coins',  bucket: 'treasury_transfer' },
+  { name: 'Bank Withdrawal / Replenishment',  icon: Landmark,       sublabel: 'BDO -> Drawer Float',      bucket: 'treasury_transfer' },
+  { name: 'Cash Injection from Manager',      icon: ArrowDownLeft,  sublabel: 'Operating funds from vault',bucket: 'treasury_transfer' },
+  { name: 'Customer COD Remittance',          icon: Truck,          sublabel: 'Courier remit payment',    bucket: 'operating_inflow' },
+  { name: 'Miscellaneous Inflow',             icon: Banknote,       sublabel: 'Other cash into till',     bucket: 'operating_inflow' },
 ]
 
 const AMOUNT_PRESETS = [50, 100, 150, 200, 300, 500, 1000]
@@ -68,6 +80,9 @@ export default function DrawerCashInOutModal({
   const [selectedCategoryName, setSelectedCategoryName] = useState('')
   const [amountInput, setAmountInput] = useState('')
   const [notes, setNotes] = useState('')
+  const [staffName, setStaffName] = useState('')
+  const [dispatchVehicle, setDispatchVehicle] = useState('motorcycle')
+  const [syncPayrollCa, setSyncPayrollCa] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [targetDrawerId, setTargetDrawerId] = useState(drawerId || '')
   const [liveDrawerBalance, setLiveDrawerBalance] = useState(currentBalance)
@@ -78,6 +93,9 @@ export default function DrawerCashInOutModal({
     setMode(initialMode)
     setAmountInput('')
     setNotes('')
+    setStaffName('')
+    setDispatchVehicle('motorcycle')
+    setSyncPayrollCa(true)
     setSubmitting(false)
 
     async function loadMeta() {
@@ -148,7 +166,9 @@ export default function DrawerCashInOutModal({
     const cleanBranch = branchId.toLowerCase().includes('manila') ? 'manila_branch' : 'dagupan_main'
 
     // Find category ID
-    let catRec = categories.find((c) => c.category_name === selectedCategoryName && c.flow_type === mode)
+    let catRec = categories.find(
+      (c) => c.category_name.toLowerCase() === selectedCategoryName.toLowerCase() && c.flow_type === mode
+    )
     if (!catRec) {
       catRec = categories.find((c) => c.flow_type === mode)
     }
@@ -159,6 +179,14 @@ export default function DrawerCashInOutModal({
       return
     }
 
+    const activePresetObj = activePresets.find((p) => p.name === selectedCategoryName)
+    const bucket: AccountingBucket = activePresetObj?.bucket || (mode === 'inflow' ? 'operating_inflow' : 'operating_outflow')
+    const needsStaffField =
+      selectedCategoryName === 'Subcontractor / Sewer Fees' ||
+      selectedCategoryName === 'Staff Cash Advance / Payroll' ||
+      selectedCategoryName === 'Staff Performance Incentive' ||
+      selectedCategoryName === 'Owner / Mam Bel Draw'
+
     setSubmitting(true)
     try {
       soundEffects.keyClick()
@@ -167,7 +195,9 @@ export default function DrawerCashInOutModal({
       const finalNotes = notes.trim()
         ? `${selectedCategoryName}: ${notes.trim()}`
         : `${selectedCategoryName}`
-      const defaultPayee = mode === 'outflow' ? selectedCategoryName : 'Register Cash In'
+      const defaultPayee =
+        (needsStaffField && staffName.trim()) ||
+        (mode === 'outflow' ? selectedCategoryName : 'Register Cash In')
 
       // 1. Record Cash Transaction (triggers drawer balance update automatically)
       await recordCashTransaction({
@@ -175,31 +205,63 @@ export default function DrawerCashInOutModal({
         cashAccountId: targetDrawerId,
         categoryId: catRec.id,
         flowType: mode,
+        accountingBucket: bucket,
+        dispatchVehicle: selectedCategoryName === 'Courier & Shipping Dispatch' ? dispatchVehicle : undefined,
+        staffName: staffName.trim() || undefined,
         amount: numericAmount,
         paymentMethod: 'cash',
         referenceNo: voucherRef,
-        sourceModule: 'pos',
+        sourceModule: bucket === 'treasury_transfer' ? 'transfer' : 'pos',
         payeeOrPayer: defaultPayee,
         notes: finalNotes,
       })
 
-      // 2. If Outflow, also mirror to expenses so Financials displays it immediately
-      if (mode === 'outflow') {
+      // 2. Mirror ONLY true store operating expenses into expenses table (skip BDO transfers & owner draws)
+      if (mode === 'outflow' && bucket === 'operating_outflow') {
         try {
           const supabase = createClient()
           await supabase.from('expenses').insert({
             category: selectedCategoryName,
             description: notes.trim()
-              ? `${selectedCategoryName} — ${notes.trim()}`
-              : `${selectedCategoryName} (Paid out from ${drawerName})`,
+              ? `${selectedCategoryName}${staffName.trim() ? ` (${staffName.trim()})` : ''} — ${notes.trim()}`
+              : `${selectedCategoryName}${staffName.trim() ? ` (${staffName.trim()})` : ''} (Paid out from ${drawerName})`,
             amount: numericAmount,
             payment_method: 'Cash',
             date: new Date().toISOString().split('T')[0],
             reference_no: voucherRef,
-            branch: cleanBranch === 'manila_branch' ? 'JAPA Manila' : 'JAPA Dagupan (Main Branch)',
+            branch: cleanBranch === 'manila_branch' ? 'manila_branch' : 'dagupan_main',
           })
         } catch (expErr) {
           console.warn('Could not mirror to expenses table:', expErr)
+        }
+      }
+
+      // 3. Optionally sync Staff CA / Incentive to Payroll ledger
+      if (
+        syncPayrollCa &&
+        mode === 'outflow' &&
+        staffName.trim() &&
+        (selectedCategoryName === 'Staff Cash Advance / Payroll' ||
+          selectedCategoryName === 'Staff Performance Incentive')
+      ) {
+        try {
+          const todayIso = new Date().toISOString().split('T')[0]
+          await recordPayroll({
+            staff_name: staffName.trim(),
+            role: 'Production_Staff',
+            branch: cleanBranch === 'manila_branch' ? 'North' : 'Main',
+            daily_rate: numericAmount,
+            days_worked: 1,
+            overtime_hours: 0,
+            overtime_rate: 0,
+            deductions: 0,
+            status: 'Paid',
+            pay_period_start: todayIso,
+            pay_period_end: todayIso,
+            payment_method: 'Cash',
+          })
+        } catch (payErr) {
+          console.warn('Could not sync Staff CA to payroll:', payErr)
         }
       }
 
@@ -398,7 +460,61 @@ export default function DrawerCashInOutModal({
             </div>
           </div>
 
-          {/* Single Focused Reason / Notes Input (No redundant Payee or Waybill fields) */}
+          {/* Courier 6-Vehicle Selector */}
+          {mode === 'outflow' && selectedCategoryName === 'Courier & Shipping Dispatch' && (
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-3">
+              <ShippingVehiclePicker
+                compact
+                label="Select Delivery Vehicle / Courier Mode"
+                value={dispatchVehicle}
+                onChange={setDispatchVehicle}
+              />
+            </div>
+          )}
+
+          {/* Staff / Subcontractor / Owner Payee Name */}
+          {mode === 'outflow' &&
+            (selectedCategoryName === 'Subcontractor / Sewer Fees' ||
+              selectedCategoryName === 'Staff Cash Advance / Payroll' ||
+              selectedCategoryName === 'Staff Performance Incentive' ||
+              selectedCategoryName === 'Owner / Mam Bel Draw') && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 space-y-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                  {selectedCategoryName === 'Subcontractor / Sewer Fees'
+                    ? 'Sewer / Subcontractor Name (e.g. Somera, Daisy)'
+                    : selectedCategoryName === 'Owner / Mam Bel Draw'
+                    ? 'Authorized Owner / Recipient'
+                    : 'Employee / Staff Member'}
+                </label>
+                <input
+                  type="text"
+                  value={staffName}
+                  onChange={(e) => setStaffName(e.target.value)}
+                  placeholder={
+                    selectedCategoryName === 'Subcontractor / Sewer Fees'
+                      ? 'e.g. Sewer Somera, Ate Liza, Daisy...'
+                      : selectedCategoryName === 'Owner / Mam Bel Draw'
+                      ? 'e.g. Mam Bel / Gain Carlo'
+                      : 'e.g. Kuya Rey, Hazel, Joyce...'
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {(selectedCategoryName === 'Staff Cash Advance / Payroll' ||
+                  selectedCategoryName === 'Staff Performance Incentive') && (
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={syncPayrollCa}
+                      onChange={(e) => setSyncPayrollCa(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Also record in Attendance &amp; Payroll Cash Advance ledger</span>
+                  </label>
+                )}
+              </div>
+            )}
+
+          {/* Single Focused Reason / Notes Input */}
           <div className="space-y-1.5 pt-1">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700">
               Notes / Reason (What is this for?)

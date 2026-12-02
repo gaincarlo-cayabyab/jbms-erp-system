@@ -60,6 +60,7 @@ export interface Transaction {
     recipientPhone?: string
     shippingAddress?: string
     courierName?: string
+    dispatchVehicle?: string
     trackingNumber?: string
     shippingFee?: number
     dueDate?: string | null

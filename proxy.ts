@@ -35,6 +35,7 @@ const ROLE_ALLOWED_ROUTES: Record<string, string[]> = {
     '/production',
     '/inventory',
     '/transfers',
+    '/purchasing',
     '/cash-management',
     '/financials',
     '/payroll',
@@ -51,6 +52,7 @@ const ROLE_ALLOWED_ROUTES: Record<string, string[]> = {
     '/production',
     '/inventory',
     '/transfers',
+    '/purchasing',
     '/cash-management',
     '/help',
   ],
@@ -61,6 +63,7 @@ const ROLE_ALLOWED_ROUTES: Record<string, string[]> = {
   Inventory: [
     '/inventory',
     '/transfers',
+    '/purchasing',
     '/production',
     '/help',
   ],

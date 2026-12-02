@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import { useBranch, BRANCH_LIST } from '@/lib/branch-context'
 import { StockTransfer, StockTransferItem, TransferStatus } from '@/types/transfers'
 import { useConfirm } from '@/components/ui/confirm-dialog'
+import ShippingVehiclePicker, { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -105,6 +106,9 @@ export default function StockTransfersView() {
     activeBranchId === 'dagupan_main' ? 'manila_branch' : 'dagupan_main'
   )
   const [transferNotes, setTransferNotes] = useState('')
+  const [dispatchVehicle, setDispatchVehicle] = useState('van')
+  const [courierName, setCourierName] = useState('')
+  const [trackingNumber, setTrackingNumber] = useState('')
   const [transferItems, setTransferItems] = useState<
     { product_id: string; quantity_sent: number }[]
   >([{ product_id: '', quantity_sent: 10 }])
@@ -265,6 +269,9 @@ export default function StockTransfersView() {
           source_branch_id: sourceBranch,
           destination_branch_id: destinationBranch,
           status: 'draft',
+          dispatch_vehicle: dispatchVehicle || null,
+          courier_name: courierName.trim() || null,
+          tracking_number: trackingNumber.trim() || null,
           notes: transferNotes || null,
         })
         .select()
@@ -295,6 +302,8 @@ export default function StockTransfersView() {
       toast.success(`Transfer Order ${transferNumber} created as Draft!`)
       setIsCreateModalOpen(false)
       setTransferNotes('')
+      setCourierName('')
+      setTrackingNumber('')
       setTransferItems([{ product_id: '', quantity_sent: 10 }])
       fetchTransfers()
     } catch (err: unknown) {
@@ -675,6 +684,11 @@ export default function StockTransfersView() {
                           {t.source_branch_id === 'dagupan_main' ? 'Dagupan Main' : 'Manila'} to{' '}
                           {t.destination_branch_id === 'dagupan_main' ? 'Dagupan Main' : 'Manila'}
                         </p>
+                        {t.dispatch_vehicle && (
+                          <div className="mt-1">
+                            <VehicleBadge vehicleId={t.dispatch_vehicle} compact />
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -883,6 +897,32 @@ export default function StockTransfersView() {
                       )}
                     </div>
                   ))}
+                </div>
+              </div>
+
+              {/* MultiPrint Dispatch Vehicle & Waybill */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <ShippingVehiclePicker
+                  compact
+                  label="Stock Transfer Transport Mode"
+                  value={dispatchVehicle}
+                  onChange={setDispatchVehicle}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={courierName}
+                    onChange={(e) => setCourierName(e.target.value)}
+                    placeholder="Courier / Driver / Bus Line"
+                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    type="text"
+                    value={trackingNumber}
+                    onChange={(e) => setTrackingNumber(e.target.value)}
+                    placeholder="Waybill / Tracking #"
+                    className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-indigo-500"
+                  />
                 </div>
               </div>
 

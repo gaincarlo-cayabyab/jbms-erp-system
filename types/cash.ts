@@ -21,6 +21,12 @@ export type CashSourceModule =
   | 'transfer'
   | 'manual'
 
+export type AccountingBucket =
+  | 'operating_inflow'
+  | 'operating_outflow'
+  | 'treasury_transfer'
+  | 'owner_draw'
+
 export interface CashAccount {
   id: string
   branch_id: string
@@ -41,6 +47,7 @@ export interface CashCategory {
   id: string
   category_name: string
   flow_type: CashFlowType
+  accounting_bucket?: AccountingBucket | null
   description: string | null
   created_at: string
 }
@@ -52,6 +59,10 @@ export interface CashTransaction {
   cash_account_id: string
   category_id: string
   flow_type: CashFlowType
+  accounting_bucket?: AccountingBucket | null
+  sales_order_id?: string | null
+  dispatch_vehicle?: string | null
+  staff_name?: string | null
   amount: number
   payment_method: CashPaymentMethod
   reference_no: string | null
@@ -76,6 +87,7 @@ export interface CashTransaction {
     id: string
     category_name: string
     flow_type: CashFlowType
+    accounting_bucket?: AccountingBucket | null
   }
 }
 

@@ -21,6 +21,7 @@ import {
   History,
   Wallet,
   HelpCircle,
+  ShoppingBag,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
@@ -95,6 +96,14 @@ const navItems: NavItem[] = [
     icon: ArrowLeftRight,
     badge: 'STO',
     badgeClass: 'bg-blue-50 text-blue-700 border border-blue-200',
+    allowedRoles: ['Admin', 'Manager', 'Inventory'],
+  },
+  {
+    label: 'Purchasing & Suppliers',
+    href: '/purchasing',
+    icon: ShoppingBag,
+    badge: 'POs',
+    badgeClass: 'bg-cyan-50 text-cyan-700 border border-cyan-200',
     allowedRoles: ['Admin', 'Manager', 'Inventory'],
   },
   {

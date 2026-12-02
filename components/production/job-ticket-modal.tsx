@@ -22,6 +22,7 @@ import {
 import { JobOrder, JobStageStatus } from '@/types/production'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { cn } from '@/lib/utils'
+import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 
 interface Props {
   job: JobOrder | null
@@ -74,6 +75,9 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
                     High Priority
                   </span>
+                )}
+                {(job.dispatch_vehicle || salesOrder?.dispatch_vehicle) && (
+                  <VehicleBadge vehicleId={job.dispatch_vehicle || salesOrder?.dispatch_vehicle} compact />
                 )}
               </div>
               <p className="text-xs text-slate-500">
@@ -232,6 +236,24 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
                 'No special specifications entered. Check linked sales order line items.'}
             </p>
           </div>
+
+          {/* Job Costing Summary (if recorded) */}
+          {((Number(job.material_cost) || 0) > 0 || (Number(job.sewer_cost) || 0) > 0 || (Number(job.estimated_cost) || 0) > 0) && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3.5 grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-500">Material Cost</span>
+                <p className="font-bold text-slate-900">{PHP.format(Number(job.material_cost) || 0)}</p>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-500">Sewer / Subcon Cost</span>
+                <p className="font-bold text-slate-900">{PHP.format(Number(job.sewer_cost) || 0)}</p>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-500">Est. Total Cost</span>
+                <p className="font-extrabold text-emerald-700">{PHP.format(Number(job.estimated_cost) || 0)}</p>
+              </div>
+            </div>
+          )}
 
           {/* Artwork Proof & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">

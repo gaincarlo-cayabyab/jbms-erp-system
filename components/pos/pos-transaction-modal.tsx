@@ -59,6 +59,8 @@ export default function POSTransactionModal({ transaction, onComplete }: Props) 
           p_pickup_date:        transaction.pickupDate ?? null,
           p_customer_notes:     null,
           p_cashier_name:       transaction.cashierName ?? 'JAPA Cashier',
+          p_shipping_fee:       transaction.deliveryDetails?.shippingFee ?? 0,
+          p_dispatch_vehicle:   transaction.deliveryDetails?.dispatchVehicle ?? null,
         })
 
         if (error) {
@@ -149,6 +151,8 @@ async function legacyFallback(
       recipient_phone:    transaction.deliveryDetails?.recipientPhone ?? transaction.customerInfo?.phone ?? null,
       shipping_address:   transaction.deliveryDetails?.shippingAddress ?? null,
       courier_name:       transaction.deliveryDetails?.courierName ?? null,
+      shipping_fee:       transaction.deliveryDetails?.shippingFee ?? 0,
+      dispatch_vehicle:   transaction.deliveryDetails?.dispatchVehicle ?? null,
       pickup_date:        transaction.pickupDate ?? null,
     }).select('id').single()
 

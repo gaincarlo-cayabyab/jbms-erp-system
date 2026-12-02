@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Expense, ExpenseFormData, ExpensePaymentMethod } from '@/types/financials'
 import { recordExpense } from '@/lib/financials/expense-service'
+import { useBranch } from '@/lib/branch-context'
 
 interface ExpenseFormModalProps {
   isOpen: boolean
@@ -23,13 +24,19 @@ interface ExpenseFormModalProps {
 }
 
 const EXPENSE_CATEGORIES = [
+  'Subcontractor / Sewer Fees',
+  'Courier & Freight (Lalamove/Grab)',
+  'Digital Consumables & Inks',
+  'Materials & Supplies',
   'Raw Materials',
-  'Logistics & Delivery',
+  'Staff Cash Advance / Payroll',
+  'Staff Performance Incentive',
+  'Transportation & Fuel',
   'Utilities & Power',
   'Machine Maintenance',
-  'Payroll & Labor',
-  'Supplies & Packaging',
   'Rent & Facility',
+  'Supplies & Packaging',
+  'Staff Meals & Pantry',
   'Advertising & Marketing',
   'Miscellaneous',
 ]
@@ -48,14 +55,17 @@ export default function ExpenseFormModal({
   onClose,
   onSuccess,
 }: ExpenseFormModalProps) {
+  const { activeBranchId } = useBranch()
+  const defaultBranch = activeBranchId === 'manila_branch' ? 'manila_branch' : 'dagupan_main'
+
   const [formData, setFormData] = useState<ExpenseFormData>({
-    category: 'Raw Materials',
+    category: 'Materials & Supplies',
     description: '',
     amount: '',
     payment_method: 'Cash',
     date: '',
     reference_no: '',
-    branch: 'Main Branch',
+    branch: defaultBranch,
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -63,17 +73,17 @@ export default function ExpenseFormModal({
   useEffect(() => {
     if (isOpen) {
       setFormData({
-        category: 'Raw Materials',
+        category: 'Materials & Supplies',
         description: '',
         amount: '',
         payment_method: 'Cash',
         date: new Date().toISOString().split('T')[0],
         reference_no: '',
-        branch: 'Main Branch',
+        branch: activeBranchId === 'manila_branch' ? 'manila_branch' : 'dagupan_main',
       })
       setErrorMessage(null)
     }
-  }, [isOpen])
+  }, [isOpen, activeBranchId])
 
   if (!isOpen) return null
 
@@ -187,9 +197,8 @@ export default function ExpenseFormModal({
                   onChange={handleChange}
                   className="w-full rounded-lg border border-zinc-300 py-2 pl-9 pr-3 text-sm text-zinc-900 bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
                 >
-                  <option value="Main Branch">Main Branch (HQ)</option>
-                  <option value="Branch 1 - North">Branch 1 - North Hub</option>
-                  <option value="Branch 2 - South">Branch 2 - South Hub</option>
+                  <option value="dagupan_main">JAPA Dagupan (Main Branch)</option>
+                  <option value="manila_branch">JAPA Manila Hub</option>
                 </select>
               </div>
             </div>

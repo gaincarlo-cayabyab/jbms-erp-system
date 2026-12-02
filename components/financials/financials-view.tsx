@@ -10,10 +10,20 @@ import FinancialsChartsAndAdvisor from './financials-charts-and-advisor'
 import ExpenseFormModal from './expense-form-modal'
 import { createClient } from '@/lib/supabase/client'
 import { getExpenses, removeExpense } from '@/lib/financials/expense-service'
+import { getPayrollRecords } from '@/lib/payroll/payroll-service'
+import { useBranch } from '@/lib/branch-context'
 import { Expense } from '@/types/financials'
 import { SalesOrder } from '@/types/sales'
+import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
+import type { PayrollRecord } from '@/types/payroll'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
+import CollectBalanceModal from '@/components/sales/collect-balance-modal'
+import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
+import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
+import MonthlyReportsPanel from '@/components/analytics/MonthlyReportsPanel'
+import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
+import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import {
   DollarSign,
   TrendingUp,
@@ -36,10 +46,15 @@ import {
 } from 'lucide-react'
 
 export default function FinancialsView() {
+  const { activeBranchId } = useBranch()
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState<'income' | 'expenses' | 'pnl'>('income')
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
+  const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([])
+  const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
+  const [reconciliations, setReconciliations] = useState<CashReconciliation[]>([])
+  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([])
   const [posSalesTotal, setPosSalesTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [isUsingMockNotice, setIsUsingMockNotice] = useState<string | null>(null)
@@ -47,7 +62,21 @@ export default function FinancialsView() {
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('all')
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all')
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false)
+  const [collectOrder, setCollectOrder] = useState<SalesOrder | null>(null)
   const [isPending, startTransition] = useTransition()
+  const [analyticsFilter, setAnalyticsFilter] = useState<AnalyticsFilter>({
+    branchId: activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main',
+    periodMode: 'month',
+    selectedMonth: new Date().toISOString().slice(0, 7),
+  })
+  const [hasManualMonthSelect, setHasManualMonthSelect] = useState(false)
+
+  useEffect(() => {
+    setAnalyticsFilter((prev) => ({
+      ...prev,
+      branchId: activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main',
+    }))
+  }, [activeBranchId])
 
   // URL query check (e.g. /financials?new=true)
   useEffect(() => {
@@ -56,39 +85,60 @@ export default function FinancialsView() {
     }
   }, [searchParams])
 
-  // Load Income (Sales Orders) and Expenses
+  // Load Income (Sales Orders), Expenses, Cashflow & Payroll
   const loadFinancialData = async () => {
     setIsLoading(true)
     setIsUsingMockNotice(null)
     try {
       const supabase = createClient()
 
-      // 1. Fetch sales orders for Income
-      const { data: soData, error: soError } = await supabase
-        .from('sales_orders')
-        .select('*, customers(*)')
-        .order('created_at', { ascending: false })
+      const [soRes, expRes, txRes, accRes, recRes, payList] = await Promise.all([
+        supabase
+          .from('sales_orders')
+          .select('*, customers(*), items:sales_order_items(*)')
+          .order('created_at', { ascending: false })
+          .limit(1000),
+        getExpenses(),
+        supabase
+          .from('cash_transactions')
+          .select('*, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)')
+          .order('created_at', { ascending: false })
+          .limit(1000),
+        supabase.from('cash_accounts').select('*').eq('is_active', true),
+        supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(100),
+        getPayrollRecords(),
+      ])
 
-      if (soError) console.warn('Sales orders error:', soError.message)
-      setSalesOrders((soData as SalesOrder[]) || [])
+      if (soRes.error) console.warn('Sales orders error:', soRes.error.message)
+      const soList = (soRes.data as SalesOrder[]) || []
+      setSalesOrders(soList)
 
-      // 2. Fetch expenses via service (Supabase with graceful fallback)
-      const expRes = await getExpenses()
       setExpenses(expRes.data)
       if (expRes.isUsingMock && expRes.error) {
         setIsUsingMockNotice(expRes.error)
       }
 
-      // 3. Fetch POS retail sales from cash_transactions
-      const { data: posTxs } = await supabase
-        .from('cash_transactions')
-        .select('amount')
-        .eq('source_module', 'pos')
-        .eq('flow_type', 'inflow')
-        .eq('status', 'completed')
+      const txList = (txRes.data as CashTransaction[]) || []
+      setCashTransactions(txList)
+      setCashAccounts((accRes.data as CashAccount[]) || [])
+      setReconciliations((recRes.data as CashReconciliation[]) || [])
+      setPayrollRecords(payList || [])
 
-      const totalPos = (posTxs || []).reduce((acc: number, t: { amount: number }) => acc + (Number(t.amount) || 0), 0)
+      const totalPos = txList
+        .filter((t) => t.source_module === 'pos' && t.flow_type === 'inflow' && t.status === 'completed')
+        .reduce((acc, t) => acc + (Number(t.amount) || 0), 0)
       setPosSalesTotal(totalPos)
+
+      if (!hasManualMonthSelect && txList.length > 0) {
+        const curYm = analyticsFilter.selectedMonth
+        const hasCur = txList.some((t) => (t.created_at || '').startsWith(curYm))
+        if (!hasCur && txList[0].created_at) {
+          const latestYm = txList[0].created_at.slice(0, 7)
+          if (latestYm && latestYm !== curYm) {
+            setAnalyticsFilter((prev) => ({ ...prev, selectedMonth: latestYm }))
+          }
+        }
+      }
     } catch (err: unknown) {
       console.error('Failed to load financial data', err)
     } finally {
@@ -179,6 +229,18 @@ export default function FinancialsView() {
       posSalesTotal,
     }
   }, [salesOrders, expenses, posSalesTotal])
+
+  const cashflowAnalytics = useMemo(() => {
+    return buildMonthlyCashflowAnalytics({
+      transactions: cashTransactions,
+      accounts: cashAccounts,
+      reconciliations,
+      salesOrders,
+      expenses,
+      payrollRecords,
+      filter: analyticsFilter,
+    })
+  }, [cashTransactions, cashAccounts, reconciliations, salesOrders, expenses, payrollRecords, analyticsFilter])
 
   // Filtered Income (Sales Orders)
   const filteredIncome = useMemo(() => {
@@ -464,6 +526,7 @@ export default function FinancialsView() {
                     <th scope="col" className="px-6 py-3.5">Payment Status</th>
                     <th scope="col" className="px-6 py-3.5 text-right">Order Amount</th>
                     <th scope="col" className="px-6 py-3.5 text-right">Date</th>
+                    <th scope="col" className="px-6 py-3.5 text-center">Settlement</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200">
@@ -476,6 +539,7 @@ export default function FinancialsView() {
                         <td className="px-6 py-4"><div className="h-5 w-16 rounded-full bg-zinc-200" /></td>
                         <td className="px-6 py-4 text-right"><div className="h-4 w-20 rounded bg-zinc-200 ml-auto" /></td>
                         <td className="px-6 py-4 text-right"><div className="h-3 w-16 rounded bg-zinc-200 ml-auto" /></td>
+                        <td className="px-6 py-4 text-center"><div className="h-4 w-16 rounded bg-zinc-200 mx-auto" /></td>
                       </tr>
                     ))
                   ) : filteredIncome.length > 0 ? (
@@ -487,6 +551,11 @@ export default function FinancialsView() {
                             <span className="font-mono text-xs font-bold text-blue-700">
                               {order.order_number}
                             </span>
+                            {order.dispatch_vehicle && (
+                              <div className="mt-1">
+                                <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
+                              </div>
+                            )}
                           </td>
                           <td className="px-6 py-4">
                             <p className="font-semibold text-zinc-900 truncate">
@@ -501,7 +570,7 @@ export default function FinancialsView() {
                             )}
                           </td>
                           <td className="px-6 py-4 text-xs text-zinc-600">
-                            {order.branch || 'Main Branch'}
+                            {order.branch || 'dagupan_main'}
                           </td>
                           <td className="px-6 py-4">
                             <span
@@ -524,12 +593,25 @@ export default function FinancialsView() {
                           <td className="px-6 py-4 text-right text-xs text-zinc-500">
                             {formatDate(order.created_at)}
                           </td>
+                          <td className="px-6 py-4 text-center">
+                            {!isPaid && order.order_type !== 'quotation' ? (
+                              <button
+                                type="button"
+                                onClick={() => setCollectOrder(order)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 transition"
+                              >
+                                Collect
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-zinc-400">—</span>
+                            )}
+                          </td>
                         </tr>
                       )
                     })
                   ) : (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-xs text-zinc-500">
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs text-zinc-500">
                         No sales order transactions found.
                       </td>
                     </tr>
@@ -633,7 +715,26 @@ export default function FinancialsView() {
 
           {/* TAB 3: P&L, AI ADVISOR & VISUAL REPORTS */}
           {activeTab === 'pnl' && (
-            <div className="p-6 space-y-8">
+            <div className="p-4 sm:p-6 space-y-8 bg-slate-50/50">
+              <MonthlyFilterBar
+                filter={analyticsFilter}
+                monthOptions={cashflowAnalytics.monthOptions}
+                onChange={(next) => {
+                  if (next.selectedMonth !== analyticsFilter.selectedMonth) {
+                    setHasManualMonthSelect(true)
+                  }
+                  setAnalyticsFilter(next)
+                }}
+                onPrintReport={() => window.print()}
+              />
+
+              <CashflowChartsSuite analytics={cashflowAnalytics} mode="financials" />
+
+              <MonthlyReportsPanel
+                analytics={cashflowAnalytics}
+                onCollectBalance={(ord) => setCollectOrder(ord)}
+              />
+
               {/* AI Business Health Evaluator & Interactive Charts */}
               <FinancialsChartsAndAdvisor
                 grossRevenue={metrics.grossRevenue}
@@ -759,6 +860,14 @@ export default function FinancialsView() {
         isOpen={isExpenseModalOpen}
         onClose={() => setIsExpenseModalOpen(false)}
         onSuccess={handleExpenseCreated}
+      />
+
+      {/* Collect AR Balance Modal */}
+      <CollectBalanceModal
+        isOpen={!!collectOrder}
+        order={collectOrder}
+        onClose={() => setCollectOrder(null)}
+        onSuccess={() => loadFinancialData()}
       />
     </DashboardShell>
   )

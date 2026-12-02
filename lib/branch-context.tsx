@@ -88,12 +88,12 @@ export function BranchProvider({ children }: { children: React.ReactNode }) {
         setActiveBranchIdState(userAssignedBranchId)
         setImpersonatedBranchId(null)
       } else {
-        // Admin remembers preference from localStorage or defaults to 'all'
+        // Admin remembers preference from localStorage or focuses on Dagupan Main by default
         const stored = localStorage.getItem('japa_active_branch')
         if (stored && (stored === 'all' || stored === 'dagupan_main' || stored === 'manila_branch')) {
           setActiveBranchIdState(stored)
         } else {
-          setActiveBranchIdState('all')
+          setActiveBranchIdState('dagupan_main')
         }
       }
     }

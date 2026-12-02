@@ -40,7 +40,10 @@ import type { Customer } from '@/types/customer'
 import type { PayrollRecord } from '@/types/payroll'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import type { Expense } from '@/types/financials'
-import type { CashAccount } from '@/types/cash'
+import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
+import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
+import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
+import { buildMonthlyCashflowAnalytics, type AnalyticsFilter } from '@/lib/cashflow/analytics'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n)
@@ -76,6 +79,22 @@ export default function ExecutiveDashboard() {
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
+  const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([])
+  const [reconciliations, setReconciliations] = useState<CashReconciliation[]>([])
+
+  const [analyticsFilter, setAnalyticsFilter] = useState<AnalyticsFilter>({
+    branchId: activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main',
+    periodMode: 'month',
+    selectedMonth: new Date().toISOString().slice(0, 7),
+  })
+  const [hasManualMonthSelect, setHasManualMonthSelect] = useState(false)
+
+  useEffect(() => {
+    setAnalyticsFilter((prev) => ({
+      ...prev,
+      branchId: activeBranchId === 'manila_branch' ? 'manila_branch' : activeBranchId === 'all' ? 'all' : 'dagupan_main',
+    }))
+  }, [activeBranchId])
 
   // User state
   const [userRole, setUserRole] = useState('Admin')
@@ -96,18 +115,35 @@ export default function ExecutiveDashboard() {
       }
 
       // Parallel fetch from Supabase tables
-      const [salesRes, jobsRes, p1Res, p2Res, p3Res, customersRes, payrollRes, expensesRes, cashAccountsRes] =
-        await Promise.allSettled([
-          supabase.from('sales_orders').select('*, customers(name)').order('created_at', { ascending: false }),
-          supabase.from('job_orders').select('*').order('created_at', { ascending: false }),
-          supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(0, 999),
-          supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(1000, 1999),
-          supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(2000, 2999),
-          supabase.from('customers').select('*').order('created_at', { ascending: false }),
-          getPayrollRecords(),
-          getExpenses(),
-          supabase.from('cash_accounts').select('*'),
-        ])
+      const [
+        salesRes,
+        jobsRes,
+        p1Res,
+        p2Res,
+        p3Res,
+        customersRes,
+        payrollRes,
+        expensesRes,
+        cashAccountsRes,
+        cashTxRes,
+        recsRes,
+      ] = await Promise.allSettled([
+        supabase.from('sales_orders').select('*, customers(name), items:sales_order_items(*)').order('created_at', { ascending: false }).limit(1000),
+        supabase.from('job_orders').select('*').order('created_at', { ascending: false }),
+        supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(0, 999),
+        supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(1000, 1999),
+        supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(2000, 2999),
+        supabase.from('customers').select('*').order('created_at', { ascending: false }),
+        getPayrollRecords(),
+        getExpenses(),
+        supabase.from('cash_accounts').select('*'),
+        supabase
+          .from('cash_transactions')
+          .select('*, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)')
+          .order('created_at', { ascending: false })
+          .limit(1000),
+        supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(100),
+      ])
 
       if (salesRes.status === 'fulfilled' && salesRes.value.data) {
         let orders = salesRes.value.data as SalesOrder[]
@@ -195,6 +231,25 @@ export default function ExecutiveDashboard() {
         setCashAccounts(cashAccountsRes.value.data as CashAccount[])
       }
 
+      if (cashTxRes.status === 'fulfilled' && cashTxRes.value.data) {
+        const txs = cashTxRes.value.data as CashTransaction[]
+        setCashTransactions(txs)
+        if (!hasManualMonthSelect && txs.length > 0) {
+          const curYm = analyticsFilter.selectedMonth
+          const hasCur = txs.some((t) => (t.created_at || '').startsWith(curYm))
+          if (!hasCur && txs[0].created_at) {
+            const latestYm = txs[0].created_at.slice(0, 7)
+            if (latestYm && latestYm !== curYm) {
+              setAnalyticsFilter((prev) => ({ ...prev, selectedMonth: latestYm }))
+            }
+          }
+        }
+      }
+
+      if (recsRes.status === 'fulfilled' && recsRes.value.data) {
+        setReconciliations(recsRes.value.data as CashReconciliation[])
+      }
+
       setLastUpdated(new Date())
     } catch {
       // Graceful fallback
@@ -202,7 +257,7 @@ export default function ExecutiveDashboard() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [activeBranchId])
+  }, [activeBranchId, hasManualMonthSelect, analyticsFilter.selectedMonth])
 
   useEffect(() => {
     fetchData()
@@ -251,11 +306,25 @@ export default function ExecutiveDashboard() {
   // 1. Sales & Revenue & Net Profit
   const totalRevenue = salesOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0)
   const paidOrders = salesOrders.filter((o) => o.payment_status === 'Paid')
-  const pendingSales = salesOrders.filter((o) => o.payment_status !== 'Paid')
+  const pendingSales = salesOrders.filter((o) => o.payment_status !== 'Paid' && o.order_type !== 'quotation')
   const accountsReceivable = pendingSales.reduce(
-    (sum, o) => sum + (Number(o.total_amount) || 0),
+    (sum, o) =>
+      sum +
+      (o.balance_due !== undefined && o.balance_due !== null
+        ? Number(o.balance_due)
+        : Math.max(0, Number(o.total_amount) - Number(o.amount_paid || 0))),
     0
   )
+
+  const cashflowAnalytics = buildMonthlyCashflowAnalytics({
+    transactions: cashTransactions,
+    accounts: cashAccounts,
+    reconciliations,
+    salesOrders,
+    expenses,
+    payrollRecords,
+    filter: analyticsFilter,
+  })
 
   // Today's Sales Calculation
   const todayStr = new Date().toISOString().slice(0, 10)
@@ -664,6 +733,39 @@ export default function ExecutiveDashboard() {
             }}
           />
         </Link>
+      </div>
+
+      {/* ── MultiPrint Monthly Cashflow Analytics & Dagupan Pulse ─────────────── */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+              Monthly Cashflow Intelligence — {cashflowAnalytics.periodLabel}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Separating true store operating surplus from BDO bank transfers & owner draws.
+            </p>
+          </div>
+          <Link
+            href="/cash-management"
+            className="text-xs font-bold text-indigo-600 hover:text-indigo-700"
+          >
+            Open Full Treasury & Z-Read Reports →
+          </Link>
+        </div>
+
+        <MonthlyFilterBar
+          filter={analyticsFilter}
+          monthOptions={cashflowAnalytics.monthOptions}
+          onChange={(next) => {
+            if (next.selectedMonth !== analyticsFilter.selectedMonth) {
+              setHasManualMonthSelect(true)
+            }
+            setAnalyticsFilter(next)
+          }}
+        />
+
+        <CashflowChartsSuite analytics={cashflowAnalytics} mode="dashboard" />
       </div>
 
       {/* ── Main Activity & Quick Actions Grid ──────────────────────────────── */}

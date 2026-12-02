@@ -32,6 +32,9 @@ export interface StockTransfer {
   received_by?: string | null
   dispatched_at?: string | null
   received_at?: string | null
+  dispatch_vehicle?: string | null
+  courier_name?: string | null
+  tracking_number?: string | null
   notes?: string | null
   created_at: string
   stock_transfer_items?: StockTransferItem[]

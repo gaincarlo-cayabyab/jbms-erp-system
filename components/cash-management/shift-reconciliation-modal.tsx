@@ -1,11 +1,14 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
+import { useState, useEffect, useId, useCallback } from 'react'
 import { CashAccount } from '@/types/cash'
 import { closeRegisterShift } from '@/app/actions/cash'
+import { createClient } from '@/lib/supabase/client'
 import { soundEffects } from '@/lib/sound-effects'
 import { toast } from 'sonner'
-import { X, Scale, Loader2, AlertCircle, CheckCircle2, TrendingUp, TrendingDown } from 'lucide-react'
+import { X, Scale, Loader2, AlertCircle, CheckCircle2, TrendingUp, TrendingDown, RefreshCw, Coins } from 'lucide-react'
+
+const PHP_DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1] as const
 
 interface Props {
   isOpen: boolean
@@ -42,9 +45,73 @@ export default function ShiftReconciliationModal({
     return d.toISOString().slice(0, 16)
   })
   const [submitting, setSubmitting] = useState(false)
+  const [syncingShift, setSyncingShift] = useState(false)
+  const [syncedTxCount, setSyncedTxCount] = useState<number | null>(null)
+  const [showDenoms, setShowDenoms] = useState(true)
+  const [denomCounts, setDenomCounts] = useState<Record<number, number>>({
+    1000: 0, 500: 0, 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0,
+  })
+  const [looseCoins, setLooseCoins] = useState('')
   const formId = useId()
 
   const selectedAccount = accounts.find((a) => a.id === accountId)
+
+  const syncShiftLedger = useCallback(async () => {
+    if (!accountId || !shiftOpenedAt) return
+    setSyncingShift(true)
+    try {
+      const supabase = createClient()
+      const sinceIso = new Date(shiftOpenedAt).toISOString()
+      const { data, error } = await supabase
+        .from('cash_transactions')
+        .select('flow_type, amount')
+        .eq('cash_account_id', accountId)
+        .eq('status', 'completed')
+        .gte('created_at', sinceIso)
+
+      if (!error && data) {
+        let inf = 0
+        let outf = 0
+        for (const r of data) {
+          const amt = Number(r.amount) || 0
+          if (r.flow_type === 'inflow') inf += amt
+          else if (r.flow_type === 'outflow') outf += amt
+        }
+        setTotalInflows(inf.toFixed(2))
+        setTotalOutflows(outf.toFixed(2))
+        setSyncedTxCount(data.length)
+      }
+    } catch {
+      /* manual fallback remains usable */
+    } finally {
+      setSyncingShift(false)
+    }
+  }, [accountId, shiftOpenedAt])
+
+  useEffect(() => {
+    if (isOpen && accountId) {
+      syncShiftLedger()
+    }
+  }, [isOpen, accountId, syncShiftLedger])
+
+  // Auto-calculate actual physical cash from denominations when tapped
+  const handleUpdateDenom = (denom: number, nextQty: number) => {
+    const cleanQty = Math.max(0, nextQty)
+    const nextMap = { ...denomCounts, [denom]: cleanQty }
+    setDenomCounts(nextMap)
+    const denomTotal =
+      PHP_DENOMS.reduce((sum, d) => sum + d * (nextMap[d] || 0), 0) +
+      (parseFloat(looseCoins) || 0)
+    setActualAmount(denomTotal > 0 ? denomTotal.toFixed(2) : '')
+  }
+
+  const handleUpdateLooseCoins = (val: string) => {
+    setLooseCoins(val)
+    const denomTotal =
+      PHP_DENOMS.reduce((sum, d) => sum + d * (denomCounts[d] || 0), 0) +
+      (parseFloat(val) || 0)
+    setActualAmount(denomTotal > 0 ? denomTotal.toFixed(2) : '')
+  }
 
   // Update opening balance to account's balance when selection changes
   useEffect(() => {
@@ -98,6 +165,7 @@ export default function ShiftReconciliationModal({
         totalInflows: numInflows,
         totalOutflows: numOutflows,
         actualAmount: numActual,
+        denominations: { ...denomCounts, loose_coins: parseFloat(looseCoins) || 0 },
         varianceReason: varianceReason.trim() || undefined,
       })
 
@@ -167,11 +235,22 @@ export default function ShiftReconciliationModal({
             </select>
           </div>
 
-          {/* Shift Open Time */}
+          {/* Shift Open Time + Auto-Sync */}
           <div>
-            <label htmlFor={`${formId}-shift-opened`} className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-              Shift Opened At *
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor={`${formId}-shift-opened`} className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                Shift Opened At *
+              </label>
+              <button
+                type="button"
+                onClick={syncShiftLedger}
+                disabled={syncingShift}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
+              >
+                <RefreshCw className={`h-3 w-3 ${syncingShift ? 'animate-spin' : ''}`} />
+                <span>{syncedTxCount !== null ? `Auto-synced (${syncedTxCount} txs)` : 'Sync Shift Totals'}</span>
+              </button>
+            </div>
             <input
               id={`${formId}-shift-opened`}
               type="datetime-local"
@@ -252,6 +331,52 @@ export default function ShiftReconciliationModal({
                 ₱{expectedAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
               </span>
             </div>
+          </div>
+
+          {/* PHP Bill & Coin Denomination Counter */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <Coins className="h-3.5 w-3.5 text-amber-600" />
+                <span>PHP Bill &amp; Coin Denomination Counter</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowDenoms((v) => !v)}
+                className="text-[11px] font-bold text-indigo-600 hover:underline"
+              >
+                {showDenoms ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            {showDenoms && (
+              <div className="grid grid-cols-3 gap-2">
+                {PHP_DENOMS.map((d) => (
+                  <div key={d} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2 py-1">
+                    <span className="text-[11px] font-bold text-slate-700">₱{d}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={denomCounts[d] || ''}
+                      placeholder="0"
+                      onChange={(e) => handleUpdateDenom(d, parseInt(e.target.value) || 0)}
+                      className="w-12 rounded border border-slate-200 px-1 py-0.5 text-right text-xs font-bold text-slate-900"
+                    />
+                  </div>
+                ))}
+                <div className="col-span-3 flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-600">Loose Centavos / Extra (₱)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={looseCoins}
+                    placeholder="0.00"
+                    onChange={(e) => handleUpdateLooseCoins(e.target.value)}
+                    className="w-24 rounded border border-slate-200 px-2 py-0.5 text-right text-xs font-bold text-slate-900"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Actual Physical Cash Counted */}

@@ -18,6 +18,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { SalesOrder } from '@/types/sales'
 import { JobOrder, JobStageStatus, JobPriority } from '@/types/production'
+import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 
 interface JobOrderFormModalProps {
   isOpen: boolean
@@ -45,6 +46,9 @@ export default function JobOrderFormModal({
   const [stageStatus, setStageStatus] = useState<JobStageStatus>('Queued')
   const [deadline, setDeadline] = useState('')
   const [artworkUrl, setArtworkUrl] = useState('')
+  const [materialCost, setMaterialCost] = useState('')
+  const [sewerCost, setSewerCost] = useState('')
+  const [dispatchVehicle, setDispatchVehicle] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -59,10 +63,13 @@ export default function JobOrderFormModal({
       const defaultDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
       setDeadline(defaultDate.toISOString().split('T')[0])
       setBranchId(defaultBranch)
+      setMaterialCost('')
+      setSewerCost('')
+      setDispatchVehicle('')
     }
   }, [isOpen, defaultBranch])
 
-  // When sales order is selected, auto-sync branch & deadline
+  // When sales order is selected, auto-sync branch & deadline & vehicle
   const handleSelectSalesOrder = (soId: string) => {
     setSalesOrderId(soId)
     if (!soId) return
@@ -81,6 +88,10 @@ export default function JobOrderFormModal({
 
       if (selectedSO.customer_notes) {
         setNotes(selectedSO.customer_notes)
+      }
+
+      if (selectedSO.dispatch_vehicle) {
+        setDispatchVehicle(selectedSO.dispatch_vehicle)
       }
     }
   }
@@ -101,6 +112,9 @@ export default function JobOrderFormModal({
     try {
       const supabase = createClient()
 
+      const matCost = parseFloat(materialCost) || 0
+      const sewCost = parseFloat(sewerCost) || 0
+
       const payload = {
         job_number: jobNumber.trim(),
         sales_order_id: salesOrderId || null,
@@ -113,6 +127,10 @@ export default function JobOrderFormModal({
         stage_status: stageStatus,
         deadline: deadline || null,
         artwork_url: artworkUrl.trim() || null,
+        material_cost: matCost,
+        sewer_cost: sewCost,
+        estimated_cost: matCost + sewCost,
+        dispatch_vehicle: dispatchVehicle || null,
       }
 
       const { data, error } = await supabase
@@ -385,6 +403,49 @@ export default function JobOrderFormModal({
                 className="w-full rounded-xl border border-zinc-300 py-2 px-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition"
               />
             </div>
+          </div>
+
+          {/* Row 7: MultiPrint Job Costing & Dispatch Vehicle */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-zinc-700 mb-1">Material Cost (₱)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={materialCost}
+                  onChange={(e) => setMaterialCost(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-zinc-700 mb-1">Sewer / Subcon Cost (₱)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={sewerCost}
+                  onChange={(e) => setSewerCost(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-zinc-700 mb-1">Total Job Cost</label>
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-extrabold text-indigo-800">
+                  ₱{((parseFloat(materialCost) || 0) + (parseFloat(sewerCost) || 0)).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+
+            <ShippingVehiclePicker
+              compact
+              label="Target Dispatch / Shipping Vehicle"
+              value={dispatchVehicle}
+              onChange={setDispatchVehicle}
+            />
           </div>
 
           {/* Footer Actions */}

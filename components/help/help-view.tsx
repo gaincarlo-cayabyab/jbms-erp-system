@@ -27,7 +27,9 @@ import {
   Eye,
   SlidersHorizontal,
   X,
+  ShoppingBag,
 } from 'lucide-react'
+import { DISPATCH_VEHICLES, VehicleSvgIcon } from '@/components/ui/shipping-vehicle-picker'
 import { useAuth } from '@/lib/auth-context'
 import { cn } from '@/lib/utils'
 
@@ -50,10 +52,10 @@ interface HelpSection {
 // ── Role-to-Section Mapping ──────────────────────────────────────────────────
 // Each role only sees documentation for the modules they have permissions for.
 const ROLE_ALLOWED_SECTIONS: Record<string, string[]> = {
-  Admin: ['pos', 'inventory', 'cash', 'financials', 'payroll', 'production', 'sales', 'transfers'],
-  Manager: ['pos', 'inventory', 'cash', 'production', 'sales', 'transfers'],
+  Admin: ['pos', 'cash', 'financials', 'sales', 'production', 'inventory', 'transfers', 'purchasing', 'payroll'],
+  Manager: ['pos', 'cash', 'sales', 'production', 'inventory', 'transfers', 'purchasing'],
   Cashier: ['pos'],
-  Inventory: ['inventory', 'transfers', 'production'],
+  Inventory: ['inventory', 'transfers', 'purchasing', 'production'],
   Staff: ['production', 'inventory'],
 }
 
@@ -131,7 +133,16 @@ const helpSections: HelpSection[] = [
       },
       {
         question: 'What happens if the register is short or over at the end of the day?',
-        answer: 'At shift close, the cashier performs a Drawer Reconciliation. They count all physical bills and coins. If the physical count does not match the system expected balance, a discrepancy is logged as "Cash Shortage" or "Cash Overage" for manager audit review.',
+        answer: 'At shift close, the cashier performs a Drawer Reconciliation. Use the built-in PHP Bill & Coin Denomination Counter (₱1,000 down to ₱1 coins + loose change) to count physical cash. Click "Sync Shift Totals" to auto-pull that shift’s inflows and outflows from the ledger. Any discrepancy is logged as "Cash Shortage" or "Cash Overage" for manager review.',
+      },
+      {
+        question: 'How do the 6 Delivery Dispatch Vehicles & Shipping Fees work at POS?',
+        answer: 'When you switch Order Type to "Delivery", you can pick from 6 visual dispatch vehicles matching MultiPrint logistics:\n• Motorcycle (Lalamove / Grab Bike)\n• Sedan / Car (Bulk Apparel Box)\n• Delivery Van (Corporate / Event Drop)\n• Light Truck (Cargo / Heavy Tarpaulin)\n• Provincial Bus (Partas / Victory Liner Dagupan–Manila)\n• Express Courier (J&T / LBC / JRS)\nEntering a Shipping Fee automatically adds it to the Grand Total on the receipt.',
+      },
+      {
+        question: 'How do I record Paid Out (Cash Out) from the POS Cash Drawer?',
+        answer: 'Click the pink "Paid Out / In" button at the top of POS or "Till In/Out" in Cash Management. Choose from 1-tap JAPA presets including Courier SF, Subcontractor / Sewer Fees (Somera, Daisy, Liza), Staff Cash Advance (optionally syncing directly into Payroll), Materials & Supplies, Transportation, Staff Meals, BDO Bank Deposit, or Owner / Mam Bel Draw.',
+        tip: 'BDO Bank Deposits and Owner Draws recorded here are automatically excluded from Store Operating Expenses so your P&L margin stays accurate.',
       },
     ],
   },
@@ -195,6 +206,19 @@ const helpSections: HelpSection[] = [
         question: 'Why did cash balances show demo values previously?',
         answer: 'The system initially loaded simulated sample figures for demonstration. These have been reset to ₱0.00 so your actual store counts can be entered cleanly.',
       },
+      {
+        question: 'What are the 4 Accounting Buckets (and why are BDO Deposits & Owner Draws separated)?',
+        answer: 'Every cash movement is classified into 4 clear buckets so store performance is never distorted:\n1. Operating Inflow (+): POS Retail Sales & Accounts Receivable balance collections.\n2. Operating Outflow (-): True store expenses (Sewers/Subcontractors, Couriers, Materials, Staff CA, Utilities, Food, Transport).\n3. Treasury Transfer: Moving cash between containers (Cash Drawer -> BDO Bank Deposit or Bank Withdrawal -> Drawer). Net cash across JAPA is unchanged, so it does NOT count as a store expense!\n4. Owner / Executive Draw: Cash withdrawn by the owner (e.g. Mam Bel Draw). Shown in the Monthly Waterfall & Reconciliation, but excluded from Store Operating Profit.',
+        example: 'If Dagupan earns ₱879k inflows, spends ₱551k on true store costs, deposits ₱189k to BDO, and logs ₱154k owner draws, your true Store Operating Profit is +₱328k (37.4% margin) — not a fake loss!',
+      },
+      {
+        question: 'How do I read the 10 Monthly Cashflow Graphs & Printable Reports?',
+        answer: 'Open the "Analytics & Monthly Z-Read" tab in Cash Management, the Dashboard Monthly Pulse, or Financials -> P&L Tab. Use the Monthly Filter Bar (Monthly / 3M / 6M / All Time / Custom + Dagupan / Manila switcher) to view:\n• Monthly Cashflow Waterfall (POS + Collections - Store Costs = True Operating Profit -> minus Bank Transfers & Owner Draws = Drawer Closing)\n• Daily Cash In vs Store Costs & Running Cash Balance\n• Multi-Month Revenue, Expenses & Net Profit Trend\n• Expense Category Donut & Top Subcontractor/Sewer Ledger\n• Apparel vs Printing vs Sublimation Sales Mix\n• Peak Store Hours & Weekday Demand\n• Unpaid Customer Balances (AR Aging) & Shift Z-Read Variance.\nSwitch to Monthly Statement, Daily Z-Read Log, Sewers & Costs, or Unpaid AR Reports below the charts to export CSV or print.',
+      },
+      {
+        question: 'How do I import a MultiPrint or POS Cashflow CSV file?',
+        answer: 'In Cash Management, click the green "Import CSV" button. Upload any 2-section POS CSV containing daily Paid In/Out drawer logs and itemized POS receipts. The importer previews total inflows, outflows, receipt count, and duplicate checks before safely inserting them into Supabase.',
+      },
     ],
   },
   {
@@ -218,7 +242,24 @@ const helpSections: HelpSection[] = [
       },
       {
         question: 'How can I filter financials by branch or date range?',
-        answer: 'At the top of the Financials page, use the Date Range selector (e.g., "This Month", "Last 30 Days", "Year to Date") and the Store Branch dropdown to view branch-specific profitability.',
+        answer: 'At the top of the P&L & Visual Reports tab (and Executive Dashboard), use the Monthly Filter Bar to switch between Monthly, Last 3 Months, Last 6 Months, Custom Dates, or All Time, plus toggle Dagupan Main vs. Manila Hub. The system automatically deduplicates POS drawer expenses so nothing is double-counted.',
+      },
+    ],
+  },
+  {
+    id: 'sales',
+    title: 'Sales, Quotations & Zero-Retype Workflow',
+    description: 'Draft quotes with estimated margin, convert to orders, dispatch jobs, and collect remaining balances.',
+    icon: Receipt,
+    color: 'cyan',
+    items: [
+      {
+        question: 'How does the Zero-Retype MultiPrint workflow work (Quote -> Order -> Job -> Collect)?',
+        answer: 'You never have to retype customer details or line items:\n1. Draft a Quotation in POS or Sales (quotes NEVER deduct inventory).\n2. Open the Quote and click "Convert to Order" — status becomes Confirmed and stock is allocated.\n3. Click "Send to Job Order" — this creates a linked Production ticket with items & dispatch vehicle pre-filled.\n4. When Production marks the job "Ready" or "Done", the Sales Order automatically updates.\n5. Click "Collect Balance" on any Partial or Unpaid order to receive Cash, GCash, or BDO Bank Transfer into Cash Management.',
+      },
+      {
+        question: 'How do I calculate profit margin while drafting a quotation or order?',
+        answer: 'Inside the Create / Edit Order form, enter your Estimated Material & Sewer Cost alongside the selling price and optional delivery Shipping Fee. The footer automatically calculates Est. Profit (₱) and Gross Margin (%) before you send the quote to the client.',
       },
     ],
   },
@@ -234,8 +275,8 @@ const helpSections: HelpSection[] = [
         answer: 'Every custom printing job progresses through 7 standardized operational milestones:\n1. Artwork Approval: Graphic artist finalizes client mockups and vector separations.\n2. Film / Pre-Press: Film output, silkscreen burning, or RIP file rasterization.\n3. Blank Prep: Blank garments pulled from inventory and staged in the print room.\n4. Printing / Pressing: Active production (screen printing, heat press, or embroidery run).\n5. QC / Curing: Inspection for print flaws, tunnel dryer curing, and count verification.\n6. Folding & Packing: Garments tagged, polybagged, and packed with job traveler.\n7. Ready for Dispatch: Staged at dispatch dock awaiting client pickup or delivery rider.',
       },
       {
-        question: 'How does starting a Job Order affect Inventory?',
-        answer: 'When a Job Order is confirmed, the required blank apparel and print consumables are moved from S_avail (Available) to S_res (Reserved). Once production completes, the reserved stock is consumed permanently from the branch inventory.',
+        question: 'How do starting and finishing a Job Order affect Sales & Job Costing?',
+        answer: 'You can track Material Cost and Sewer / Subcontractor Cost right inside each Job Order form and print them on the Machine Routing Ticket (along with the assigned 6-mode Dispatch Vehicle). Whenever an operator moves a job stage to "Ready" or "Done" on the Kanban board, the linked Sales Order automatically updates to Ready / Delivered with zero manual follow-up.',
       },
     ],
   },
@@ -248,11 +289,28 @@ const helpSections: HelpSection[] = [
     items: [
       {
         question: 'How do I transfer stock between Dagupan and Manila?',
-        answer: 'Go to Stock Transfers (STO) → click "+ New Transfer Request" → choose Source Branch and Destination Branch → select products and quantities → Dispatch. The items enter "In-Transit" status. When received at the destination branch, click "Confirm Receipt" to add the stock to the destination inventory.',
+        answer: 'Go to Stock Transfers (STO) -> click "+ New Transfer Request" -> choose Source and Destination Branch -> pick one of the 6 Dispatch Vehicles (Motorcycle, Car, Van, Truck, Provincial Bus, Express Courier), courier line & waybill # -> select products -> Dispatch & Confirm Receipt.',
       },
       {
         question: 'What is In-Transit stock?',
-        answer: 'Stock that has left the originating warehouse but has not yet arrived or been verified at the receiving store. It prevents items from being sold while on a delivery truck.',
+        answer: 'Stock that has left the originating warehouse but has not yet arrived or been verified at the receiving store. It prevents items from being sold while on a delivery truck or provincial bus.',
+      },
+    ],
+  },
+  {
+    id: 'purchasing',
+    title: 'Purchasing, Suppliers & Subcontractor Sewers',
+    description: 'Create Purchase Orders, update weighted-average item costs, and settle Dagupan sewer piece-rates.',
+    icon: ShoppingBag,
+    color: 'cyan',
+    items: [
+      {
+        question: 'How do I record payouts to Dagupan Sewers (Somera, Daisy, Ate Liza, Lyn Vidal, Claire)?',
+        answer: 'Open Purchasing & Suppliers from the sidebar -> click "+ Sewer Job Payout" (or use Paid Out -> Subcontractor / Sewer Fees at the POS drawer). Select the sewer, enter the batch quantity and piece-rate, and click "Receive & Pay" when garments are finished to disburse directly from your Dagupan POS Cash Drawer or BDO Bank.',
+      },
+      {
+        question: 'What happens when I click "Receive & Pay" on a Merchandise Purchase Order?',
+        answer: 'Receiving a Purchase Order runs an atomic database update: it adds ordered quantities to the selected branch stock (inventory_stock & master catalog), automatically recalculates weighted-average cost_price per SKU, and records a treasury outflow voucher if you pay Cash, GCash, or Bank Transfer immediately (or keeps it in Open Payables if received on supplier credit).',
       },
     ],
   },
@@ -467,18 +525,16 @@ export default function HelpView() {
   // Contextual popular search pills based on user's active role
   const popularPills = useMemo(() => {
     const list: { text: string; sectionId: string }[] = [
-      { text: 'Where does POS cash go?', sectionId: 'pos' },
-      { text: 'What is Price TBD?', sectionId: 'pos' },
-      { text: 'How do I apply discounts?', sectionId: 'pos' },
+      { text: 'What are the 4 Accounting Buckets?', sectionId: 'cash' },
+      { text: 'How do the 6 Delivery Dispatch Vehicles work?', sectionId: 'pos' },
+      { text: 'How do I Collect Balance & Convert Quotes?', sectionId: 'sales' },
+      { text: 'How do I record Sewer & Supplier POs?', sectionId: 'purchasing' },
+      { text: 'How do I read the 10 Monthly Cashflow Graphs?', sectionId: 'cash' },
+      { text: 'How do I import POS Cashflow CSV?', sectionId: 'cash' },
       { text: 'What is S_avail?', sectionId: 'inventory' },
-      { text: 'What is a Safe Drop?', sectionId: 'cash' },
-      { text: 'What is CRV and CDV?', sectionId: 'cash' },
       { text: 'How is profit calculated?', sectionId: 'financials' },
-      { text: 'What are the 7 job stages?', sectionId: 'production' },
-      { text: 'What is DTR?', sectionId: 'payroll' },
-      { text: 'How do stock transfers work?', sectionId: 'transfers' },
     ]
-    return list.filter((p) => allowedSectionIds.includes(p.sectionId)).slice(0, 5)
+    return list.filter((p) => allowedSectionIds.includes(p.sectionId)).slice(0, 6)
   }, [allowedSectionIds])
 
   return (
@@ -759,6 +815,36 @@ export default function HelpView() {
             ))}
           </div>
         )}
+      </div>
+
+      {/* ── 5B. MultiPrint 6-Vehicle Dispatch & Delivery Modes Reference ── */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+              MultiPrint 6-Vehicle Dispatch &amp; Shipping Modes
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Available across POS Delivery, Sales Quotes &amp; Orders, Job Tickets, Stock Transfers, Purchasing POs, and Drawer Courier Paid Outs.
+            </p>
+          </div>
+          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 border border-indigo-200">
+            Dagupan &amp; Manila Logistics
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {DISPATCH_VEHICLES.map((v) => (
+            <div key={v.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200 text-indigo-600 shadow-2xs">
+                <VehicleSvgIcon vehicle={v.id} className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate">{v.label}</p>
+                <p className="text-[10px] text-slate-500 truncate">{v.defaultCourier}</p>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* ── 6. Help Sections Accordions Grid ── */}

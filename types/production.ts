@@ -30,6 +30,10 @@ export interface JobOrder {
   stage_status: JobStageStatus
   deadline: string | null
   artwork_url: string | null
+  dispatch_vehicle?: string | null
+  material_cost?: number
+  sewer_cost?: number
+  estimated_cost?: number
   created_at: string
   sales_orders?: SalesOrder | null
 }

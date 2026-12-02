@@ -31,6 +31,7 @@ import type { Customer } from '@/types/customer'
 import { getLoyaltyBadge } from './pos-customer-selector'
 import { handlePosInputFocus } from '@/lib/device-context'
 import { soundEffects } from '@/lib/sound-effects'
+import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 
 const PHP = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
@@ -58,6 +59,7 @@ export interface FulfillmentData {
     shippingAddress?: string
     courierName?: string
     shippingFee?: number
+    dispatchVehicle?: string
     dueDate?: string | null
   }
 }
@@ -170,28 +172,32 @@ export default function POSCheckoutPanel({
   const [shippingAddress, setShippingAddress] = useState('')
   const [courierName, setCourierName]         = useState('')
   const [shippingFee, setShippingFee]         = useState('')
+  const [dispatchVehicle, setDispatchVehicle] = useState<string>('motorcycle')
   const [deliveryDue, setDeliveryDue]         = useState('')
+
+  const parsedShippingFee = fulfillmentType === 'delivery' ? (parseFloat(shippingFee) || 0) : 0
+  const effectiveGrandTotal = totals.grandTotal + parsedShippingFee
 
   // Payment terms & deposit computation (applies to all fulfillment types including walk-ins)
   function computePaymentAmounts(): { amountPaid: number; balanceDue: number } {
-    if (totals.grandTotal <= 0) return { amountPaid: 0, balanceDue: 0 }
+    if (effectiveGrandTotal <= 0) return { amountPaid: 0, balanceDue: 0 }
 
     if (paymentTerms === 'full_payment') {
-      return { amountPaid: totals.grandTotal, balanceDue: 0 }
+      return { amountPaid: effectiveGrandTotal, balanceDue: 0 }
     }
     if (paymentTerms === 'downpayment_50') {
-      const half = Math.round((totals.grandTotal * 0.5) * 100) / 100
-      return { amountPaid: half, balanceDue: Math.max(0, totals.grandTotal - half) }
+      const half = Math.round((effectiveGrandTotal * 0.5) * 100) / 100
+      return { amountPaid: half, balanceDue: Math.max(0, effectiveGrandTotal - half) }
     }
     if (paymentTerms === 'custom_deposit') {
       const deposit = parseFloat(customDeposit) || 0
-      const paid = Math.min(totals.grandTotal, Math.max(0, deposit))
-      return { amountPaid: paid, balanceDue: Math.max(0, totals.grandTotal - paid) }
+      const paid = Math.min(effectiveGrandTotal, Math.max(0, deposit))
+      return { amountPaid: paid, balanceDue: Math.max(0, effectiveGrandTotal - paid) }
     }
     if (paymentTerms === 'pay_on_pickup') {
-      return { amountPaid: 0, balanceDue: totals.grandTotal }
+      return { amountPaid: 0, balanceDue: effectiveGrandTotal }
     }
-    return { amountPaid: totals.grandTotal, balanceDue: 0 }
+    return { amountPaid: effectiveGrandTotal, balanceDue: 0 }
   }
 
   // Derived values
@@ -211,10 +217,10 @@ export default function POSCheckoutPanel({
     setPaymentTerms(terms)
     if (terms === 'full_payment') {
       if (selectedMethod !== 'CASH') {
-        setTenderedInput(String(totals.grandTotal))
+        setTenderedInput(String(effectiveGrandTotal))
       }
     } else if (terms === 'downpayment_50') {
-      const half = Math.round(totals.grandTotal * 0.5)
+      const half = Math.round(effectiveGrandTotal * 0.5)
       if (selectedMethod !== 'CASH') {
         setTenderedInput(String(half))
       }
@@ -328,7 +334,8 @@ export default function POSCheckoutPanel({
               recipientPhone: finalCustPhone,
               shippingAddress: shippingAddress || undefined,
               courierName: courierName || undefined,
-              shippingFee: parseFloat(shippingFee) || 0,
+              shippingFee: parsedShippingFee,
+              dispatchVehicle: dispatchVehicle || undefined,
               dueDate: deliveryDue || null,
             }
           : undefined,
@@ -438,11 +445,19 @@ export default function POSCheckoutPanel({
           )}
         </div>
 
+        {/* Shipping Fee Line */}
+        {parsedShippingFee > 0 && (
+          <div className="flex justify-between text-slate-600 text-xs">
+            <span>Shipping / Courier Fee</span>
+            <span className="font-semibold text-blue-700 tabular-nums">+{PHP.format(parsedShippingFee)}</span>
+          </div>
+        )}
+
         {/* Grand Total */}
         <div className="pt-1.5 border-t border-slate-200 flex justify-between items-baseline">
           <span className="text-xs sm:text-sm font-bold text-slate-900">Grand Total</span>
           <span className="text-xl sm:text-2xl font-black text-indigo-700 tabular-nums tracking-tight">
-            {PHP.format(totals.grandTotal)}
+            {PHP.format(effectiveGrandTotal)}
           </span>
         </div>
       </div>
@@ -791,7 +806,12 @@ export default function POSCheckoutPanel({
               </div>
             )}
             {fulfillmentType === 'delivery' && (
-              <div className="space-y-1">
+              <div className="space-y-1.5 pt-1">
+                <ShippingVehiclePicker
+                  compact
+                  value={dispatchVehicle}
+                  onChange={setDispatchVehicle}
+                />
                 <textarea
                   placeholder="Delivery Address *"
                   value={shippingAddress}

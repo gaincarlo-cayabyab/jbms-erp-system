@@ -233,6 +233,8 @@ export default function POSView() {
 
     const custName = selectedCustomer?.name || fulfillmentData.customerName || (fulfillmentData.fulfillmentType === 'walk_in' ? 'Walk-in Customer' : undefined)
     const custPhone = selectedCustomer?.contact_number || fulfillmentData.customerPhone || undefined
+    const shippingFee = fulfillmentData.deliveryDetails?.shippingFee || 0
+    const finalGrandTotal = totals.grandTotal + shippingFee
 
     const transaction: Transaction = {
       id: crypto.randomUUID(),
@@ -243,9 +245,9 @@ export default function POSView() {
       subtotal: totals.subtotal,
       totalDiscount: totals.discountAmount,
       vatAmount: totals.vatAmount,
-      grandTotal: totals.grandTotal,
+      grandTotal: finalGrandTotal,
       amountTendered,
-      changeDue: Math.max(0, amountTendered - (fulfillmentData.amountPaid ?? totals.grandTotal)),
+      changeDue: Math.max(0, amountTendered - (fulfillmentData.amountPaid ?? finalGrandTotal)),
       paymentMethod,
       createdAt: new Date(),
       // Fulfillment
@@ -280,10 +282,12 @@ export default function POSView() {
       const { createClient } = await import('@/lib/supabase/client')
       const supabase = createClient()
       const now = new Date()
+      const shippingFee = fulfillmentData.deliveryDetails?.shippingFee || 0
+      const qtTotal = totals.grandTotal + shippingFee
       const qtNo = `QT-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(Math.floor(Math.random() * 9000) + 1000).padStart(4, '0')}`
-      const { error } = await supabase.from('sales_orders').insert({
+      const { data: qtOrder, error } = await supabase.from('sales_orders').insert({
         order_number:       qtNo,
-        total_amount:       totals.grandTotal,
+        total_amount:       qtTotal,
         payment_status:     'Pending',
         order_status:       'Draft',
         branch:             activeBranch,
@@ -292,14 +296,30 @@ export default function POSView() {
         fulfillment_status: 'draft',
         payment_terms:      'quotation_unpaid',
         amount_paid:        0,
-        balance_due:        totals.grandTotal,
+        balance_due:        qtTotal,
         customer_id:        selectedCustomer?.id || fulfillmentData.customerId || null,
         recipient_name:     selectedCustomer?.name || fulfillmentData.customerName || null,
         recipient_phone:    selectedCustomer?.contact_number || fulfillmentData.customerPhone || null,
-      })
+        shipping_address:   fulfillmentData.deliveryDetails?.shippingAddress ?? null,
+        courier_name:       fulfillmentData.deliveryDetails?.courierName ?? null,
+        shipping_fee:       shippingFee,
+        dispatch_vehicle:   fulfillmentData.deliveryDetails?.dispatchVehicle ?? null,
+      }).select('id').single()
       if (error) {
         toast.error('Failed to save quotation. Please try again.')
       } else {
+        if (qtOrder?.id && cartItems.length > 0) {
+          const qtItems = cartItems.map((it) => ({
+            sales_order_id: qtOrder.id,
+            sku: it.product.sku,
+            item_name: it.product.item_name,
+            quantity: it.quantity,
+            unit_price: it.unitPrice,
+            discount_amount: it.lineDiscount ?? 0,
+            subtotal: it.unitPrice * it.quantity - (it.lineDiscount ?? 0),
+          }))
+          await supabase.from('sales_order_items').insert(qtItems)
+        }
         toast.success(`Quotation saved — ${qtNo}`, { duration: 4000 })
         clearCart()
         setSelectedCustomer(null)

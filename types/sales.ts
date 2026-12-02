@@ -71,8 +71,12 @@ export interface SalesOrder {
   recipient_phone?: string | null
   shipping_address?: string | null
   courier_name?: string | null
+  dispatch_vehicle?: string | null
   tracking_number?: string | null
   shipping_fee?: number
+  estimated_cost?: number
+  subtotal_before_discount?: number
+  discount_amount?: number
   customer_notes?: string | null
 }
 
@@ -99,7 +103,9 @@ export interface OrderFormData {
   recipient_phone?: string
   shipping_address?: string
   courier_name?: string
+  dispatch_vehicle?: string
   tracking_number?: string
   shipping_fee?: number
+  estimated_cost?: number
   customer_notes?: string
 }

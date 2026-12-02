@@ -1,7 +1,8 @@
 'use client'
 
-import { X, Printer, Building, User, Calendar, FileText, CheckCircle2, Clock, Edit2, Trash2, Ban } from 'lucide-react'
+import { X, Printer, Building, User, Calendar, FileText, CheckCircle2, Clock, Edit2, Trash2, Ban, Wallet, ArrowRightLeft, Wrench } from 'lucide-react'
 import { SalesOrder } from '@/types/sales'
+import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 
 interface OrderDetailModalProps {
   order: SalesOrder | null
@@ -9,6 +10,9 @@ interface OrderDetailModalProps {
   onEdit?: (order: SalesOrder) => void
   onDelete?: (order: SalesOrder) => void
   onCancel?: (order: SalesOrder) => void
+  onCollectBalance?: (order: SalesOrder) => void
+  onConvertToOrder?: (order: SalesOrder) => void
+  onSendToProduction?: (order: SalesOrder) => void
 }
 
 export default function OrderDetailModal({
@@ -17,6 +21,9 @@ export default function OrderDetailModal({
   onEdit,
   onDelete,
   onCancel,
+  onCollectBalance,
+  onConvertToOrder,
+  onSendToProduction,
 }: OrderDetailModalProps) {
   if (!order) return null
 
@@ -121,6 +128,9 @@ export default function OrderDetailModal({
                      order.fulfillment_type === 'pickup' ? '📦 Store Pickup' :
                      '🚚 Delivery'}
                   </span>
+                )}
+                {order.dispatch_vehicle && (
+                  <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
                 )}
               </div>
               <p className="text-xs text-zinc-500 mt-1">Branch: {order.branch || 'Main Branch'}</p>
@@ -247,7 +257,46 @@ export default function OrderDetailModal({
 
         {/* Footer */}
         <div className="border-t border-zinc-100 px-6 py-3.5 bg-zinc-50/50 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onConvertToOrder && (order.order_type === 'quotation' || order.order_status === 'Draft') && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onConvertToOrder(order)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                <span>Convert to Order</span>
+              </button>
+            )}
+            {onCollectBalance && order.payment_status !== 'Paid' && order.order_type !== 'quotation' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onCollectBalance(order)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                <span>Collect Balance</span>
+              </button>
+            )}
+            {onSendToProduction && order.order_type !== 'quotation' && order.order_status !== 'Cancelled' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onSendToProduction(order)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-700 hover:bg-violet-100 transition"
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                <span>Send to Job Order</span>
+              </button>
+            )}
             {onEdit && (
               <button
                 type="button"

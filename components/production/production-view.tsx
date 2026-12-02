@@ -154,6 +154,27 @@ export default function ProductionView() {
         throw new Error(error.message)
       }
 
+      // MultiPrint two-way sync: propagate Ready / Done back to linked Sales Order
+      const targetJob = jobs.find((j) => j.id === jobId)
+      if (targetJob?.sales_order_id) {
+        if (nextStage === 'Ready' || nextStage === 'Ready_For_Pickup') {
+          await supabase
+            .from('sales_orders')
+            .update({ order_status: 'Ready', fulfillment_status: 'ready_for_pickup' })
+            .eq('id', targetJob.sales_order_id)
+        } else if (nextStage === 'Done' || nextStage === 'Completed') {
+          await supabase
+            .from('sales_orders')
+            .update({ order_status: 'Delivered', fulfillment_status: 'handed_over' })
+            .eq('id', targetJob.sales_order_id)
+        } else if (nextStage === 'Printing' || nextStage === 'Finishing' || nextStage === 'Pre_Press') {
+          await supabase
+            .from('sales_orders')
+            .update({ order_status: 'In_Production', fulfillment_status: 'in_production' })
+            .eq('id', targetJob.sales_order_id)
+        }
+      }
+
       toast.success(`Job stage moved to ${nextStage.replace(/_/g, ' ')}.`)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update stage'

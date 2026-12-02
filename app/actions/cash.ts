@@ -8,6 +8,10 @@ export interface CreateTransactionPayload {
   cashAccountId: string
   categoryId: string
   flowType: 'inflow' | 'outflow'
+  accountingBucket?: 'operating_inflow' | 'operating_outflow' | 'treasury_transfer' | 'owner_draw'
+  salesOrderId?: string
+  dispatchVehicle?: string
+  staffName?: string
   amount: number
   paymentMethod: 'cash' | 'check' | 'bank_transfer' | 'ewallet'
   referenceNo?: string
@@ -57,6 +61,10 @@ export async function recordCashTransaction(payload: CreateTransactionPayload) {
         cash_account_id: payload.cashAccountId,
         category_id: payload.categoryId,
         flow_type: payload.flowType,
+        accounting_bucket: payload.accountingBucket || null,
+        sales_order_id: sanitizeUuid(payload.salesOrderId) || null,
+        dispatch_vehicle: payload.dispatchVehicle || null,
+        staff_name: payload.staffName || null,
         amount: Math.abs(Number(payload.amount)),
         payment_method: payload.paymentMethod,
         reference_no: payload.referenceNo || null,
@@ -70,7 +78,7 @@ export async function recordCashTransaction(payload: CreateTransactionPayload) {
     .select(`
       *,
       cash_accounts (id, account_name, branch_id, account_type),
-      cash_categories (id, category_name, flow_type)
+      cash_categories (id, category_name, flow_type, accounting_bucket)
     `)
     .single()
 
@@ -212,6 +220,7 @@ export async function closeRegisterShift(params: {
   totalOutflows: number
   actualAmount: number
   varianceReason?: string
+  denominations?: Record<string, number>
   userId?: string
 }) {
   const supabase = await createClient()
@@ -238,6 +247,7 @@ export async function closeRegisterShift(params: {
         expected_amount: expectedAmount,
         actual_amount: Number(params.actualAmount),
         variance_reason: params.varianceReason || null,
+        denominations: params.denominations || null,
         reconciled_by: userId,
       },
     ])

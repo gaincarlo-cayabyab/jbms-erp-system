@@ -33,6 +33,8 @@ import {
 } from 'lucide-react'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import ManagerPinModal from '@/components/ui/manager-pin-modal'
+import CollectBalanceModal from './collect-balance-modal'
+import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 
 export default function SalesView() {
@@ -49,6 +51,7 @@ export default function SalesView() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingOrder, setEditingOrder] = useState<SalesOrder | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<SalesOrder | null>(null)
+  const [collectOrder, setCollectOrder] = useState<SalesOrder | null>(null)
   const [pinModalOpen, setPinModalOpen] = useState(false)
   const [pendingDeleteOrder, setPendingDeleteOrder] = useState<SalesOrder | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -206,6 +209,58 @@ export default function SalesView() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to cancel order'
       toast.error(`Error cancelling order: ${msg}`)
+    }
+  }
+
+  const handleConvertQuotation = async (order: SalesOrder) => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase.rpc('convert_quotation_to_sale', {
+        p_sales_order_id: order.id,
+        p_deduct_stock: true,
+      })
+      if (error) throw error
+      const res = data as { success?: boolean; error?: string }
+      if (!res?.success) throw new Error(res?.error || 'Conversion failed')
+      toast.success(`Quotation ${order.order_number} converted to Confirmed Order!`)
+      await loadData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not convert quotation')
+    }
+  }
+
+  const handleSendToProduction = async (order: SalesOrder) => {
+    try {
+      const supabase = createClient()
+      const now = new Date()
+      const jobNo = `JO-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`
+      const itemsText = (order.items || [])
+        .map((it) => `${it.quantity}x ${it.item_name}`)
+        .join(', ')
+
+      const { error: joError } = await supabase.from('job_orders').insert({
+        job_number: jobNo,
+        sales_order_id: order.id,
+        customer_name: order.customers?.name || order.recipient_name || 'Walk-in Customer',
+        production_area: 'Sublimation',
+        stage_status: 'Design',
+        priority: 'Normal',
+        due_date: order.pickup_date || order.due_date || null,
+        dispatch_vehicle: order.dispatch_vehicle || null,
+        estimated_cost: order.estimated_cost || 0,
+        notes: itemsText ? `From ${order.order_number}: ${itemsText}` : `From ${order.order_number}`,
+      })
+      if (joError) throw joError
+
+      await supabase
+        .from('sales_orders')
+        .update({ order_status: 'In_Production', fulfillment_status: 'in_production' })
+        .eq('id', order.id)
+
+      toast.success(`Created Production Job ${jobNo} from ${order.order_number}!`)
+      await loadData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create job order')
     }
   }
 
@@ -644,6 +699,9 @@ export default function SalesView() {
                                  '🚚 Delivery'}
                               </span>
                             )}
+                            {order.dispatch_vehicle && (
+                              <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
+                            )}
                           </div>
                         </td>
 
@@ -679,6 +737,16 @@ export default function SalesView() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="flex items-center justify-center gap-1.5">
+                            {order.payment_status !== 'Paid' && order.order_type !== 'quotation' && (
+                              <button
+                                type="button"
+                                onClick={() => setCollectOrder(order)}
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 transition"
+                                title="Collect Remaining Balance"
+                              >
+                                Collect
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setSelectedOrder(order)}
@@ -789,6 +857,17 @@ export default function SalesView() {
         onEdit={(ord) => handleEditOrder(ord)}
         onDelete={(ord) => handleDeleteOrder(ord)}
         onCancel={(ord) => handleCancelOrder(ord)}
+        onCollectBalance={(ord) => setCollectOrder(ord)}
+        onConvertToOrder={(ord) => handleConvertQuotation(ord)}
+        onSendToProduction={(ord) => handleSendToProduction(ord)}
+      />
+
+      {/* Collect AR Balance Modal */}
+      <CollectBalanceModal
+        isOpen={!!collectOrder}
+        order={collectOrder}
+        onClose={() => setCollectOrder(null)}
+        onSuccess={() => loadData()}
       />
 
       {/* Manager PIN Authorization Modal for Destructive Order Deletion */}
