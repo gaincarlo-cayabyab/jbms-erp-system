@@ -80,7 +80,8 @@ export default function JobTicketModal({
   const loyaltyInfo = customer ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type) : null
   const canonicalStage = resolveCanonicalJobStage(job)
   const cleanNotes = stripTransitMarker(job.notes)
-  const showTransitBanner = canonicalStage === 'Out_For_Delivery' || isJobDeliveryOrder(job)
+  const isDelivery = isJobDeliveryOrder(job)
+  const showTransitBanner = canonicalStage === 'Out_For_Delivery' || isDelivery
 
   const handlePrint = () => {
     window.print()
@@ -115,12 +116,20 @@ export default function JobTicketModal({
                     High Priority
                   </span>
                 )}
-                {(job.dispatch_vehicle || salesOrder?.dispatch_vehicle) && (
+                {isDelivery && (job.dispatch_vehicle || salesOrder?.dispatch_vehicle) ? (
                   <VehicleBadge vehicleId={job.dispatch_vehicle || salesOrder?.dispatch_vehicle} compact />
+                ) : isDelivery ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-100 text-[#D70F64] border border-pink-300">
+                    🚚 Delivery
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-300">
+                    🏪 Counter Pickup
+                  </span>
                 )}
               </div>
               <p className="text-xs text-slate-500">
-                Production Routing Slip & Machine Ticket
+                Production Routing Slip &amp; Machine Ticket
               </p>
             </div>
           </div>
@@ -144,7 +153,7 @@ export default function JobTicketModal({
           </div>
         </div>
 
-        {/* Interactive 7-Stage Progress Switcher (screen-only) */}
+        {/* Interactive Stage Progress Switcher (screen-only) */}
         <div className="px-6 py-3 border-b border-slate-200 bg-white print:hidden">
           {job.stage_status === 'Cancelled' ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-rose-800">
@@ -165,17 +174,25 @@ export default function JobTicketModal({
               </span>
               {MODAL_STAGES.map((st) => {
                 const isActive = canonicalStage === st.id
+                const isTransitSkippedForPickup = st.id === 'Out_For_Delivery' && !isDelivery
                 return (
                   <button
                     key={st.id}
                     type="button"
                     onClick={() => onUpdateStage(job.id, st.id)}
+                    title={
+                      isTransitSkippedForPickup
+                        ? 'Pickup orders skip Stage 7 straight to Claimed (click to switch to Delivery)'
+                        : undefined
+                    }
                     className={cn(
                       'rounded-lg px-2.5 py-1 text-[11px] font-bold transition border',
                       isActive
                         ? st.id === 'Out_For_Delivery'
                           ? 'bg-[#D70F64] text-white border-[#D70F64] shadow-2xs'
                           : 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : isTransitSkippedForPickup
+                        ? 'bg-slate-50/70 text-slate-400 border-dashed border-slate-200 line-through hover:border-pink-300 hover:text-pink-600 hover:no-underline'
                         : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700'
                     )}
                   >

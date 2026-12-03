@@ -23,6 +23,8 @@ import {
   ExternalLink,
   Unlink,
   TrendingUp,
+  Store,
+  Truck,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { SalesOrder } from '@/types/sales'
@@ -181,6 +183,7 @@ export default function JobOrderFormModal({
   const [materialCost, setMaterialCost] = useState('')
   const [sewerCost, setSewerCost] = useState('')
   const [dispatchVehicle, setDispatchVehicle] = useState('')
+  const [releaseMode, setReleaseMode] = useState<'pickup' | 'delivery'>('pickup')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -233,7 +236,14 @@ export default function JobOrderFormModal({
         selectedSO.branch?.toLowerCase().includes('manila') ? 'manila_branch' : 'dagupan_main'
       )
       if (selectedSO.pickup_date) setDeadline(selectedSO.pickup_date.split('T')[0])
-      if (selectedSO.dispatch_vehicle) setDispatchVehicle(selectedSO.dispatch_vehicle)
+      const isOrderDelivery = Boolean(
+        selectedSO.dispatch_vehicle ||
+          selectedSO.fulfillment_type === 'delivery' ||
+          selectedSO.fulfillment_status === 'out_for_delivery' ||
+          selectedSO.fulfillment_status === 'pending_dispatch'
+      )
+      setReleaseMode(isOrderDelivery ? 'delivery' : 'pickup')
+      setDispatchVehicle(isOrderDelivery ? selectedSO.dispatch_vehicle || 'motorcycle' : '')
 
       if (selectedSO.items && selectedSO.items.length > 0) {
         const itemsText = selectedSO.items
@@ -291,7 +301,12 @@ export default function JobOrderFormModal({
       setArtworkUrl(jobToEdit.artwork_url || '')
       setMaterialCost(jobToEdit.material_cost ? String(jobToEdit.material_cost) : '')
       setSewerCost(jobToEdit.sewer_cost ? String(jobToEdit.sewer_cost) : '')
-      setDispatchVehicle(jobToEdit.dispatch_vehicle || '')
+      const editDelivery = isJobDeliveryOrder(jobToEdit)
+      setReleaseMode(editDelivery ? 'delivery' : 'pickup')
+      setDispatchVehicle(
+        jobToEdit.dispatch_vehicle ||
+          (editDelivery ? jobToEdit.sales_orders?.dispatch_vehicle || 'motorcycle' : '')
+      )
       return
     }
 
@@ -306,6 +321,7 @@ export default function JobOrderFormModal({
     setMaterialCost('')
     setSewerCost('')
     setDispatchVehicle('')
+    setReleaseMode('pickup')
     setArtworkUrl('')
     setSpecifications('')
     setNotes('')
@@ -358,16 +374,14 @@ export default function JobOrderFormModal({
       const matCost = parseFloat(materialCost) || 0
       const sewCost = parseFloat(sewerCost) || 0
 
-      const isTransit = stageStatus === 'Out_For_Delivery'
-      const dbStage: JobStageStatus = isTransit ? 'Ready' : stageStatus
+      const isTransit = releaseMode === 'delivery' && stageStatus === 'Out_For_Delivery'
+      const dbStage: JobStageStatus = isTransit
+        ? 'Ready'
+        : releaseMode === 'pickup' && stageStatus === 'Out_For_Delivery'
+        ? 'Ready'
+        : stageStatus
       const linkedSO = salesOrders.find((so) => so.id === salesOrderId) || null
-      const isDelivery = Boolean(
-        dispatchVehicle ||
-          linkedSO?.dispatch_vehicle ||
-          linkedSO?.fulfillment_type === 'delivery' ||
-          isTransit ||
-          (jobToEdit && isJobDeliveryOrder(jobToEdit))
-      )
+      const isDelivery = releaseMode === 'delivery' || isTransit
 
       const payload = {
         job_number: jobNumber.trim(),
@@ -384,7 +398,7 @@ export default function JobOrderFormModal({
         material_cost: matCost,
         sewer_cost: sewCost,
         estimated_cost: matCost + sewCost,
-        dispatch_vehicle: dispatchVehicle || null,
+        dispatch_vehicle: releaseMode === 'delivery' ? dispatchVehicle || 'motorcycle' : null,
       }
 
       const res = jobToEdit
@@ -410,12 +424,12 @@ export default function JobOrderFormModal({
       }
 
       const savedJob = res.data as JobOrder
-      if (stageStatus === 'Done') {
+      if (dbStage === 'Done' || dbStage === 'Completed') {
         recordJobClaimedTimestamp(savedJob.id)
       }
 
       if (payload.sales_order_id) {
-        if (stageStatus === 'Out_For_Delivery') {
+        if (isTransit) {
           await supabase
             .from('sales_orders')
             .update({
@@ -425,23 +439,26 @@ export default function JobOrderFormModal({
               dispatch_vehicle: payload.dispatch_vehicle || linkedSO?.dispatch_vehicle || null,
             })
             .eq('id', payload.sales_order_id)
-        } else if (stageStatus === 'Ready') {
+        } else if (dbStage === 'Ready') {
           await supabase
             .from('sales_orders')
             .update({
               order_status: 'Ready',
+              fulfillment_type: isDelivery ? 'delivery' : 'pickup',
               fulfillment_status: isDelivery ? 'pending_dispatch' : 'ready_for_pickup',
+              dispatch_vehicle: payload.dispatch_vehicle,
             })
             .eq('id', payload.sales_order_id)
-        } else if (stageStatus === 'Done') {
+        } else if (dbStage === 'Done') {
           await supabase
             .from('sales_orders')
             .update({
               order_status: 'Delivered',
+              fulfillment_type: isDelivery ? 'delivery' : 'pickup',
               fulfillment_status: isDelivery ? 'delivered' : 'handed_over',
             })
             .eq('id', payload.sales_order_id)
-        } else if (stageStatus === 'Cancelled') {
+        } else if (dbStage === 'Cancelled') {
           await supabase
             .from('sales_orders')
             .update({
@@ -449,12 +466,14 @@ export default function JobOrderFormModal({
               fulfillment_status: isDelivery ? 'pending_dispatch' : 'pending_staging',
             })
             .eq('id', payload.sales_order_id)
-        } else if (['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'].includes(stageStatus)) {
+        } else if (['Pre_Press', 'Printing', 'Finishing', 'Quality_Check', 'Queued'].includes(dbStage)) {
           await supabase
             .from('sales_orders')
             .update({
-              order_status: 'In_Production',
+              order_status: dbStage === 'Queued' ? 'Confirmed' : 'In_Production',
+              fulfillment_type: isDelivery ? 'delivery' : 'pickup',
               fulfillment_status: isDelivery ? 'pending_dispatch' : 'pending_staging',
+              dispatch_vehicle: payload.dispatch_vehicle,
             })
             .eq('id', payload.sales_order_id)
         }
@@ -551,6 +570,16 @@ export default function JobOrderFormModal({
             </span>
             <span className="rounded-lg bg-emerald-400/20 border border-emerald-300/40 px-2 py-0.5 text-emerald-50">
               {STAGE_LABELS[stageStatus] || stageStatus}
+            </span>
+            <span
+              className={cn(
+                'rounded-lg px-2 py-0.5 border',
+                releaseMode === 'delivery'
+                  ? 'bg-pink-500/30 border-pink-200/50 text-white'
+                  : 'bg-teal-400/25 border-teal-200/50 text-teal-50'
+              )}
+            >
+              {releaseMode === 'delivery' ? '🚚 Delivery / Transit' : '🏪 Counter Pickup (Skips Transit)'}
             </span>
           </div>
         </div>
@@ -969,7 +998,14 @@ export default function JobOrderFormModal({
                       </label>
                       <select
                         value={stageStatus}
-                        onChange={(e) => setStageStatus(e.target.value as JobStageStatus)}
+                        onChange={(e) => {
+                          const val = e.target.value as JobStageStatus
+                          setStageStatus(val)
+                          if (val === 'Out_For_Delivery') {
+                            setReleaseMode('delivery')
+                            setDispatchVehicle((v) => v || 'motorcycle')
+                          }
+                        }}
                         className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs font-bold text-slate-900 bg-white focus:border-indigo-500 focus:outline-none"
                       >
                         <option value="Queued">1. Queued (Intake)</option>
@@ -978,7 +1014,9 @@ export default function JobOrderFormModal({
                         <option value="Finishing">4. Sewing &amp; Cut</option>
                         <option value="Quality_Check">5. QC Check</option>
                         <option value="Ready">6. Ready for Pickup / Pack</option>
-                        <option value="Out_For_Delivery">7. Out for Delivery / Transit</option>
+                        <option value="Out_For_Delivery">
+                          7. Out for Delivery {releaseMode === 'pickup' ? '(Switches to Delivery)' : '/ Transit'}
+                        </option>
                         {jobToEdit && <option value="Done">8. Claimed / Delivered</option>}
                         {jobToEdit && <option value="Cancelled">Voided / Cancelled</option>}
                       </select>
@@ -1048,25 +1086,72 @@ export default function JobOrderFormModal({
                     )}
                   </div>
 
-                  {/* Delivery Vehicle (Toggleable) */}
-                  <div className="relative">
-                    {dispatchVehicle && (
-                      <button
-                        type="button"
-                        onClick={() => setDispatchVehicle('')}
-                        className="absolute right-0 top-0 text-[10px] font-bold text-slate-400 hover:text-rose-600 transition"
-                      >
-                        Clear vehicle
-                      </button>
+                  {/* Smart Release Flow Toggle: Store Pickup vs Delivery / Transit */}
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Handoff Method (Stage 6 → 7 / 8)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReleaseMode('pickup')
+                            setDispatchVehicle('')
+                            if (stageStatus === 'Out_For_Delivery') setStageStatus('Ready')
+                          }}
+                          className={cn(
+                            'flex items-center gap-2 rounded-xl border p-2.5 text-left transition',
+                            releaseMode === 'pickup'
+                              ? 'border-teal-500 bg-teal-50 text-teal-900 ring-2 ring-teal-200 shadow-2xs'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          )}
+                        >
+                          <Store className={cn('h-4 w-4 shrink-0', releaseMode === 'pickup' ? 'text-teal-600' : 'text-slate-400')} />
+                          <div className="min-w-0">
+                            <p className="text-xs font-black leading-tight">Store Pickup</p>
+                            <p className="text-[10px] opacity-75 truncate">Skips Stage 7 Transit</p>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReleaseMode('delivery')
+                            setDispatchVehicle((prev) => prev || 'motorcycle')
+                          }}
+                          className={cn(
+                            'flex items-center gap-2 rounded-xl border p-2.5 text-left transition',
+                            releaseMode === 'delivery'
+                              ? 'border-[#D70F64] bg-pink-50 text-pink-950 ring-2 ring-pink-200 shadow-2xs'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          )}
+                        >
+                          <Truck className={cn('h-4 w-4 shrink-0', releaseMode === 'delivery' ? 'text-[#D70F64]' : 'text-slate-400')} />
+                          <div className="min-w-0">
+                            <p className="text-xs font-black leading-tight">Delivery / Shipping</p>
+                            <p className="text-[10px] opacity-75 truncate">Uses Stage 7 Rider Track</p>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {releaseMode === 'pickup' ? (
+                      <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-[11px] font-medium text-teal-800 flex items-center justify-between gap-2">
+                        <span>
+                          Counter Pickup mode: Once Stage 6 (Ready Pickup) finishes, click <strong>Claimed</strong> to finish directly — Stage 7 (Out for Delivery) is bypassed automatically.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="relative animate-in fade-in duration-150">
+                        <ShippingVehiclePicker
+                          compact
+                          label="Select Realistic Delivery Vehicle"
+                          value={dispatchVehicle || 'motorcycle'}
+                          onChange={(vehicle) => setDispatchVehicle(vehicle)}
+                        />
+                      </div>
                     )}
-                    <ShippingVehiclePicker
-                      compact
-                      label="Delivery Vehicle (if shipping)"
-                      value={dispatchVehicle}
-                      onChange={(vehicle) =>
-                        setDispatchVehicle((prev) => (prev === vehicle ? '' : vehicle))
-                      }
-                    />
                   </div>
                 </div>
               </div>
