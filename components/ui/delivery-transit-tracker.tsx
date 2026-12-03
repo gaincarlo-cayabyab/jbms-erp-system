@@ -101,7 +101,7 @@ export default function DeliveryTransitTracker({
     return (
       <div
         className={cn(
-          'rounded-2xl border p-2.5 space-y-2 transition-all',
+          'rounded-xl border p-2 space-y-1.5 transition-colors duration-100',
           isDelivered
             ? 'border-emerald-200 bg-emerald-50/70'
             : isInTransit
@@ -110,15 +110,15 @@ export default function DeliveryTransitTracker({
         )}
       >
         {/* Top Live Status Strip */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
+            <span className="relative flex h-2 w-2 shrink-0">
               {isInTransit && (
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-500 opacity-75" />
               )}
               <span
                 className={cn(
-                  'relative inline-flex rounded-full h-2.5 w-2.5',
+                  'relative inline-flex rounded-full h-2 w-2',
                   isDelivered ? 'bg-emerald-500' : isInTransit ? 'bg-pink-600' : 'bg-amber-500'
                 )}
               />
@@ -130,12 +130,12 @@ export default function DeliveryTransitTracker({
               )}
             >
               {isDelivered
-                ? 'Delivered to Client'
+                ? 'Delivered'
                 : isInTransit
                 ? isRiderBased
-                  ? 'Rider On The Way'
-                  : 'Cargo In Transit'
-                : 'Packed · Awaiting Rider'}
+                  ? 'Rider En Route'
+                  : 'In Transit'
+                : 'Awaiting Rider'}
             </span>
           </div>
 
@@ -146,30 +146,30 @@ export default function DeliveryTransitTracker({
                 e.stopPropagation()
                 onOpenFullTracker()
               }}
-              className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white border border-pink-200 px-2 py-0.5 text-[10px] font-bold text-pink-700 hover:bg-pink-50 transition shadow-2xs"
+              className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white border border-pink-200 px-2 py-0.5 text-[10px] font-bold text-pink-700 hover:bg-pink-50 transition-colors"
             >
               <Navigation className="h-2.5 w-2.5" />
-              <span>Live Track</span>
+              <span>Track</span>
             </button>
           )}
         </div>
 
-        {/* Mini Animated Highway Track */}
-        <div className="relative rounded-xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200/80 px-2.5 pt-2 pb-1.5 overflow-hidden">
-          <div className="flex items-center justify-between text-[9px] font-bold text-slate-500 mb-2">
-            <span className="inline-flex items-center gap-1 truncate max-w-[95px]">
+        {/* Sleek Animated Highway Track */}
+        <div className="relative rounded-lg bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200/80 px-2 pt-1.5 pb-1 overflow-hidden">
+          <div className="flex items-center justify-between text-[9px] font-bold text-slate-500 mb-1.5">
+            <span className="inline-flex items-center gap-0.5 truncate max-w-[90px]">
               <Store className="h-2.5 w-2.5 text-indigo-600 shrink-0" />
               <span className="truncate">{data.branchLabel}</span>
             </span>
-            <span className="inline-flex items-center gap-1 truncate max-w-[115px] text-slate-700">
+            <span className="inline-flex items-center gap-0.5 truncate max-w-[115px] text-slate-700">
               <span className="truncate">{data.address || data.customerName}</span>
               <MapPin className="h-2.5 w-2.5 text-pink-600 shrink-0" />
             </span>
           </div>
 
           {/* Tarmac Roadbed */}
-          <div className="relative h-6 flex items-center">
-            <div className="w-full h-2.5 rounded-full bg-slate-700 overflow-hidden relative shadow-inner">
+          <div className="relative h-5 flex items-center">
+            <div className="w-full h-2 rounded-full bg-slate-700 overflow-hidden relative shadow-inner">
               <div
                 className={cn(
                   'h-full rounded-full transition-all duration-700',
@@ -188,7 +188,7 @@ export default function DeliveryTransitTracker({
               style={{ left: `${progressPct}%` }}
             >
               <div className={cn(isInTransit && 'animate-transit-glide')}>
-                <VehicleSvgIcon vehicle={vehicle} className="w-10 h-6 drop-shadow-xs" />
+                <VehicleSvgIcon vehicle={vehicle} className="w-9 h-5 drop-shadow-xs" />
               </div>
             </div>
           </div>
@@ -196,7 +196,7 @@ export default function DeliveryTransitTracker({
 
         {/* Courier & Tracking Pill Footer */}
         {(data.courierName || data.trackingNumber) && (
-          <div className="flex items-center justify-between gap-2 text-[10px]">
+          <div className="flex items-center justify-between gap-1.5 text-[10px]">
             <span className="font-semibold text-slate-700 truncate">
               {data.courierName || activeVehicleMeta.defaultCourier}
             </span>
@@ -204,7 +204,7 @@ export default function DeliveryTransitTracker({
               <button
                 type="button"
                 onClick={copyTracking}
-                className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono font-bold text-indigo-700 hover:bg-indigo-50"
+                className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono font-bold text-indigo-700 hover:bg-indigo-50 shrink-0"
                 title="Copy tracking number"
               >
                 <span>{data.trackingNumber}</span>

@@ -246,6 +246,8 @@ export default function ProductionView() {
   const [branchFilter, setBranchFilter] = useState<'all' | 'dagupan_main' | 'manila_branch'>('all')
   const [priorityFilter, setPriorityFilter] = useState<string>('all')
   const [hideEmptyCols, setHideEmptyCols] = useState(false)
+  const [boardLens, setBoardLens] = useState<'all' | 'floor' | 'delivery'>('all')
+  const [compactCards, setCompactCards] = useState(true)
 
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban')
   const [tablePage, setTablePage] = useState(1)
@@ -904,6 +906,12 @@ export default function ProductionView() {
     if (hideEmptyCols) {
       setHideEmptyCols(false)
     }
+    const isDeliveryStage = stageId === 'Ready' || stageId === 'Out_For_Delivery' || stageId === 'Done'
+    if (boardLens === 'floor' && isDeliveryStage) {
+      setBoardLens('delivery')
+    } else if (boardLens === 'delivery' && !isDeliveryStage) {
+      setBoardLens('floor')
+    }
     setHighlightedStage(stageId)
     window.setTimeout(() => {
       const el = laneRefs.current[stageId]
@@ -1030,7 +1038,8 @@ export default function ProductionView() {
           }
         }}
         className={cn(
-          'flex flex-col rounded-2xl border p-3.5 min-h-[250px] shadow-2xs transition-shadow duration-150',
+          'flex flex-col rounded-2xl border transition-shadow duration-150 shadow-2xs',
+          compactCards ? 'p-2.5 min-h-[115px]' : 'p-3.5 min-h-[220px]',
           col.color,
           col.topBand,
           isDropTarget && 'ring-2 ring-indigo-500 bg-indigo-50/70 border-indigo-400',
@@ -1038,34 +1047,59 @@ export default function ProductionView() {
         )}
       >
         {/* Column Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
-          <div className="flex items-center gap-2 min-w-0">
+        <div
+          className={cn(
+            'flex items-center justify-between border-b border-slate-200/80',
+            compactCards ? 'pb-2 mb-2' : 'pb-3 mb-3'
+          )}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-sm">{col.emoji}</span>
             <div className="min-w-0">
               <span className="block text-xs font-black text-slate-900 tracking-tight truncate">
                 {col.title}
               </span>
-              <span className="block text-[10px] font-semibold text-slate-400">
-                {col.id === 'Out_For_Delivery'
-                  ? 'Stage 7 · Delivery Only'
-                  : col.id === 'Ready'
-                  ? 'Stage 6 · Pickup / Pack'
-                  : `Stage ${col.stepNum} of 8`}
-              </span>
+              {!compactCards && (
+                <span className="block text-[10px] font-semibold text-slate-400">
+                  {col.id === 'Out_For_Delivery'
+                    ? 'Stage 7 · Delivery Only'
+                    : col.id === 'Ready'
+                    ? 'Stage 6 · Pickup / Pack'
+                    : `Stage ${col.stepNum} of 8`}
+                </span>
+              )}
             </div>
           </div>
-          <span
-            className={cn(
-              'inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-xs font-black shrink-0 tabular-nums',
-              col.badgeBg
+          <div className="flex items-center gap-1.5 shrink-0">
+            {col.id === 'Out_For_Delivery' && boardLens !== 'delivery' && (
+              <button
+                type="button"
+                onClick={() => setBoardLens('delivery')}
+                className="rounded-md bg-pink-100 px-1.5 py-0.5 text-[10px] font-bold text-[#D70F64] hover:bg-pink-200 transition-colors"
+                title="Expand Fulfillment & Delivery Hub"
+              >
+                Expand
+              </button>
             )}
-          >
-            {totalCount}
-          </span>
+            <span
+              className={cn(
+                'inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-black tabular-nums',
+                col.badgeBg
+              )}
+            >
+              {totalCount}
+            </span>
+          </div>
         </div>
 
         {/* Cards Stack */}
-        <div className="space-y-3 flex-1 overflow-y-auto max-h-[520px] pr-0.5">
+        <div
+          className={cn(
+            'flex-1 overflow-y-auto pr-0.5',
+            compactCards ? 'space-y-2' : 'space-y-3',
+            boardLens === 'all' ? 'max-h-[410px]' : 'max-h-[640px]'
+          )}
+        >
           {colJobs.map((job) => {
             const next = getStageNext(job)
             const prev = getStagePrev(job)
@@ -1111,51 +1145,67 @@ export default function ProductionView() {
                   setDragOverStage(null)
                 }}
                 className={cn(
-                  'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-shadow duration-150 flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
+                  'rounded-xl border border-slate-200 bg-white shadow-2xs hover:shadow-md transition-shadow duration-150 flex flex-col cursor-grab active:cursor-grabbing',
+                  compactCards ? 'p-2.5 gap-1.5' : 'p-3.5 gap-2.5',
                   leftAccent,
                   isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
                 )}
               >
-                {/* Header Row 1: Clean Drag Grip + JO# + Separated Action Pill Strip */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                {/* Header Row 1: Clean Drag Grip + JO# + Inline Priority + Separated Action Pill Strip */}
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1 min-w-0 flex-wrap">
                     <GripVertical className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                    <span className="font-mono text-xs font-black text-indigo-700 whitespace-nowrap truncate">
+                    <span className="font-mono text-xs font-black text-indigo-700 whitespace-nowrap">
                       {job.job_number}
                     </span>
+                    {compactCards && priorityBadge && (
+                      <span
+                        className={cn(
+                          'text-[9px] px-1.5 py-0.2 rounded border whitespace-nowrap leading-tight',
+                          priorityBadge.className
+                        )}
+                      >
+                        {priorityBadge.label}
+                      </span>
+                    )}
+                    {compactCards && overdue && !isCompletedStage && !isTransitStage && (
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-50 border border-rose-200 font-bold text-rose-700">
+                        Late
+                      </span>
+                    )}
                   </div>
 
-                  {/* Clean Segmented Edit / Void / Delete Strip (well-separated from badges) */}
+                  {/* Clean Segmented Edit / Void / Delete Strip */}
                   <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50/90 p-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(job)}
                       title="Edit Print Ticket"
-                      className="rounded-md p-1 text-slate-500 hover:bg-white hover:text-indigo-700 hover:shadow-2xs transition"
+                      className="rounded-md p-1 text-slate-500 hover:bg-white hover:text-indigo-700 hover:shadow-2xs transition-colors"
                     >
-                      <Edit2 className="h-3.5 w-3.5" />
+                      <Edit2 className="h-3 w-3" />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleVoidJob(job)}
                       title="Void / Cancel Ticket"
-                      className="rounded-md p-1 text-slate-500 hover:bg-white hover:text-amber-700 hover:shadow-2xs transition"
+                      className="rounded-md p-1 text-slate-500 hover:bg-white hover:text-amber-700 hover:shadow-2xs transition-colors"
                     >
-                      <Ban className="h-3.5 w-3.5" />
+                      <Ban className="h-3 w-3" />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRequestDelete(job)}
                       title="Delete Ticket (PIN Required)"
-                      className="rounded-md p-1 text-slate-500 hover:bg-white hover:text-rose-700 hover:shadow-2xs transition"
+                      className="rounded-md p-1 text-slate-500 hover:bg-white hover:text-rose-700 hover:shadow-2xs transition-colors"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3 w-3" />
                     </button>
                   </div>
                 </div>
 
-                {/* Row 2: Dedicated Priority, Handoff Mode & Overdue Badge Bar */}
-                {(priorityBadge || !isCompletedStage || overdue) && (
+                {/* Row 2 (Expanded in Detailed Mode only — kept inline in Compact mode to save vertical space) */}
+                {!compactCards && (priorityBadge || !isCompletedStage || overdue) && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {priorityBadge && (
                       <span
@@ -1188,46 +1238,71 @@ export default function ProductionView() {
 
                 {/* Auto-Archive Live Countdown Banner for Stage 8 Claimed Jobs */}
                 {isCompletedStage && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[10px] font-bold text-emerald-800">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3 w-3 text-emerald-600" />
-                      Auto-archives in {formatArchiveCountdown(job, nowMs, claimedMap)}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <Clock className="h-3 w-3 text-emerald-600 shrink-0" />
+                      {formatArchiveCountdown(job, nowMs, claimedMap)}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleArchiveNow(job)}
-                      className="rounded bg-white border border-emerald-300 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 hover:bg-emerald-100 transition"
+                      className="rounded bg-white border border-emerald-300 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 hover:bg-emerald-100 transition-colors shrink-0"
                     >
                       Archive
                     </button>
                   </div>
                 )}
 
-                {/* Client Name + Linked Sales Order */}
+                {/* Client Name + Compact Inline Badges */}
                 <div>
-                  <p className="text-sm font-bold text-slate-900 truncate">
-                    {resolvedCustomer.name}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {loyaltyInfo && (
+                  <div className="flex items-center justify-between gap-1.5">
+                    <p className={cn('font-bold text-slate-900 truncate', compactCards ? 'text-[13px]' : 'text-sm')}>
+                      {resolvedCustomer.name}
+                    </p>
+                    {compactCards && !isCompletedStage && !deliveryMode && (
                       <span
-                        className={cn(
-                          'inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-md border',
-                          loyaltyInfo.badgeClass
-                        )}
+                        className="shrink-0 rounded bg-teal-50 border border-teal-200 px-1.5 py-0.2 text-[9px] font-bold text-teal-800"
+                        title="Counter Pickup"
                       >
-                        {loyaltyInfo.label}
+                        Pickup
                       </span>
                     )}
-                    {job.sales_orders && (
-                      <Link
-                        href={`/sales?search=${encodeURIComponent(job.sales_orders.order_number)}`}
-                        className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 hover:underline"
-                      >
-                        SO: {job.sales_orders.order_number}
-                      </Link>
-                    )}
                   </div>
+                  {(loyaltyInfo || job.sales_orders || (compactCards && (deliveryMode || (Number(job.estimated_cost) || 0) > 0))) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {loyaltyInfo && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center text-[9px] font-bold px-1.5 py-0.2 rounded border',
+                            loyaltyInfo.badgeClass
+                          )}
+                        >
+                          {loyaltyInfo.label}
+                        </span>
+                      )}
+                      {job.sales_orders && (
+                        <Link
+                          href={`/sales?search=${encodeURIComponent(job.sales_orders.order_number)}`}
+                          className="font-mono text-[9px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.2 hover:underline"
+                        >
+                          {job.sales_orders.order_number}
+                        </Link>
+                      )}
+                      {compactCards && deliveryMode && vehicleId && (
+                        <VehicleBadge
+                          vehicleId={vehicleId}
+                          courierName={job.sales_orders?.courier_name}
+                          compact
+                        />
+                      )}
+                      {compactCards && (Number(job.estimated_cost) || 0) > 0 && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 tabular-nums">
+                          <PesoIcon className="h-2.5 w-2.5 shrink-0" />
+                          {Number(job.estimated_cost).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Foodpanda-Style Live Transit Animation inside Stage 7 Out for Delivery cards */}
@@ -1239,11 +1314,16 @@ export default function ProductionView() {
                   />
                 )}
 
-                {/* Workstation & Smart Pickup/Delivery Progress Bar */}
+                {/* Workstation & Dynamic Progress Bar */}
                 {!isTransitStage && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] text-slate-700 bg-indigo-50/70 rounded-xl px-2.5 py-1.5 border border-indigo-100 flex items-center justify-between gap-2 font-semibold">
-                      <span className="truncate flex items-center gap-1.5">
+                  <div className="space-y-1">
+                    <div
+                      className={cn(
+                        'text-slate-700 bg-indigo-50/60 rounded-lg border border-indigo-100 flex items-center justify-between gap-2 font-semibold',
+                        compactCards ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
+                      )}
+                    >
+                      <span className="truncate flex items-center gap-1">
                         <Layers className="h-3 w-3 text-indigo-600 shrink-0" />
                         <span className="truncate">{job.production_area || 'General Printing'}</span>
                       </span>
@@ -1268,8 +1348,8 @@ export default function ProductionView() {
                   </div>
                 )}
 
-                {/* Realistic Delivery Vehicle Badge & Estimated Cost */}
-                {(vehicleId || (Number(job.estimated_cost) || 0) > 0) && (
+                {/* Detailed Mode Only: Full Vehicle + Est Cost Chips */}
+                {!compactCards && (vehicleId || (Number(job.estimated_cost) || 0) > 0) && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                     {deliveryMode && vehicleId && (
                       <VehicleBadge
@@ -1286,31 +1366,37 @@ export default function ProductionView() {
                   </div>
                 )}
 
-                {/* Technical Specs */}
+                {/* Technical Specs (1 line in compact, 2 lines in detailed) */}
                 {job.specifications && !isTransitStage && (
-                  <p className="text-[11px] text-slate-600 line-clamp-2 bg-amber-50/50 px-2.5 py-1.5 rounded-xl border border-amber-100 leading-relaxed">
+                  <p
+                    className={cn(
+                      'text-[10px] text-slate-600 bg-amber-50/50 rounded-lg border border-amber-100',
+                      compactCards ? 'line-clamp-1 px-2 py-1' : 'line-clamp-2 px-2.5 py-1.5 leading-relaxed text-[11px]'
+                    )}
+                    title={job.specifications}
+                  >
                     📐 {job.specifications}
                   </p>
                 )}
 
                 {/* Operator Avatar + Deadline + Artwork */}
-                <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100 gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[9px] font-black text-indigo-700">
+                <div className="flex items-center justify-between text-[10px] text-slate-600 pt-1 border-t border-slate-100 gap-2">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[8px] font-black text-indigo-700">
                       {getInitials(job.assigned_operator)}
                     </span>
                     <span className="truncate font-semibold">
                       {job.assigned_operator || 'Unassigned'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <span
                       className={cn(
-                        'flex items-center gap-1 font-semibold',
+                        'flex items-center gap-0.5 font-semibold',
                         overdue && !isCompletedStage ? 'text-rose-600 font-bold' : 'text-slate-500'
                       )}
                     >
-                      <Calendar className="h-3 w-3" />
+                      <Calendar className="h-2.5 w-2.5" />
                       {formatDate(job.deadline)}
                     </span>
                     {job.artwork_url && (
@@ -1521,15 +1607,20 @@ export default function ProductionView() {
           })}
 
           {totalCount === 0 && (
-            <div className="h-28 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/50 text-center p-3 gap-1.5">
-              <span className="text-xs font-semibold text-slate-400">
+            <div
+              className={cn(
+                'flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/50 text-center gap-1',
+                compactCards ? 'h-14 p-2' : 'h-24 p-3'
+              )}
+            >
+              <span className="text-[11px] font-semibold text-slate-400">
                 {isDropTarget
                   ? 'Drop ticket here'
                   : col.id === 'Done'
-                  ? 'Auto-archives 5 mins after claim'
+                  ? 'Archives 5m after claim'
                   : col.id === 'Out_For_Delivery'
-                  ? 'Delivery orders only · Pickup orders skip straight to Claimed'
-                  : 'Queue empty — drag ticket here'}
+                  ? 'No active transit'
+                  : 'Empty — drag ticket'}
               </span>
               {col.id === 'Done' && archivedJobs.length > 0 && (
                 <button
@@ -1538,10 +1629,10 @@ export default function ProductionView() {
                     setViewMode('table')
                     setActiveTabStage('archived')
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 transition"
+                  className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 transition-colors"
                 >
-                  <Archive className="h-3 w-3" />
-                  <span>View {archivedJobs.length} archived</span>
+                  <Archive className="h-2.5 w-2.5" />
+                  <span>{archivedJobs.length} archived</span>
                 </button>
               )}
             </div>
@@ -1687,7 +1778,7 @@ export default function ProductionView() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            <div className="flex gap-2.5 overflow-x-auto pb-1">
               {pendingPrintOrders.map((ord) => {
                 const itemsText = ord.items && ord.items.length > 0
                   ? ord.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')
@@ -1695,7 +1786,7 @@ export default function ProductionView() {
                 return (
                   <div
                     key={ord.id}
-                    className="rounded-xl border border-indigo-200/80 bg-white p-3 flex items-center justify-between gap-3 hover:border-indigo-400 transition shadow-2xs"
+                    className="min-w-[270px] max-w-[320px] shrink-0 rounded-xl border border-indigo-200/80 bg-white p-2.5 flex items-center justify-between gap-2.5 hover:border-indigo-400 transition-colors shadow-2xs"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -1834,20 +1925,75 @@ export default function ProductionView() {
               </div>
 
               {viewMode === 'kanban' && (
-                <button
-                  type="button"
-                  onClick={() => setHideEmptyCols((v) => !v)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition',
-                    hideEmptyCols
-                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  )}
-                  title="Collapse empty stages to focus strictly on active queues"
-                >
-                  {hideEmptyCols ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                  <span>{hideEmptyCols ? 'Active Lanes' : 'All 8 Lanes'}</span>
-                </button>
+                <>
+                  {/* Workspace Lens Switcher: eliminates scrolling by letting staff view Floor (1-5), Delivery (6-8), or All 8 */}
+                  <div className="flex rounded-xl border border-indigo-200 p-0.5 bg-indigo-50/50 text-xs font-bold">
+                    {[
+                      { id: 'all' as const, label: 'All 8' },
+                      { id: 'floor' as const, label: 'Floor (1–5)' },
+                      { id: 'delivery' as const, label: 'Delivery (6–8)' },
+                    ].map((lens) => {
+                      const active = boardLens === lens.id
+                      const transitCount = stageWorkloadData[6]?.count || 0
+                      return (
+                        <button
+                          key={lens.id}
+                          type="button"
+                          onClick={() => setBoardLens(lens.id)}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors',
+                            active
+                              ? lens.id === 'delivery'
+                                ? 'bg-[#D70F64] text-white shadow-2xs'
+                                : 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-indigo-700'
+                          )}
+                        >
+                          <span>{lens.label}</span>
+                          {lens.id === 'delivery' && transitCount > 0 && (
+                            <span
+                              className={cn(
+                                'rounded-full px-1.5 py-0.2 text-[10px] font-black tabular-nums',
+                                active ? 'bg-white/25 text-white' : 'bg-pink-100 text-[#D70F64]'
+                              )}
+                            >
+                              {transitCount}
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCompactCards((v) => !v)}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors',
+                      compactCards
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    )}
+                    title="Switch between Compact anti-scroll cards and Detailed cards"
+                  >
+                    <span>{compactCards ? 'Compact' : 'Detailed'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHideEmptyCols((v) => !v)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition',
+                      hideEmptyCols
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    )}
+                    title="Collapse empty stages to focus strictly on active queues"
+                  >
+                    {hideEmptyCols ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    <span>{hideEmptyCols ? 'Active Only' : 'All Lanes'}</span>
+                  </button>
+                </>
               )}
 
               {/* View Mode Toggle: Kanban vs Table */}
@@ -1963,21 +2109,73 @@ export default function ProductionView() {
           </div>
         </div>
 
-        {/* View Mode 1: SYMMETRICAL 4 + 4 TWO-ROW KANBAN BOARD (No horizontal scroll) */}
+        {/* View Mode 1: ADAPTIVE KANBAN BOARD (All 8 / Floor 1-5 / Delivery Hub 6-8) */}
         {viewMode === 'kanban' ? (
           hideEmptyCols ? (
             <div
               className={cn(
-                'grid grid-cols-1 md:grid-cols-2 gap-4',
-                visibleKanbanStages.length <= 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4'
+                'grid grid-cols-1 md:grid-cols-2 gap-3.5 items-start',
+                visibleKanbanStages.length <= 2
+                  ? 'xl:grid-cols-2'
+                  : visibleKanbanStages.length === 3
+                  ? 'xl:grid-cols-3'
+                  : 'xl:grid-cols-4'
               )}
             >
               {visibleKanbanStages.map((col) => renderKanbanColumn(col))}
             </div>
+          ) : boardLens === 'floor' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[10px] font-black text-white">
+                    1–5
+                  </span>
+                  <h2 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                    Shop Floor Focus · Queued to QC Check
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBoardLens('delivery')}
+                  className="inline-flex items-center gap-1 rounded-full border border-pink-200 bg-pink-50 px-3 py-1 text-[11px] font-bold text-[#D70F64] hover:bg-pink-100 transition-colors"
+                >
+                  <span>Go to Delivery &amp; Pickup (6–8)</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-start">
+                {KANBAN_STAGES.slice(0, 5).map((col) => renderKanbanColumn(col))}
+              </div>
+            </div>
+          ) : boardLens === 'delivery' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#D70F64] text-[10px] font-black text-white">
+                    6–8
+                  </span>
+                  <h2 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                    Dispatch &amp; Out-for-Delivery Command Hub
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBoardLens('floor')}
+                  className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 transition-colors"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Back to Print Floor (1–5)</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+                {KANBAN_STAGES.slice(5, 8).map((col) => renderKanbanColumn(col))}
+              </div>
+            </div>
           ) : (
-            <div className="space-y-6">
-              {/* Row 1: Stages 1–4 (Intake, Pre-Press, Printing, Sewing/Cut) */}
-              <div className="space-y-3">
+            <div className="space-y-4">
+              {/* Row 1: Stages 1–4 */}
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[10px] font-black text-white">
@@ -1987,20 +2185,29 @@ export default function ProductionView() {
                       Intake &amp; Print Floor · Stages 1–4
                     </h2>
                   </div>
-                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 tabular-nums">
-                    {filteredJobs.filter((j) =>
-                      KANBAN_STAGES.slice(0, 4).some((col) => matchesStageColumn(j, col.id))
-                    ).length}{' '}
-                    active
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBoardLens('floor')}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      Focus Floor →
+                    </button>
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 tabular-nums">
+                      {filteredJobs.filter((j) =>
+                        KANBAN_STAGES.slice(0, 4).some((col) => matchesStageColumn(j, col.id))
+                      ).length}{' '}
+                      active
+                    </span>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
                   {KANBAN_STAGES.slice(0, 4).map((col) => renderKanbanColumn(col))}
                 </div>
               </div>
 
-              {/* Row 2: Stages 5–8 (QC Check, Ready Pickup / Pack, Out for Delivery, Claimed) */}
-              <div className="space-y-3">
+              {/* Row 2: Stages 5–8 */}
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#D70F64] text-[10px] font-black text-white">
@@ -2010,14 +2217,23 @@ export default function ProductionView() {
                       QC Check, Ready Pickup, Out for Delivery &amp; Claimed · Stages 5–8
                     </h2>
                   </div>
-                  <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 text-[11px] font-bold text-[#D70F64] tabular-nums">
-                    {filteredJobs.filter((j) =>
-                      KANBAN_STAGES.slice(4, 8).some((col) => matchesStageColumn(j, col.id))
-                    ).length + directShipmentOrders.length}{' '}
-                    in fulfillment &amp; transit
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBoardLens('delivery')}
+                      className="text-[11px] font-bold text-[#D70F64] hover:underline"
+                    >
+                      Open Delivery Hub →
+                    </button>
+                    <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 text-[11px] font-bold text-[#D70F64] tabular-nums">
+                      {filteredJobs.filter((j) =>
+                        KANBAN_STAGES.slice(4, 8).some((col) => matchesStageColumn(j, col.id))
+                      ).length + directShipmentOrders.length}{' '}
+                      in fulfillment &amp; transit
+                    </span>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
                   {KANBAN_STAGES.slice(4, 8).map((col) => renderKanbanColumn(col))}
                 </div>
               </div>
