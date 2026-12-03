@@ -31,12 +31,24 @@ import {
   Edit2,
   Trash2,
   Ban,
+  Truck,
+  Navigation,
 } from 'lucide-react'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import ManagerPinModal from '@/components/ui/manager-pin-modal'
 import CollectBalanceModal from './collect-balance-modal'
 import TablePagination from '@/components/ui/table-pagination'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import {
+  DeliveryTransitModal,
+  type TransitDispatchUpdate,
+} from '@/components/ui/delivery-transit-tracker'
+import {
+  orderToDeliveryTransitData,
+  recordJobClaimedTimestamp,
+  withTransitMarker,
+  TRANSIT_MARKER,
+} from '@/lib/production-stage-utils'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 
 export default function SalesView() {
@@ -50,11 +62,14 @@ export default function SalesView() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [paymentFilter, setPaymentFilter] = useState<string>('all')
-  const [activeTab, setActiveTab] = useState<'all' | 'quotes' | 'orders' | 'pos'>('all')
+  const [activeTab, setActiveTab] = useState<'all' | 'quotes' | 'orders' | 'pos' | 'transit'>('all')
+  const [transitSubFilter, setTransitSubFilter] = useState<'all' | 'awaiting' | 'in_transit' | 'delivered'>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingOrder, setEditingOrder] = useState<SalesOrder | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<SalesOrder | null>(null)
+  const [transitOrder, setTransitOrder] = useState<SalesOrder | null>(null)
+  const [isUpdatingTransit, setIsUpdatingTransit] = useState(false)
   const [collectOrder, setCollectOrder] = useState<SalesOrder | null>(null)
   const [pinModalOpen, setPinModalOpen] = useState(false)
   const [pendingDeleteOrder, setPendingDeleteOrder] = useState<SalesOrder | null>(null)
@@ -120,16 +135,20 @@ export default function SalesView() {
       // Fetch linked Print Shop Job Orders for 1-click cross-module badges
       const { data: linkedJobsData } = await supabase
         .from('job_orders')
-        .select('id, job_number, stage_status, sales_order_id')
+        .select('id, job_number, stage_status, sales_order_id, notes')
         .not('sales_order_id', 'is', null)
 
-      const jobMap: Record<string, LinkedJobSummary> = {}
+      const jobMap: Record<string, LinkedJobSummary & { notes?: string | null }> = {}
       for (const j of linkedJobsData || []) {
         if (j.sales_order_id) {
+          const isTransitViaNote =
+            (j.stage_status === 'Ready' || j.stage_status === 'Ready_For_Pickup') &&
+            (j.notes || '').includes(TRANSIT_MARKER)
           jobMap[j.sales_order_id] = {
             id: j.id,
             job_number: j.job_number,
-            stage_status: j.stage_status,
+            stage_status: isTransitViaNote ? 'Out_For_Delivery' : j.stage_status,
+            notes: j.notes,
           }
         }
       }
@@ -303,7 +322,11 @@ export default function SalesView() {
 
       await supabase
         .from('sales_orders')
-        .update({ order_status: 'In_Production', fulfillment_status: 'in_production' })
+        .update({
+          order_status: 'In_Production',
+          fulfillment_status:
+            order.fulfillment_type === 'delivery' ? 'pending_dispatch' : 'pending_staging',
+        })
         .eq('id', order.id)
 
       toast.success(`Print Ticket ${jobNo} created on the Shop Floor Board!`)
@@ -312,6 +335,127 @@ export default function SalesView() {
       toast.error(err instanceof Error ? err.message : 'Failed to create job order')
     }
   }
+
+  const handleStartOrderTransit = async (order: SalesOrder, update: TransitDispatchUpdate) => {
+    try {
+      setIsUpdatingTransit(true)
+      const supabase = createClient()
+      const { error } = await supabase
+        .from('sales_orders')
+        .update({
+          order_status: 'Ready',
+          fulfillment_type: 'delivery',
+          fulfillment_status: 'out_for_delivery',
+          dispatch_vehicle: update.dispatchVehicle || order.dispatch_vehicle || 'motorcycle',
+          courier_name: update.courierName || null,
+          tracking_number: update.trackingNumber || null,
+        })
+        .eq('id', order.id)
+
+      if (error) throw new Error(error.message)
+
+      const linkedJob = jobByOrderId[order.id] as
+        | (LinkedJobSummary & { notes?: string | null })
+        | undefined
+      if (linkedJob) {
+        await supabase
+          .from('job_orders')
+          .update({
+            stage_status: 'Ready',
+            dispatch_vehicle: update.dispatchVehicle || order.dispatch_vehicle || null,
+            notes: withTransitMarker(linkedJob.notes, true),
+          })
+          .eq('id', linkedJob.id)
+      }
+
+      toast.success(`Order ${order.order_number} dispatched — Rider Out for Delivery!`)
+      await loadData()
+      setSelectedOrder((prev) =>
+        prev && prev.id === order.id
+          ? {
+              ...prev,
+              order_status: 'Ready',
+              fulfillment_type: 'delivery',
+              fulfillment_status: 'out_for_delivery',
+              dispatch_vehicle: update.dispatchVehicle || prev.dispatch_vehicle,
+              courier_name: update.courierName || prev.courier_name,
+              tracking_number: update.trackingNumber || prev.tracking_number,
+            }
+          : prev
+      )
+      setTransitOrder(null)
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to dispatch order')
+    } finally {
+      setIsUpdatingTransit(false)
+    }
+  }
+
+  const handleMarkOrderDelivered = async (order: SalesOrder) => {
+    try {
+      setIsUpdatingTransit(true)
+      const supabase = createClient()
+      const { error } = await supabase
+        .from('sales_orders')
+        .update({
+          order_status: 'Delivered',
+          fulfillment_status: 'delivered',
+        })
+        .eq('id', order.id)
+
+      if (error) throw new Error(error.message)
+
+      const linkedJob = jobByOrderId[order.id] as
+        | (LinkedJobSummary & { notes?: string | null })
+        | undefined
+      if (linkedJob) {
+        await supabase
+          .from('job_orders')
+          .update({
+            stage_status: 'Done',
+            notes: withTransitMarker(linkedJob.notes, false),
+          })
+          .eq('id', linkedJob.id)
+        recordJobClaimedTimestamp(linkedJob.id)
+      }
+
+      toast.success(`Order ${order.order_number} marked as Delivered!`)
+      await loadData()
+      setSelectedOrder((prev) =>
+        prev && prev.id === order.id
+          ? { ...prev, order_status: 'Delivered', fulfillment_status: 'delivered' }
+          : prev
+      )
+      setTransitOrder(null)
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to mark delivered')
+    } finally {
+      setIsUpdatingTransit(false)
+    }
+  }
+
+  const deliveryOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.order_status !== 'Cancelled' &&
+          (o.fulfillment_type === 'delivery' ||
+            o.fulfillment_status === 'out_for_delivery' ||
+            o.fulfillment_status === 'pending_dispatch' ||
+            Boolean(o.dispatch_vehicle))
+      ),
+    [orders]
+  )
+
+  const inTransitCount = useMemo(
+    () =>
+      deliveryOrders.filter(
+        (o) =>
+          o.fulfillment_status === 'out_for_delivery' ||
+          jobByOrderId[o.id]?.stage_status === 'Out_For_Delivery'
+      ).length,
+    [deliveryOrders, jobByOrderId]
+  )
 
   // Filtered and searched orders
   const filteredOrders = useMemo(() => {
@@ -334,6 +478,28 @@ export default function SalesView() {
       if (activeTab === 'pos') {
         const isPos = order.order_number.startsWith('INV-') || order.branch?.includes('POS')
         if (!isPos) return false
+      }
+      if (activeTab === 'transit') {
+        const isDelivery =
+          order.order_status !== 'Cancelled' &&
+          (order.fulfillment_type === 'delivery' ||
+            order.fulfillment_status === 'out_for_delivery' ||
+            order.fulfillment_status === 'pending_dispatch' ||
+            Boolean(order.dispatch_vehicle))
+        if (!isDelivery) return false
+
+        const isOrderDelivered =
+          order.fulfillment_status === 'delivered' ||
+          order.fulfillment_status === 'picked_up' ||
+          order.order_status === 'Delivered'
+        const isOrderInTransit =
+          !isOrderDelivered &&
+          (order.fulfillment_status === 'out_for_delivery' ||
+            jobByOrderId[order.id]?.stage_status === 'Out_For_Delivery')
+
+        if (transitSubFilter === 'in_transit' && !isOrderInTransit) return false
+        if (transitSubFilter === 'delivered' && !isOrderDelivered) return false
+        if (transitSubFilter === 'awaiting' && (isOrderDelivered || isOrderInTransit)) return false
       }
 
       // Text search
@@ -362,11 +528,11 @@ export default function SalesView() {
 
       return true
     })
-  }, [orders, searchQuery, statusFilter, paymentFilter, activeTab])
+  }, [orders, searchQuery, statusFilter, paymentFilter, activeTab, transitSubFilter, jobByOrderId])
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchQuery, statusFilter, paymentFilter, activeTab])
+  }, [searchQuery, statusFilter, paymentFilter, activeTab, transitSubFilter])
 
   const pagedOrders = useMemo(() => {
     const start = (currentPage - 1) * 10
@@ -555,7 +721,7 @@ export default function SalesView() {
               <button
                 type="button"
                 onClick={() => setActiveTab('pos')}
-                className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition flex items-center gap-1.5 ${
+                className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap ${
                   activeTab === 'pos'
                     ? 'border-rose-600 text-rose-600 font-bold'
                     : 'border-transparent text-zinc-500 hover:text-rose-600'
@@ -570,7 +736,57 @@ export default function SalesView() {
                 }
                 )
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('transit')}
+                className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap ${
+                  activeTab === 'transit'
+                    ? 'border-[#D70F64] text-[#D70F64] font-bold'
+                    : 'border-transparent text-zinc-600 hover:text-[#D70F64]'
+                }`}
+              >
+                <Truck className="h-3.5 w-3.5" />
+                <span>Delivery &amp; In Transit ({deliveryOrders.length})</span>
+                {inTransitCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-pink-100 border border-pink-300 px-1.5 py-0.2 text-[10px] font-black text-[#D70F64]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#D70F64] animate-pulse" />
+                    {inTransitCount} riding
+                  </span>
+                )}
+              </button>
             </div>
+
+            {activeTab === 'transit' && (
+              <div className="px-4 py-2.5 bg-gradient-to-r from-pink-50/80 via-white to-orange-50/70 border-b border-pink-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-pink-700 mr-1">
+                    Shipment Filter:
+                  </span>
+                  {[
+                    { id: 'all', label: `All Shipments (${deliveryOrders.length})` },
+                    { id: 'awaiting', label: 'Awaiting Rider' },
+                    { id: 'in_transit', label: `🛵 On Transit (${inTransitCount})` },
+                    { id: 'delivered', label: 'Delivered' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTransitSubFilter(f.id as typeof transitSubFilter)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        transitSubFilter === f.id
+                          ? 'bg-[#D70F64] text-white border-[#D70F64]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-pink-300'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] font-semibold text-pink-700">
+                  Click any order or &ldquo;Track&rdquo; for Foodpanda-style live delivery view
+                </span>
+              </div>
+            )}
 
             {/* Bottom row: Search & Filters */}
             <div className="p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -612,6 +828,8 @@ export default function SalesView() {
                     <option value="Invoiced">Invoiced</option>
                     <option value="Confirmed">Confirmed</option>
                     <option value="In_Production">In Production</option>
+                    <option value="Ready">Ready</option>
+                    <option value="Delivered">Delivered</option>
                   </select>
                 </div>
 
@@ -750,6 +968,21 @@ export default function SalesView() {
                             >
                               {order.order_status}
                             </span>
+                            {(order.fulfillment_status === 'out_for_delivery' ||
+                              jobByOrderId[order.id]?.stage_status === 'Out_For_Delivery') &&
+                              order.order_status !== 'Delivered' && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-pink-100 border border-pink-300 px-2 py-0.5 text-[10px] font-black text-[#D70F64]">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-[#D70F64] animate-pulse" />
+                                  Out for Delivery
+                                </span>
+                              )}
+                            {order.fulfillment_status === 'pending_dispatch' &&
+                              order.order_status !== 'Delivered' &&
+                              jobByOrderId[order.id]?.stage_status !== 'Out_For_Delivery' && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                  ⏳ Waiting Rider
+                                </span>
+                              )}
                             {order.fulfillment_type && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
                                 {order.fulfillment_type === 'walk_in' ? '🛍️ Cash & Carry' :
@@ -758,7 +991,11 @@ export default function SalesView() {
                               </span>
                             )}
                             {order.dispatch_vehicle && (
-                              <VehicleBadge vehicleId={order.dispatch_vehicle} compact />
+                              <VehicleBadge
+                                vehicleId={order.dispatch_vehicle}
+                                courierName={order.courier_name}
+                                compact
+                              />
                             )}
                             {jobByOrderId[order.id] && (
                               <Link
@@ -804,6 +1041,21 @@ export default function SalesView() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="flex items-center justify-center gap-1.5">
+                            {(order.fulfillment_type === 'delivery' ||
+                              order.fulfillment_status === 'out_for_delivery' ||
+                              order.fulfillment_status === 'pending_dispatch' ||
+                              Boolean(order.dispatch_vehicle)) &&
+                              order.order_status !== 'Cancelled' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTransitOrder(order)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-pink-200 bg-pink-50 px-2 py-1 text-[11px] font-bold text-[#D70F64] hover:bg-pink-100 transition"
+                                  title="Live Foodpanda-Style Delivery Tracker"
+                                >
+                                  <Navigation className="h-3 w-3" />
+                                  <span>Track</span>
+                                </button>
+                              )}
                             {order.payment_status !== 'Paid' && order.order_type !== 'quotation' && (
                               <button
                                 type="button"
@@ -926,6 +1178,27 @@ export default function SalesView() {
         onCollectBalance={(ord) => setCollectOrder(ord)}
         onConvertToOrder={(ord) => handleConvertQuotation(ord)}
         onSendToProduction={(ord) => handleSendToProduction(ord)}
+        onStartTransit={(ord, upd) => handleStartOrderTransit(ord, upd)}
+        onMarkDelivered={(ord) => handleMarkOrderDelivered(ord)}
+        isUpdatingTransit={isUpdatingTransit}
+      />
+
+      {/* Foodpanda-Style Live Delivery Tracker Modal */}
+      <DeliveryTransitModal
+        isOpen={Boolean(transitOrder)}
+        data={
+          transitOrder
+            ? orderToDeliveryTransitData(transitOrder, jobByOrderId[transitOrder.id] || null)
+            : null
+        }
+        isUpdating={isUpdatingTransit}
+        onClose={() => setTransitOrder(null)}
+        onStartTransit={async (upd) => {
+          if (transitOrder) await handleStartOrderTransit(transitOrder, upd)
+        }}
+        onMarkDelivered={async () => {
+          if (transitOrder) await handleMarkOrderDelivered(transitOrder)
+        }}
       />
 
       {/* Collect AR Balance Modal */}

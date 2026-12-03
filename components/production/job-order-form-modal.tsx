@@ -30,6 +30,13 @@ import { JobOrder, JobStageStatus, JobPriority } from '@/types/production'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 import SearchableSelect from '@/components/ui/searchable-select'
+import {
+  resolveCanonicalJobStage,
+  stripTransitMarker,
+  withTransitMarker,
+  recordJobClaimedTimestamp,
+  isJobDeliveryOrder,
+} from '@/lib/production-stage-utils'
 import { cn } from '@/lib/utils'
 
 interface JobOrderFormModalProps {
@@ -138,8 +145,9 @@ const STAGE_LABELS: Record<JobStageStatus, string> = {
   Quality_Check: '5. QC Check',
   Ready: '6. Ready Pickup',
   Ready_For_Pickup: '6. Ready Pickup',
-  Done: '7. Claimed',
-  Completed: '7. Claimed',
+  Out_For_Delivery: '7. Out for Delivery',
+  Done: '8. Claimed / Delivered',
+  Completed: '8. Claimed / Delivered',
   Cancelled: 'Voided',
 }
 
@@ -276,20 +284,8 @@ export default function JobOrderFormModal({
       setProductionArea(jobToEdit.production_area || 'Sublimation & Apparel')
       setAssignedOperator(jobToEdit.assigned_operator || 'JAPA Pearly')
       setSpecifications(jobToEdit.specifications || '')
-      setNotes(jobToEdit.notes || '')
-
-      const rawStage = jobToEdit.stage_status
-      const normalizedStage: JobStageStatus =
-        rawStage === 'Pending'
-          ? 'Queued'
-          : rawStage === 'In_Production'
-          ? 'Printing'
-          : rawStage === 'Ready_For_Pickup'
-          ? 'Ready'
-          : rawStage === 'Completed'
-          ? 'Done'
-          : rawStage
-      setStageStatus(normalizedStage)
+      setNotes(stripTransitMarker(jobToEdit.notes))
+      setStageStatus(resolveCanonicalJobStage(jobToEdit))
 
       setDeadline(jobToEdit.deadline ? jobToEdit.deadline.split('T')[0] : '')
       setArtworkUrl(jobToEdit.artwork_url || '')
@@ -362,6 +358,17 @@ export default function JobOrderFormModal({
       const matCost = parseFloat(materialCost) || 0
       const sewCost = parseFloat(sewerCost) || 0
 
+      const isTransit = stageStatus === 'Out_For_Delivery'
+      const dbStage: JobStageStatus = isTransit ? 'Ready' : stageStatus
+      const linkedSO = salesOrders.find((so) => so.id === salesOrderId) || null
+      const isDelivery = Boolean(
+        dispatchVehicle ||
+          linkedSO?.dispatch_vehicle ||
+          linkedSO?.fulfillment_type === 'delivery' ||
+          isTransit ||
+          (jobToEdit && isJobDeliveryOrder(jobToEdit))
+      )
+
       const payload = {
         job_number: jobNumber.trim(),
         sales_order_id: salesOrderId || null,
@@ -370,8 +377,8 @@ export default function JobOrderFormModal({
         production_area: productionArea || 'Sublimation & Apparel',
         assigned_operator: assignedOperator.trim() || null,
         specifications: specifications.trim() || null,
-        notes: notes.trim() || null,
-        stage_status: stageStatus,
+        notes: withTransitMarker(notes, isTransit),
+        stage_status: dbStage,
         deadline: deadline || null,
         artwork_url: artworkUrl.trim() || null,
         material_cost: matCost,
@@ -402,31 +409,58 @@ export default function JobOrderFormModal({
         )
       }
 
+      const savedJob = res.data as JobOrder
+      if (stageStatus === 'Done') {
+        recordJobClaimedTimestamp(savedJob.id)
+      }
+
       if (payload.sales_order_id) {
-        if (stageStatus === 'Ready') {
+        if (stageStatus === 'Out_For_Delivery') {
           await supabase
             .from('sales_orders')
-            .update({ order_status: 'Ready', fulfillment_status: 'ready_for_pickup' })
+            .update({
+              order_status: 'Ready',
+              fulfillment_status: 'out_for_delivery',
+              fulfillment_type: 'delivery',
+              dispatch_vehicle: payload.dispatch_vehicle || linkedSO?.dispatch_vehicle || null,
+            })
+            .eq('id', payload.sales_order_id)
+        } else if (stageStatus === 'Ready') {
+          await supabase
+            .from('sales_orders')
+            .update({
+              order_status: 'Ready',
+              fulfillment_status: isDelivery ? 'pending_dispatch' : 'ready_for_pickup',
+            })
             .eq('id', payload.sales_order_id)
         } else if (stageStatus === 'Done') {
           await supabase
             .from('sales_orders')
-            .update({ order_status: 'Delivered', fulfillment_status: 'handed_over' })
+            .update({
+              order_status: 'Delivered',
+              fulfillment_status: isDelivery ? 'delivered' : 'handed_over',
+            })
             .eq('id', payload.sales_order_id)
         } else if (stageStatus === 'Cancelled') {
           await supabase
             .from('sales_orders')
-            .update({ order_status: 'Pending', fulfillment_status: 'pending_staging' })
+            .update({
+              order_status: 'Pending',
+              fulfillment_status: isDelivery ? 'pending_dispatch' : 'pending_staging',
+            })
             .eq('id', payload.sales_order_id)
         } else if (['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'].includes(stageStatus)) {
           await supabase
             .from('sales_orders')
-            .update({ order_status: 'In_Production', fulfillment_status: 'in_production' })
+            .update({
+              order_status: 'In_Production',
+              fulfillment_status: isDelivery ? 'pending_dispatch' : 'pending_staging',
+            })
             .eq('id', payload.sales_order_id)
         }
       }
 
-      onSuccess(res.data as JobOrder, Boolean(jobToEdit))
+      onSuccess(savedJob, Boolean(jobToEdit))
       onClose()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.'
@@ -943,8 +977,9 @@ export default function JobOrderFormModal({
                         <option value="Printing">3. Printing / Heat Press</option>
                         <option value="Finishing">4. Sewing &amp; Cut</option>
                         <option value="Quality_Check">5. QC Check</option>
-                        <option value="Ready">6. Ready for Pickup</option>
-                        {jobToEdit && <option value="Done">7. Completed / Claimed</option>}
+                        <option value="Ready">6. Ready for Pickup / Pack</option>
+                        <option value="Out_For_Delivery">7. Out for Delivery / Transit</option>
+                        {jobToEdit && <option value="Done">8. Claimed / Delivered</option>}
                         {jobToEdit && <option value="Cancelled">Voided / Cancelled</option>}
                       </select>
                     </div>

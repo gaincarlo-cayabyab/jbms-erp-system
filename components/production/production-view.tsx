@@ -17,6 +17,27 @@ import { JobOrder, JobStageStatus, JobPriority } from '@/types/production'
 import { SalesOrder } from '@/types/sales'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
+import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import {
+  DeliveryTransitModal,
+  default as DeliveryTransitTracker,
+  type TransitDispatchUpdate,
+} from '@/components/ui/delivery-transit-tracker'
+import {
+  resolveCanonicalJobStage,
+  stripTransitMarker,
+  withTransitMarker,
+  getClaimedTimestampMap,
+  recordJobClaimedTimestamp,
+  clearJobClaimedTimestamp,
+  archiveJobImmediately,
+  isJobArchived,
+  formatArchiveCountdown,
+  jobToDeliveryTransitData,
+  orderToDeliveryTransitData,
+  isJobDeliveryOrder,
+  persistJobAndOrderStage,
+} from '@/lib/production-stage-utils'
 import { soundEffects } from '@/lib/sound-effects'
 import { cn } from '@/lib/utils'
 import {
@@ -59,6 +80,9 @@ import {
   RotateCcw,
   Eye,
   EyeOff,
+  Archive,
+  Clock,
+  Navigation,
 } from 'lucide-react'
 
 const KANBAN_STAGES: Array<{
@@ -142,8 +166,8 @@ const KANBAN_STAGES: Array<{
   {
     id: 'Ready',
     stepNum: 6,
-    title: 'Ready Pickup',
-    shortTitle: 'Ready',
+    title: 'Ready Pickup / Pack',
+    shortTitle: 'Ready Pack',
     emoji: '📦',
     color: 'border-orange-200 bg-orange-50/40',
     topBand: 'border-t-4 border-t-orange-500',
@@ -153,9 +177,22 @@ const KANBAN_STAGES: Array<{
     barHex: '#F97316',
   },
   {
-    id: 'Done',
+    id: 'Out_For_Delivery',
     stepNum: 7,
-    title: 'Claimed',
+    title: 'Out for Delivery',
+    shortTitle: 'On Transit',
+    emoji: '🛵',
+    color: 'border-pink-200 bg-pink-50/35',
+    topBand: 'border-t-4 border-t-[#D70F64]',
+    badgeBg: 'bg-pink-100 text-[#D70F64]',
+    pillActive: 'bg-[#D70F64] text-white border-[#D70F64]',
+    dotColor: 'bg-[#D70F64]',
+    barHex: '#D70F64',
+  },
+  {
+    id: 'Done',
+    stepNum: 8,
+    title: 'Claimed / Delivered',
     shortTitle: 'Claimed',
     emoji: '✅',
     color: 'border-emerald-200 bg-emerald-50/40',
@@ -167,27 +204,19 @@ const KANBAN_STAGES: Array<{
   },
 ]
 
-function matchesStageColumn(jobStage: JobStageStatus, colId: JobStageStatus): boolean {
-  if (colId === 'Queued') return jobStage === 'Queued' || jobStage === 'Pending'
-  if (colId === 'Printing') return jobStage === 'Printing' || jobStage === 'In_Production'
-  if (colId === 'Ready') return jobStage === 'Ready' || jobStage === 'Ready_For_Pickup'
-  if (colId === 'Done') return jobStage === 'Done' || jobStage === 'Completed'
-  return jobStage === colId
+function matchesStageColumn(job: JobOrder, colId: JobStageStatus): boolean {
+  return resolveCanonicalJobStage(job) === colId
 }
 
 function getStageLabel(stage: JobStageStatus): string {
-  const found = KANBAN_STAGES.find((s) => matchesStageColumn(stage, s.id))
+  if (stage === 'Pending') return 'Queued'
+  if (stage === 'In_Production') return 'Printing'
+  if (stage === 'Ready_For_Pickup') return 'Ready Pickup / Pack'
+  if (stage === 'Completed') return 'Claimed / Delivered'
+  const found = KANBAN_STAGES.find((s) => s.id === stage)
   if (found) return found.title
   if (stage === 'Cancelled') return 'Voided'
   return stage.replace(/_/g, ' ')
-}
-
-function normalizeStageToCanonical(stage: JobStageStatus): JobStageStatus {
-  if (stage === 'Pending') return 'Queued'
-  if (stage === 'In_Production') return 'Printing'
-  if (stage === 'Ready_For_Pickup') return 'Ready'
-  if (stage === 'Completed') return 'Done'
-  return stage
 }
 
 function getInitials(name?: string | null): string {
@@ -229,6 +258,24 @@ export default function ProductionView() {
   // Drag & Drop state
   const [draggedJobId, setDraggedJobId] = useState<string | null>(null)
   const [dragOverStage, setDragOverStage] = useState<JobStageStatus | null>(null)
+
+  // Live Foodpanda Delivery Transit Tracker state
+  const [transitTarget, setTransitTarget] = useState<
+    { kind: 'job'; job: JobOrder } | { kind: 'order'; order: SalesOrder } | null
+  >(null)
+  const [isUpdatingTransit, setIsUpdatingTransit] = useState(false)
+
+  // Claimed 5-Minute Auto-Archive Clock state
+  const [claimedMap, setClaimedMap] = useState<Record<string, number>>({})
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+
+  useEffect(() => {
+    setClaimedMap(getClaimedTimestampMap())
+    const timerId = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 10000)
+    return () => window.clearInterval(timerId)
+  }, [])
 
   // Delete PIN Authorization state
   const [pinModalOpen, setPinModalOpen] = useState(false)
@@ -306,6 +353,13 @@ export default function ProductionView() {
   }, [])
 
   const handleJobSaved = (savedJob: JobOrder, isEdit?: boolean) => {
+    const savedCanonical = resolveCanonicalJobStage(savedJob)
+    if (savedCanonical === 'Done') {
+      setClaimedMap(recordJobClaimedTimestamp(savedJob.id))
+    } else {
+      setClaimedMap(clearJobClaimedTimestamp(savedJob.id))
+    }
+
     if (isEdit) {
       setJobs((prev) => prev.map((j) => (j.id === savedJob.id ? savedJob : j)))
       if (selectedJob && selectedJob.id === savedJob.id) {
@@ -318,58 +372,155 @@ export default function ProductionView() {
       soundEffects.success()
       toast.success(`Job Ticket "${savedJob.job_number}" created and queued.`)
     }
+    loadData()
   }
 
-  // Update job order stage directly (buttons, dropdown, modal, or drag-and-drop)
-  const handleUpdateStage = async (jobId: string, nextStage: JobStageStatus) => {
+  // Archive a completed ticket early (or wait 5 min auto-archive)
+  const handleArchiveNow = (job: JobOrder) => {
+    setClaimedMap(archiveJobImmediately(job.id))
+    soundEffects.success()
+    toast.success(`${job.job_number} moved to Completed Archive.`)
+  }
+
+  // Update job order stage directly (buttons, dropdown, modal, drag-and-drop, or rider dispatch)
+  const handleUpdateStage = async (
+    jobId: string,
+    nextStage: JobStageStatus,
+    dispatchUpdate?: TransitDispatchUpdate
+  ) => {
     const targetJob = jobs.find((j) => j.id === jobId)
     if (!targetJob) return
-    const currentCanonical = normalizeStageToCanonical(targetJob.stage_status)
-    if (currentCanonical === nextStage) return
+    const currentCanonical = resolveCanonicalJobStage(targetJob)
+    if (currentCanonical === nextStage && !dispatchUpdate) return
 
     try {
-      setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, stage_status: nextStage } : j)))
+      setIsUpdatingTransit(true)
+      const isTransit = nextStage === 'Out_For_Delivery'
+      const nextNotes = withTransitMarker(targetJob.notes, isTransit)
+      const nextDbStage: JobStageStatus = isTransit ? 'Ready' : nextStage
+
+      if (nextStage === 'Done' || nextStage === 'Completed') {
+        setClaimedMap(recordJobClaimedTimestamp(jobId))
+      } else {
+        setClaimedMap(clearJobClaimedTimestamp(jobId))
+      }
+
+      setJobs((prev) =>
+        prev.map((j) => {
+          if (j.id !== jobId) return j
+          const updatedSO = j.sales_orders
+            ? {
+                ...j.sales_orders,
+                dispatch_vehicle: dispatchUpdate?.dispatchVehicle || j.sales_orders.dispatch_vehicle,
+                courier_name:
+                  dispatchUpdate?.courierName !== undefined
+                    ? dispatchUpdate.courierName
+                    : j.sales_orders.courier_name,
+                tracking_number:
+                  dispatchUpdate?.trackingNumber !== undefined
+                    ? dispatchUpdate.trackingNumber
+                    : j.sales_orders.tracking_number,
+                fulfillment_status:
+                  nextStage === 'Out_For_Delivery'
+                    ? ('out_for_delivery' as const)
+                    : nextStage === 'Done'
+                    ? isJobDeliveryOrder(j)
+                      ? ('delivered' as const)
+                      : ('handed_over' as const)
+                    : j.sales_orders.fulfillment_status,
+              }
+            : j.sales_orders
+
+          return {
+            ...j,
+            stage_status: nextDbStage,
+            notes: nextNotes,
+            dispatch_vehicle: dispatchUpdate?.dispatchVehicle || j.dispatch_vehicle,
+            sales_orders: updatedSO,
+          }
+        })
+      )
+
       if (selectedJob && selectedJob.id === jobId) {
-        setSelectedJob((prev) => (prev ? { ...prev, stage_status: nextStage } : null))
+        setSelectedJob((prev) =>
+          prev ? { ...prev, stage_status: nextDbStage, notes: nextNotes } : null
+        )
       }
 
-      const supabase = createClient()
-      const { error } = await supabase
-        .from('job_orders')
-        .update({ stage_status: nextStage })
-        .eq('id', jobId)
+      await persistJobAndOrderStage({ job: targetJob, nextStage, dispatchUpdate })
 
-      if (error) throw new Error(error.message)
-
-      if (targetJob.sales_order_id) {
-        if (nextStage === 'Ready' || nextStage === 'Ready_For_Pickup') {
-          await supabase
-            .from('sales_orders')
-            .update({ order_status: 'Ready', fulfillment_status: 'ready_for_pickup' })
-            .eq('id', targetJob.sales_order_id)
-        } else if (nextStage === 'Done' || nextStage === 'Completed') {
-          await supabase
-            .from('sales_orders')
-            .update({ order_status: 'Delivered', fulfillment_status: 'handed_over' })
-            .eq('id', targetJob.sales_order_id)
-        } else if (nextStage === 'Cancelled') {
-          await supabase
-            .from('sales_orders')
-            .update({ order_status: 'Pending', fulfillment_status: 'pending_staging' })
-            .eq('id', targetJob.sales_order_id)
-        } else if (['Pre_Press', 'Printing', 'Finishing', 'Quality_Check', 'Queued'].includes(nextStage)) {
-          await supabase
-            .from('sales_orders')
-            .update({ order_status: 'In_Production', fulfillment_status: 'in_production' })
-            .eq('id', targetJob.sales_order_id)
-        }
+      if (nextStage === 'Done') {
+        toast.success(
+          `${targetJob.job_number} marked Claimed · Auto-archives in 5 minutes.`
+        )
+      } else {
+        toast.success(`Moved ${targetJob.job_number} to ${getStageLabel(nextStage)}.`)
       }
-
-      toast.success(`Moved ${targetJob.job_number} to ${getStageLabel(nextStage)}.`)
+      soundEffects.success()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update stage'
       toast.error(`Error updating stage: ${msg}`)
       loadData()
+    } finally {
+      setIsUpdatingTransit(false)
+    }
+  }
+
+  // Update direct POS/Sales delivery order transit status (even without a JO ticket)
+  const handleStartDirectOrderTransit = async (
+    order: SalesOrder,
+    update: TransitDispatchUpdate
+  ) => {
+    try {
+      setIsUpdatingTransit(true)
+      const supabase = createClient()
+      const { error } = await supabase
+        .from('sales_orders')
+        .update({
+          order_status: 'Ready',
+          fulfillment_type: 'delivery',
+          fulfillment_status: 'out_for_delivery',
+          dispatch_vehicle: update.dispatchVehicle || order.dispatch_vehicle || 'motorcycle',
+          courier_name: update.courierName || null,
+          tracking_number: update.trackingNumber || null,
+        })
+        .eq('id', order.id)
+
+      if (error) throw new Error(error.message)
+
+      soundEffects.success()
+      toast.success(`Order ${order.order_number} dispatched — Out for Delivery!`)
+      setTransitTarget(null)
+      await loadData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update transit status')
+    } finally {
+      setIsUpdatingTransit(false)
+    }
+  }
+
+  const handleMarkDirectOrderDelivered = async (order: SalesOrder) => {
+    try {
+      setIsUpdatingTransit(true)
+      const supabase = createClient()
+      const { error } = await supabase
+        .from('sales_orders')
+        .update({
+          order_status: 'Delivered',
+          fulfillment_status: 'delivered',
+        })
+        .eq('id', order.id)
+
+      if (error) throw new Error(error.message)
+
+      soundEffects.success()
+      toast.success(`Order ${order.order_number} marked as Delivered!`)
+      setTransitTarget(null)
+      await loadData()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to complete delivery')
+    } finally {
+      setIsUpdatingTransit(false)
     }
   }
 
@@ -467,20 +618,36 @@ export default function ProductionView() {
     }
   }
 
+  // Archived completed jobs (claimed more than 5 minutes ago or manually archived)
+  const archivedJobs = useMemo(
+    () =>
+      jobs.filter(
+        (job) =>
+          resolveCanonicalJobStage(job) === 'Done' &&
+          isJobArchived(job, nowMs, claimedMap)
+      ),
+    [jobs, nowMs, claimedMap]
+  )
+
   // Filtered jobs
   const filteredJobs = useMemo(() => {
     return jobs.filter((job) => {
+      const canonical = resolveCanonicalJobStage(job)
+      const archived = canonical === 'Done' && isJobArchived(job, nowMs, claimedMap)
+
       if (viewMode === 'table') {
         if (activeTabStage === 'Cancelled') {
-          if (job.stage_status !== 'Cancelled') return false
+          if (canonical !== 'Cancelled') return false
+        } else if (activeTabStage === 'archived') {
+          if (!archived) return false
         } else if (activeTabStage === 'all') {
-          if (job.stage_status === 'Cancelled') return false
-        } else if (!matchesStageColumn(job.stage_status, activeTabStage as JobStageStatus)) {
+          if (canonical === 'Cancelled' || archived) return false
+        } else if (canonical !== (activeTabStage as JobStageStatus)) {
           return false
         }
       } else {
-        // Active Kanban hides Voided/Cancelled tickets (accessible in Table → Voided)
-        if (job.stage_status === 'Cancelled') return false
+        // Active Kanban hides Voided/Cancelled AND auto-archived Claimed tickets (accessible in Table → Completed Archive)
+        if (canonical === 'Cancelled' || archived) return false
       }
 
       if (branchFilter !== 'all') {
@@ -516,7 +683,17 @@ export default function ProductionView() {
         specs.includes(q)
       )
     })
-  }, [jobs, searchQuery, areaFilter, branchFilter, priorityFilter, viewMode, activeTabStage])
+  }, [
+    jobs,
+    searchQuery,
+    areaFilter,
+    branchFilter,
+    priorityFilter,
+    viewMode,
+    activeTabStage,
+    nowMs,
+    claimedMap,
+  ])
 
   useEffect(() => {
     setTablePage(1)
@@ -552,7 +729,8 @@ export default function ProductionView() {
         so.fulfillment_status === 'handed_over' ||
         so.fulfillment_status === 'delivered' ||
         so.fulfillment_status === 'picked_up' ||
-        so.fulfillment_status === 'cancelled'
+        so.fulfillment_status === 'cancelled' ||
+        so.fulfillment_status === 'out_for_delivery'
       ) {
         return false
       }
@@ -564,9 +742,88 @@ export default function ProductionView() {
     })
   }, [jobs, salesOrders])
 
+  // Direct POS / Sales shipments (not attached to an active Print Job) so user sees ALL awaiting-rider & on-transit orders
+  const directShipmentOrders = useMemo(() => {
+    const activeJobSalesOrderIds = new Set(
+      jobs.filter((j) => j.stage_status !== 'Cancelled').map((j) => j.sales_order_id).filter(Boolean)
+    )
+    const q = searchQuery.toLowerCase().trim()
+
+    return salesOrders.filter((so) => {
+      if (activeJobSalesOrderIds.has(so.id)) return false
+      const ordNo = (so.order_number || '').toUpperCase()
+      if (
+        ordNo.startsWith('CSV-OCT26-') ||
+        ordNo.startsWith('XLSX-OCT26-') ||
+        ordNo.startsWith('CSV-NOV26-') ||
+        ordNo.startsWith('XLSX-NOV26-')
+      ) {
+        return false
+      }
+      if (
+        so.order_type === 'quotation' ||
+        so.order_status === 'Cancelled' ||
+        so.order_status === 'Delivered'
+      ) {
+        return false
+      }
+      if (
+        so.fulfillment_status === 'handed_over' ||
+        so.fulfillment_status === 'delivered' ||
+        so.fulfillment_status === 'picked_up' ||
+        so.fulfillment_status === 'cancelled'
+      ) {
+        return false
+      }
+
+      const isShipmentOrder =
+        so.fulfillment_status === 'out_for_delivery' ||
+        (so.fulfillment_type === 'delivery' &&
+          (so.fulfillment_status === 'pending_dispatch' ||
+            so.fulfillment_status === 'ready_for_pickup'))
+
+      if (!isShipmentOrder) return false
+
+      if (branchFilter !== 'all') {
+        const soBranch = so.branch?.toLowerCase().includes('manila')
+          ? 'manila_branch'
+          : 'dagupan_main'
+        if (soBranch !== branchFilter) return false
+      }
+
+      if (!q) return true
+      const cust = (so.customers?.name || so.recipient_name || '').toLowerCase()
+      const courier = (so.courier_name || '').toLowerCase()
+      const track = (so.tracking_number || '').toLowerCase()
+      return (
+        ordNo.toLowerCase().includes(q) ||
+        cust.includes(q) ||
+        courier.includes(q) ||
+        track.includes(q)
+      )
+    })
+  }, [jobs, salesOrders, branchFilter, searchQuery])
+
+  const pendingDirectShipments = useMemo(
+    () => directShipmentOrders.filter((so) => so.fulfillment_status !== 'out_for_delivery'),
+    [directShipmentOrders]
+  )
+
+  const inTransitDirectShipments = useMemo(
+    () => directShipmentOrders.filter((so) => so.fulfillment_status === 'out_for_delivery'),
+    [directShipmentOrders]
+  )
+
   const stageWorkloadData = useMemo(() => {
     return KANBAN_STAGES.map((col) => {
-      const count = jobs.filter((j) => j.stage_status !== 'Cancelled' && matchesStageColumn(j.stage_status, col.id)).length
+      let count = jobs.filter((j) => {
+        const canonical = resolveCanonicalJobStage(j)
+        if (canonical === 'Cancelled') return false
+        if (canonical === 'Done' && isJobArchived(j, nowMs, claimedMap)) return false
+        return canonical === col.id
+      }).length
+      if (col.id === 'Ready') count += pendingDirectShipments.length
+      if (col.id === 'Out_For_Delivery') count += inTransitDirectShipments.length
       return {
         id: col.id,
         stage: col.shortTitle,
@@ -574,7 +831,7 @@ export default function ProductionView() {
         fill: col.barHex,
       }
     })
-  }, [jobs])
+  }, [jobs, nowMs, claimedMap, pendingDirectShipments.length, inTransitDirectShipments.length])
 
   const linkedSalesOrderIds = useMemo(
     () =>
@@ -586,11 +843,13 @@ export default function ProductionView() {
 
   const visibleKanbanStages = useMemo(() => {
     if (!hideEmptyCols) return KANBAN_STAGES
-    const nonEmpty = KANBAN_STAGES.filter((col) =>
-      filteredJobs.some((j) => matchesStageColumn(j.stage_status, col.id))
-    )
+    const nonEmpty = KANBAN_STAGES.filter((col) => {
+      if (col.id === 'Ready' && pendingDirectShipments.length > 0) return true
+      if (col.id === 'Out_For_Delivery' && inTransitDirectShipments.length > 0) return true
+      return filteredJobs.some((j) => matchesStageColumn(j, col.id))
+    })
     return nonEmpty.length > 0 ? nonEmpty : KANBAN_STAGES.slice(0, 4)
-  }, [hideEmptyCols, filteredJobs])
+  }, [hideEmptyCols, filteredJobs, pendingDirectShipments.length, inTransitDirectShipments.length])
 
   const jumpToStage = (stageId: JobStageStatus) => {
     if (viewMode === 'table') {
@@ -625,8 +884,8 @@ export default function ProductionView() {
     return new Date(deadline) < new Date(new Date().setHours(0, 0, 0, 0))
   }
 
-  const getStageNext = (current: JobStageStatus): JobStageStatus | null => {
-    switch (normalizeStageToCanonical(current)) {
+  const getStageNext = (job: JobOrder): JobStageStatus | null => {
+    switch (resolveCanonicalJobStage(job)) {
       case 'Queued':
         return 'Pre_Press'
       case 'Pre_Press':
@@ -638,14 +897,16 @@ export default function ProductionView() {
       case 'Quality_Check':
         return 'Ready'
       case 'Ready':
+        return isJobDeliveryOrder(job) ? 'Out_For_Delivery' : 'Done'
+      case 'Out_For_Delivery':
         return 'Done'
       default:
         return null
     }
   }
 
-  const getStagePrev = (current: JobStageStatus): JobStageStatus | null => {
-    switch (normalizeStageToCanonical(current)) {
+  const getStagePrev = (job: JobOrder): JobStageStatus | null => {
+    switch (resolveCanonicalJobStage(job)) {
       case 'Pre_Press':
         return 'Queued'
       case 'Printing':
@@ -656,8 +917,10 @@ export default function ProductionView() {
         return 'Finishing'
       case 'Ready':
         return 'Quality_Check'
-      case 'Done':
+      case 'Out_For_Delivery':
         return 'Ready'
+      case 'Done':
+        return isJobDeliveryOrder(job) ? 'Out_For_Delivery' : 'Ready'
       default:
         return null
     }
@@ -702,6 +965,8 @@ export default function ProductionView() {
       case 'Ready':
       case 'Ready_For_Pickup':
         return 'bg-orange-100 text-orange-800 border-orange-300'
+      case 'Out_For_Delivery':
+        return 'bg-pink-100 text-[#D70F64] border-pink-300'
       case 'Done':
       case 'Completed':
         return 'bg-emerald-100 text-emerald-800 border-emerald-300'
@@ -713,7 +978,14 @@ export default function ProductionView() {
   }
 
   const renderKanbanColumn = (col: (typeof KANBAN_STAGES)[number]) => {
-    const colJobs = filteredJobs.filter((j) => matchesStageColumn(j.stage_status, col.id))
+    const colJobs = filteredJobs.filter((j) => matchesStageColumn(j, col.id))
+    const extraDirectOrders =
+      col.id === 'Ready'
+        ? pendingDirectShipments
+        : col.id === 'Out_For_Delivery'
+        ? inTransitDirectShipments
+        : []
+    const totalCount = colJobs.length + extraDirectOrders.length
     const isDropTarget = dragOverStage === col.id
     const isHighlighted = highlightedStage === col.id
 
@@ -739,7 +1011,7 @@ export default function ProductionView() {
           }
         }}
         className={cn(
-          'flex flex-col rounded-2xl border p-3.5 min-h-[240px] shadow-2xs transition-all',
+          'flex flex-col rounded-2xl border p-3.5 min-h-[250px] shadow-2xs transition-all',
           col.color,
           col.topBand,
           isDropTarget && 'ring-2 ring-indigo-500 bg-indigo-50/70 border-indigo-400',
@@ -755,7 +1027,7 @@ export default function ProductionView() {
                 {col.title}
               </span>
               <span className="block text-[10px] font-semibold text-slate-400">
-                Stage {col.stepNum} of 7
+                Stage {col.stepNum} of 8
               </span>
             </div>
           </div>
@@ -765,132 +1037,163 @@ export default function ProductionView() {
               col.badgeBg
             )}
           >
-            {colJobs.length}
+            {totalCount}
           </span>
         </div>
 
         {/* Cards Stack */}
-        <div className="space-y-3 flex-1 overflow-y-auto max-h-[500px] pr-0.5">
-          {colJobs.length > 0 ? (
-            colJobs.map((job) => {
-              const next = getStageNext(job.stage_status)
-              const prev = getStagePrev(job.stage_status)
-              const overdue = isOverdue(job.deadline)
-              const priorityBadge = getPriorityBadge(job.priority)
-              const customer = job.sales_orders?.customers
-              const loyaltyInfo = customer
-                ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
-                : null
-              const isCompletedStage = job.stage_status === 'Done' || job.stage_status === 'Completed'
-              const isDragging = draggedJobId === job.id
+        <div className="space-y-3 flex-1 overflow-y-auto max-h-[520px] pr-0.5">
+          {colJobs.map((job) => {
+            const next = getStageNext(job)
+            const prev = getStagePrev(job)
+            const overdue = isOverdue(job.deadline)
+            const priorityBadge = getPriorityBadge(job.priority)
+            const customer = job.sales_orders?.customers
+            const loyaltyInfo = customer
+              ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
+              : null
+            const canonicalStage = resolveCanonicalJobStage(job)
+            const isCompletedStage = canonicalStage === 'Done'
+            const isTransitStage = canonicalStage === 'Out_For_Delivery'
+            const isDragging = draggedJobId === job.id
+            const deliveryMode = isJobDeliveryOrder(job)
+            const vehicleId = job.dispatch_vehicle || job.sales_orders?.dispatch_vehicle
 
-              const leftAccent =
-                overdue && !isCompletedStage
-                  ? 'border-l-4 border-l-rose-500'
-                  : job.priority === 'Rush'
-                  ? 'border-l-4 border-l-rose-500'
-                  : job.priority === 'High'
-                  ? 'border-l-4 border-l-amber-500'
-                  : 'border-l-4 border-l-indigo-500'
+            const leftAccent = isTransitStage
+              ? 'border-l-4 border-l-[#D70F64]'
+              : overdue && !isCompletedStage
+              ? 'border-l-4 border-l-rose-500'
+              : job.priority === 'Rush'
+              ? 'border-l-4 border-l-rose-500'
+              : job.priority === 'High'
+              ? 'border-l-4 border-l-amber-500'
+              : 'border-l-4 border-l-indigo-500'
 
-              return (
-                <div
-                  key={job.id}
-                  draggable
-                  onDragStart={() => setDraggedJobId(job.id)}
-                  onDragEnd={() => {
-                    setDraggedJobId(null)
-                    setDragOverStage(null)
-                  }}
-                  className={cn(
-                    'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
-                    leftAccent,
-                    isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
-                  )}
-                >
-                  {/* Header: Drag Grip + JO# + Priority + Quick Edit/Void/Delete */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <GripVertical className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                      <span className="font-mono text-xs font-black text-indigo-700 whitespace-nowrap">
-                        {job.job_number}
+            return (
+              <div
+                key={job.id}
+                draggable
+                onDragStart={() => setDraggedJobId(job.id)}
+                onDragEnd={() => {
+                  setDraggedJobId(null)
+                  setDragOverStage(null)
+                }}
+                className={cn(
+                  'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
+                  leftAccent,
+                  isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
+                )}
+              >
+                {/* Header: Drag Grip + JO# + Priority + Quick Edit/Void/Delete */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <GripVertical className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+                    <span className="font-mono text-xs font-black text-indigo-700 whitespace-nowrap">
+                      {job.job_number}
+                    </span>
+                    {priorityBadge && (
+                      <span
+                        className={cn(
+                          'text-[10px] px-1.5 py-0.5 rounded-md border whitespace-nowrap',
+                          priorityBadge.className
+                        )}
+                      >
+                        {priorityBadge.label}
                       </span>
-                      {priorityBadge && (
-                        <span
-                          className={cn(
-                            'text-[10px] px-1.5 py-0.5 rounded-md border whitespace-nowrap',
-                            priorityBadge.className
-                          )}
-                        >
-                          {priorityBadge.label}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Direct Edit / Void / Delete Icon Strip */}
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(job)}
-                        title="Edit Print Ticket"
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 transition"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleVoidJob(job)}
-                        title="Void / Cancel Ticket"
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 transition"
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRequestDelete(job)}
-                        title="Delete Ticket (PIN Required)"
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    )}
                   </div>
 
-                  {overdue && !isCompletedStage && (
-                    <div className="inline-flex items-center gap-1 self-start rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                      <AlertTriangle className="h-3 w-3" />
-                      <span>PAST DEADLINE</span>
-                    </div>
-                  )}
-
-                  {/* Client Name + Linked Sales Order */}
-                  <div>
-                    <p className="text-sm font-bold text-slate-900 truncate">
-                      {customer?.name || job.sales_orders?.recipient_name || 'Walk-in Customer'}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      {loyaltyInfo && (
-                        <span
-                          className={cn(
-                            'inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-md border',
-                            loyaltyInfo.badgeClass
-                          )}
-                        >
-                          {loyaltyInfo.label}
-                        </span>
-                      )}
-                      {job.sales_orders && (
-                        <Link
-                          href={`/sales?search=${encodeURIComponent(job.sales_orders.order_number)}`}
-                          className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 hover:underline"
-                        >
-                          SO: {job.sales_orders.order_number}
-                        </Link>
-                      )}
-                    </div>
+                  {/* Direct Edit / Void / Delete Icon Strip */}
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(job)}
+                      title="Edit Print Ticket"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 transition"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleVoidJob(job)}
+                      title="Void / Cancel Ticket"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 transition"
+                    >
+                      <Ban className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRequestDelete(job)}
+                      title="Delete Ticket (PIN Required)"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
+                </div>
 
-                  {/* Workstation & 7-Segment Progress Bar */}
+                {/* Auto-Archive Live Countdown Banner for Stage 8 Claimed Jobs */}
+                {isCompletedStage && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[10px] font-bold text-emerald-800">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3 text-emerald-600" />
+                      Auto-archives in {formatArchiveCountdown(job, nowMs, claimedMap)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleArchiveNow(job)}
+                      className="rounded bg-white border border-emerald-300 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 hover:bg-emerald-100 transition"
+                    >
+                      Archive
+                    </button>
+                  </div>
+                )}
+
+                {overdue && !isCompletedStage && !isTransitStage && (
+                  <div className="inline-flex items-center gap-1 self-start rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>PAST DEADLINE</span>
+                  </div>
+                )}
+
+                {/* Client Name + Linked Sales Order */}
+                <div>
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    {customer?.name || job.sales_orders?.recipient_name || 'Walk-in Customer'}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {loyaltyInfo && (
+                      <span
+                        className={cn(
+                          'inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-md border',
+                          loyaltyInfo.badgeClass
+                        )}
+                      >
+                        {loyaltyInfo.label}
+                      </span>
+                    )}
+                    {job.sales_orders && (
+                      <Link
+                        href={`/sales?search=${encodeURIComponent(job.sales_orders.order_number)}`}
+                        className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 hover:underline"
+                      >
+                        SO: {job.sales_orders.order_number}
+                      </Link>
+                    )}
+                  </div>
+                </div>
+
+                {/* Foodpanda-Style Live Transit Animation inside Stage 7 Out for Delivery cards */}
+                {isTransitStage && (
+                  <DeliveryTransitTracker
+                    data={jobToDeliveryTransitData(job)}
+                    variant="mini"
+                    onOpenFullTracker={() => setTransitTarget({ kind: 'job', job })}
+                  />
+                )}
+
+                {/* Workstation & 8-Segment Progress Bar */}
+                {!isTransitStage && (
                   <div className="space-y-1.5">
                     <div className="text-[11px] text-slate-700 bg-indigo-50/70 rounded-xl px-2.5 py-1.5 border border-indigo-100 flex items-center justify-between gap-2 font-semibold">
                       <span className="truncate flex items-center gap-1.5">
@@ -898,11 +1201,11 @@ export default function ProductionView() {
                         <span className="truncate">{job.production_area || 'General Printing'}</span>
                       </span>
                       <span className="text-[10px] text-indigo-700 font-black shrink-0">
-                        {col.stepNum}/7
+                        {col.stepNum}/8
                       </span>
                     </div>
-                    <div className="grid grid-cols-7 gap-1">
-                      {[1, 2, 3, 4, 5, 6, 7].map((sIdx) => (
+                    <div className="grid grid-cols-8 gap-1">
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((sIdx) => (
                         <span
                           key={sIdx}
                           className={cn(
@@ -913,117 +1216,274 @@ export default function ProductionView() {
                       ))}
                     </div>
                   </div>
+                )}
 
-                  {/* Vehicle & Estimated Cost Chips */}
-                  {(job.dispatch_vehicle || (Number(job.estimated_cost) || 0) > 0) && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {job.dispatch_vehicle && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-semibold text-blue-700 capitalize">
-                          <Truck className="h-3 w-3" /> {job.dispatch_vehicle}
-                        </span>
-                      )}
-                      {(Number(job.estimated_cost) || 0) > 0 && (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-700 tabular-nums">
-                          <DollarSign className="h-3 w-3" /> Est ₱{Number(job.estimated_cost).toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Technical Specs */}
-                  {job.specifications && (
-                    <p className="text-[11px] text-slate-600 line-clamp-2 bg-amber-50/50 px-2.5 py-1.5 rounded-xl border border-amber-100 leading-relaxed">
-                      📐 {job.specifications}
-                    </p>
-                  )}
-
-                  {/* Operator Avatar + Deadline + Artwork */}
-                  <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100 gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[9px] font-black text-indigo-700">
-                        {getInitials(job.assigned_operator)}
+                {/* Realistic Delivery Vehicle Badge & Estimated Cost */}
+                {(vehicleId || (Number(job.estimated_cost) || 0) > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {vehicleId && (
+                      <VehicleBadge
+                        vehicleId={vehicleId}
+                        courierName={job.sales_orders?.courier_name}
+                        compact
+                      />
+                    )}
+                    {(Number(job.estimated_cost) || 0) > 0 && (
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-700 tabular-nums">
+                        <DollarSign className="h-3 w-3" /> Est ₱{Number(job.estimated_cost).toLocaleString()}
                       </span>
-                      <span className="truncate font-semibold">
-                        {job.assigned_operator || 'Unassigned'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={cn(
-                          'flex items-center gap-1 font-semibold',
-                          overdue && !isCompletedStage ? 'text-rose-600 font-bold' : 'text-slate-500'
-                        )}
-                      >
-                        <Calendar className="h-3 w-3" />
-                        {formatDate(job.deadline)}
-                      </span>
-                      {job.artwork_url && (
-                        <a
-                          href={job.artwork_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-0.5 font-bold"
-                          title="Open Artwork Proof"
-                        >
-                          Proof <ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      )}
-                    </div>
+                    )}
                   </div>
+                )}
 
-                  {/* Clean Non-Clipping Action Footer */}
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedJob(job)
-                          setShowTicketModal(true)
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-200"
+                {/* Technical Specs */}
+                {job.specifications && !isTransitStage && (
+                  <p className="text-[11px] text-slate-600 line-clamp-2 bg-amber-50/50 px-2.5 py-1.5 rounded-xl border border-amber-100 leading-relaxed">
+                    📐 {job.specifications}
+                  </p>
+                )}
+
+                {/* Operator Avatar + Deadline + Artwork */}
+                <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100 gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[9px] font-black text-indigo-700">
+                      {getInitials(job.assigned_operator)}
+                    </span>
+                    <span className="truncate font-semibold">
+                      {job.assigned_operator || 'Unassigned'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={cn(
+                        'flex items-center gap-1 font-semibold',
+                        overdue && !isCompletedStage ? 'text-rose-600 font-bold' : 'text-slate-500'
+                      )}
+                    >
+                      <Calendar className="h-3 w-3" />
+                      {formatDate(job.deadline)}
+                    </span>
+                    {job.artwork_url && (
+                      <a
+                        href={job.artwork_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-0.5 font-bold"
+                        title="Open Artwork Proof"
                       >
-                        <FileText className="h-3 w-3" />
-                        <span>Ticket</span>
-                      </button>
-                    </div>
+                        Proof <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {prev && (
+                {/* Clean Non-Clipping Action Footer */}
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedJob(job)
+                        setShowTicketModal(true)
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-200"
+                    >
+                      <FileText className="h-3 w-3" />
+                      <span>Ticket</span>
+                    </button>
+
+                    {(canonicalStage === 'Ready' || deliveryMode) &&
+                      canonicalStage !== 'Done' &&
+                      !isTransitStage && (
                         <button
                           type="button"
-                          onClick={() => handleUpdateStage(job.id, prev)}
-                          className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
-                          title={`Move back to ${getStageLabel(prev)}`}
+                          onClick={() => setTransitTarget({ kind: 'job', job })}
+                          title="Dispatch Rider / Live Transit Tracker"
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-[#D70F64] bg-pink-50 hover:bg-pink-100 transition border border-pink-200"
                         >
-                          <ChevronLeft className="h-3.5 w-3.5" />
+                          <Truck className="h-3 w-3" />
                         </button>
                       )}
+                  </div>
 
-                      {next ? (
+                  <div className="flex items-center gap-1.5">
+                    {prev && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStage(job.id, prev)}
+                        className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
+                        title={`Move back to ${getStageLabel(prev)}`}
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+
+                    {canonicalStage === 'Ready' ? (
+                      deliveryMode ? (
                         <button
                           type="button"
-                          onClick={() => handleUpdateStage(job.id, next)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 transition shadow-2xs whitespace-nowrap"
-                          title={`Move to ${getStageLabel(next)}`}
+                          onClick={() => setTransitTarget({ kind: 'job', job })}
+                          className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#D70F64] to-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:opacity-95 transition shadow-2xs whitespace-nowrap"
+                          title="Assign rider & dispatch Out for Delivery"
                         >
-                          <span>{KANBAN_STAGES.find((s) => s.id === next)?.shortTitle || 'Next'}</span>
+                          <span>Dispatch</span>
                           <ChevronRight className="h-3.5 w-3.5" />
                         </button>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                          <Check className="h-3.5 w-3.5" /> Claimed
-                        </span>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStage(job.id, 'Done')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 transition shadow-2xs whitespace-nowrap"
+                          title="Mark Picked Up & Claimed"
+                        >
+                          <span>Claim</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      )
+                    ) : canonicalStage === 'Out_For_Delivery' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStage(job.id, 'Done')}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 transition shadow-2xs whitespace-nowrap"
+                        title="Confirm Delivered to Customer"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Delivered</span>
+                      </button>
+                    ) : next ? (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStage(job.id, next)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 transition shadow-2xs whitespace-nowrap"
+                        title={`Move to ${getStageLabel(next)}`}
+                      >
+                        <span>{KANBAN_STAGES.find((s) => s.id === next)?.shortTitle || 'Next'}</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleArchiveNow(job)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 transition"
+                        title="Move to Completed Archive immediately"
+                      >
+                        <Archive className="h-3 w-3" /> Archive
+                      </button>
+                    )}
                   </div>
                 </div>
-              )
-            })
-          ) : (
-            <div className="h-28 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/50 text-center p-4">
+              </div>
+            )
+          })}
+
+          {/* Direct Sales / POS Shipment Cards inside Lane 6 (Pending Dispatch) & Lane 7 (Out for Delivery) */}
+          {extraDirectOrders.map((order) => {
+            const isDirectTransit = order.fulfillment_status === 'out_for_delivery'
+            const customerName = order.customers?.name || order.recipient_name || 'Customer Delivery'
+            return (
+              <div
+                key={`so-${order.id}`}
+                className={cn(
+                  'rounded-2xl border bg-white p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col gap-2.5',
+                  isDirectTransit
+                    ? 'border-pink-200 border-l-4 border-l-[#D70F64]'
+                    : 'border-amber-200 border-l-4 border-l-orange-500'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-black text-indigo-700 font-mono">
+                      {order.order_number}
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-500 truncate">
+                      POS / Sales Delivery
+                    </span>
+                  </div>
+                  <Link
+                    href={`/sales?search=${encodeURIComponent(order.order_number)}`}
+                    className="text-[10px] font-bold text-indigo-600 hover:underline shrink-0"
+                  >
+                    Order ↗
+                  </Link>
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-slate-900 truncate">{customerName}</p>
+                  {order.shipping_address && (
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      📍 {order.shipping_address}
+                    </p>
+                  )}
+                </div>
+
+                {isDirectTransit ? (
+                  <DeliveryTransitTracker
+                    data={orderToDeliveryTransitData(order)}
+                    variant="mini"
+                    onOpenFullTracker={() => setTransitTarget({ kind: 'order', order })}
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <VehicleBadge
+                      vehicleId={order.dispatch_vehicle || 'motorcycle'}
+                      courierName={order.courier_name}
+                      compact
+                    />
+                    <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                      Awaiting Rider Pickup
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTransitTarget({ kind: 'order', order })}
+                    className="inline-flex items-center gap-1 rounded-lg bg-pink-50 border border-pink-200 px-2.5 py-1.5 text-[11px] font-bold text-[#D70F64] hover:bg-pink-100 transition"
+                  >
+                    <Navigation className="h-3 w-3" />
+                    <span>{isDirectTransit ? 'Live Track' : 'Dispatch Rider'}</span>
+                  </button>
+
+                  {isDirectTransit && (
+                    <button
+                      type="button"
+                      onClick={() => handleMarkDirectOrderDelivered(order)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 transition"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Delivered</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+
+          {totalCount === 0 && (
+            <div className="h-28 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/50 text-center p-3 gap-1.5">
               <span className="text-xs font-semibold text-slate-400">
-                {isDropTarget ? 'Drop ticket here' : 'Queue empty — drag ticket here'}
+                {isDropTarget
+                  ? 'Drop ticket here'
+                  : col.id === 'Done'
+                  ? 'Auto-archives 5 mins after claim'
+                  : col.id === 'Out_For_Delivery'
+                  ? 'No shipments on transit right now'
+                  : 'Queue empty — drag ticket here'}
               </span>
+              {col.id === 'Done' && archivedJobs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('table')
+                    setActiveTabStage('archived')
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 transition"
+                >
+                  <Archive className="h-3 w-3" />
+                  <span>View {archivedJobs.length} archived</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1042,11 +1502,11 @@ export default function ProductionView() {
                 Print Jobs &amp; Shop Floor
               </h1>
               <span className="rounded-full bg-indigo-100 border border-indigo-200 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
-                7-Stage Production Pipeline
+                8-Stage Shop-to-Doorstep Pipeline
               </span>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-slate-600">
-              Drag cards across lanes, jump straight to any stage, edit specs, print routing slips, void, or remove tickets.
+              Drag cards across lanes, track Out for Delivery shipments live (Foodpanda-style), auto-archive claimed orders after 5 mins, or edit/void tickets.
             </p>
           </div>
 
@@ -1105,15 +1565,20 @@ export default function ProductionView() {
         </div>
 
         {/* Metric Cards */}
-        <ProductionSummaryCards jobs={jobs} isLoading={isLoading} />
+        <ProductionSummaryCards
+          jobs={jobs}
+          inTransitOrdersCount={inTransitDirectShipments.length}
+          archivedCount={archivedJobs.length}
+          isLoading={isLoading}
+        />
 
         {/* Collapsible Shop Workload Stage Chart */}
         {showFloorStats && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between mb-3">
               <div>
-                <h3 className="text-sm font-black text-slate-900">Jobs Across the 7 Print Shop Stages</h3>
-                <p className="text-xs text-slate-500">Spot bottlenecks instantly across Intake, Pre-Press, Printing, Sewing &amp; Ready Pickup</p>
+                <h3 className="text-sm font-black text-slate-900">Jobs Across the 8 Shop &amp; Delivery Stages</h3>
+                <p className="text-xs text-slate-500">Spot bottlenecks instantly across Intake, Production, Ready Pickup, Out for Delivery &amp; Recent Claims</p>
               </div>
               <button type="button" onClick={() => setShowFloorStats(false)} className="text-xs font-bold text-slate-400 hover:text-slate-700">
                 Hide
@@ -1307,7 +1772,7 @@ export default function ProductionView() {
                   title="Collapse empty stages to focus strictly on active queues"
                 >
                   {hideEmptyCols ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                  <span>{hideEmptyCols ? 'Active Lanes' : 'All 7 Lanes'}</span>
+                  <span>{hideEmptyCols ? 'Active Lanes' : 'All 8 Lanes'}</span>
                 </button>
               )}
 
@@ -1337,13 +1802,13 @@ export default function ProductionView() {
                   )}
                 >
                   <TableIcon className="h-3.5 w-3.5" />
-                  <span>Table &amp; Voided</span>
+                  <span>Table &amp; Archive</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* 7-Stage Pipeline Stepper Strip (Quick Jump + Bottleneck Count + Voided Shortcut) */}
+          {/* 8-Stage Pipeline Stepper Strip (Quick Jump + Bottleneck Count + Archive/Voided Shortcuts) */}
           <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-1">
@@ -1362,7 +1827,9 @@ export default function ProductionView() {
                       isSelected
                         ? meta.pillActive
                         : st.count > 0
-                        ? 'border-indigo-200 bg-indigo-50/70 text-slate-800 hover:border-indigo-400'
+                        ? meta.id === 'Out_For_Delivery'
+                          ? 'border-pink-200 bg-pink-50 text-[#D70F64] hover:border-pink-400'
+                          : 'border-indigo-200 bg-indigo-50/70 text-slate-800 hover:border-indigo-400'
                         : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
                     )}
                   >
@@ -1374,6 +1841,25 @@ export default function ProductionView() {
                   </button>
                 )
               })}
+
+              {archivedJobs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('table')
+                    setActiveTabStage('archived')
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition',
+                    viewMode === 'table' && activeTabStage === 'archived'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  )}
+                >
+                  <Archive className="h-3 w-3" />
+                  <span>Archive ({archivedJobs.length})</span>
+                </button>
+              )}
 
               {cancelledCount > 0 && (
                 <button
@@ -1397,13 +1883,13 @@ export default function ProductionView() {
 
             {viewMode === 'kanban' && (
               <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">
-                4+3 Layout · Drag cards or click any stage pill
+                4+4 Shop-to-Doorstep · Claimed jobs archive after 5m
               </span>
             )}
           </div>
         </div>
 
-        {/* View Mode 1: STRUCTURED 4 + 3 TWO-ROW KANBAN BOARD (No horizontal scroll) */}
+        {/* View Mode 1: SYMMETRICAL 4 + 4 TWO-ROW KANBAN BOARD (No horizontal scroll) */}
         {viewMode === 'kanban' ? (
           hideEmptyCols ? (
             <div
@@ -1429,7 +1915,7 @@ export default function ProductionView() {
                   </div>
                   <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 tabular-nums">
                     {filteredJobs.filter((j) =>
-                      KANBAN_STAGES.slice(0, 4).some((col) => matchesStageColumn(j.stage_status, col.id))
+                      KANBAN_STAGES.slice(0, 4).some((col) => matchesStageColumn(j, col.id))
                     ).length}{' '}
                     active
                   </span>
@@ -1439,32 +1925,32 @@ export default function ProductionView() {
                 </div>
               </div>
 
-              {/* Row 2: Stages 5–7 (QC Check, Ready Pickup, Claimed) */}
+              {/* Row 2: Stages 5–8 (QC Check, Ready Pickup / Pack, Out for Delivery, Claimed) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-[10px] font-black text-white">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#D70F64] text-[10px] font-black text-white">
                       2
                     </span>
                     <h2 className="text-xs font-black uppercase tracking-wider text-slate-700">
-                      QC Check, Ready Pickup &amp; Claimed · Stages 5–7
+                      QC Check, Ready Pickup, Out for Delivery &amp; Claimed · Stages 5–8
                     </h2>
                   </div>
-                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 tabular-nums">
+                  <span className="rounded-full border border-pink-200 bg-pink-50 px-2.5 py-0.5 text-[11px] font-bold text-[#D70F64] tabular-nums">
                     {filteredJobs.filter((j) =>
-                      KANBAN_STAGES.slice(4).some((col) => matchesStageColumn(j.stage_status, col.id))
-                    ).length}{' '}
-                    in release
+                      KANBAN_STAGES.slice(4, 8).some((col) => matchesStageColumn(j, col.id))
+                    ).length + directShipmentOrders.length}{' '}
+                    in fulfillment &amp; transit
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
-                  {KANBAN_STAGES.slice(4).map((col) => renderKanbanColumn(col))}
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+                  {KANBAN_STAGES.slice(4, 8).map((col) => renderKanbanColumn(col))}
                 </div>
               </div>
             </div>
           )
         ) : (
-          /* View Mode 2: TABBED TABLE VIEW (Includes Active + Voided Tickets & Full Actions) */
+          /* View Mode 2: TABBED TABLE & ARCHIVE VIEW */
           <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
             {/* Tabs */}
             <div className="flex border-b border-slate-200 overflow-x-auto bg-slate-50/70 px-4 pt-2">
@@ -1478,10 +1964,21 @@ export default function ProductionView() {
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 )}
               >
-                Active Jobs ({jobs.filter((j) => j.stage_status !== 'Cancelled').length})
+                Active Floor (
+                {
+                  jobs.filter((j) => {
+                    const c = resolveCanonicalJobStage(j)
+                    return c !== 'Cancelled' && !(c === 'Done' && isJobArchived(j, nowMs, claimedMap))
+                  }).length
+                }
+                )
               </button>
               {KANBAN_STAGES.map((s) => {
-                const count = jobs.filter((j) => matchesStageColumn(j.stage_status, s.id)).length
+                const count = jobs.filter((j) => {
+                  const c = resolveCanonicalJobStage(j)
+                  if (s.id === 'Done' && isJobArchived(j, nowMs, claimedMap)) return false
+                  return c === s.id
+                }).length
                 return (
                   <button
                     key={s.id}
@@ -1490,7 +1987,9 @@ export default function ProductionView() {
                     className={cn(
                       'border-b-2 px-4 py-2.5 text-xs font-bold whitespace-nowrap transition',
                       activeTabStage === s.id
-                        ? 'border-indigo-600 text-indigo-700'
+                        ? s.id === 'Out_For_Delivery'
+                          ? 'border-[#D70F64] text-[#D70F64]'
+                          : 'border-indigo-600 text-indigo-700'
                         : 'border-transparent text-slate-500 hover:text-slate-800'
                     )}
                   >
@@ -1498,6 +1997,19 @@ export default function ProductionView() {
                   </button>
                 )
               })}
+              <button
+                type="button"
+                onClick={() => setActiveTabStage('archived')}
+                className={cn(
+                  'border-b-2 px-4 py-2.5 text-xs font-bold whitespace-nowrap transition inline-flex items-center gap-1',
+                  activeTabStage === 'archived'
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-emerald-600 hover:text-emerald-800'
+                )}
+              >
+                <Archive className="h-3 w-3" />
+                <span>Completed Archive ({archivedJobs.length})</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTabStage('Cancelled')}
@@ -1549,11 +2061,13 @@ export default function ProductionView() {
                       const loyaltyInfo = customer
                         ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
                         : null
-                      const isCompletedStage = job.stage_status === 'Done' || job.stage_status === 'Completed'
-                      const isVoided = job.stage_status === 'Cancelled'
+                      const canonical = resolveCanonicalJobStage(job)
+                      const isCompletedStage = canonical === 'Done'
+                      const isVoided = canonical === 'Cancelled'
+                      const archived = isCompletedStage && isJobArchived(job, nowMs, claimedMap)
 
                       return (
-                        <tr key={job.id} className={cn('hover:bg-slate-50/80 transition-colors', isVoided && 'bg-rose-50/30')}>
+                        <tr key={job.id} className={cn('hover:bg-slate-50/80 transition-colors', isVoided && 'bg-rose-50/30', archived && 'bg-emerald-50/20')}>
                           <td className="px-5 py-4">
                             <button
                               type="button"
@@ -1603,21 +2117,26 @@ export default function ProductionView() {
                           </td>
                           <td className="px-4 py-4">
                             {isVoided ? (
-                              <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold', getStageBadgeColor(job.stage_status))}>
+                              <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold', getStageBadgeColor(canonical))}>
                                 Voided
                               </span>
                             ) : (
-                              <select
-                                value={normalizeStageToCanonical(job.stage_status)}
-                                onChange={(e) => handleUpdateStage(job.id, e.target.value as JobStageStatus)}
-                                className={cn('rounded-lg border px-2 py-1 text-xs font-bold focus:outline-none', getStageBadgeColor(job.stage_status))}
-                              >
-                                {KANBAN_STAGES.map((st) => (
-                                  <option key={st.id} value={st.id}>
-                                    {st.stepNum}. {st.title}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="flex flex-col items-start gap-1">
+                                <select
+                                  value={canonical}
+                                  onChange={(e) => handleUpdateStage(job.id, e.target.value as JobStageStatus)}
+                                  className={cn('rounded-lg border px-2 py-1 text-xs font-bold focus:outline-none', getStageBadgeColor(canonical))}
+                                >
+                                  {KANBAN_STAGES.map((st) => (
+                                    <option key={st.id} value={st.id}>
+                                      {st.stepNum}. {st.title}
+                                    </option>
+                                  ))}
+                                </select>
+                                {archived && (
+                                  <span className="text-[10px] font-bold text-emerald-700">Archived</span>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="px-4 py-4 text-xs">
@@ -1637,6 +2156,16 @@ export default function ProductionView() {
                               >
                                 <FileText className="h-3 w-3" /> Ticket
                               </button>
+                              {(canonical === 'Out_For_Delivery' || isJobDeliveryOrder(job)) && !isVoided && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTransitTarget({ kind: 'job', job })}
+                                  title="Live Transit Tracker"
+                                  className="rounded-lg border border-pink-200 bg-pink-50 p-1.5 text-[#D70F64] hover:bg-pink-100 transition"
+                                >
+                                  <Navigation className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(job)}
@@ -1727,6 +2256,39 @@ export default function ProductionView() {
         onEdit={handleOpenEdit}
         onVoid={handleVoidJob}
         onDelete={handleRequestDelete}
+        onOpenTransitTracker={(job) => setTransitTarget({ kind: 'job', job })}
+      />
+
+      {/* Foodpanda-Style Live Delivery & Rider Transit Modal */}
+      <DeliveryTransitModal
+        isOpen={Boolean(transitTarget)}
+        data={
+          transitTarget?.kind === 'job'
+            ? jobToDeliveryTransitData(transitTarget.job)
+            : transitTarget?.kind === 'order'
+            ? orderToDeliveryTransitData(transitTarget.order)
+            : null
+        }
+        isUpdating={isUpdatingTransit}
+        onClose={() => setTransitTarget(null)}
+        onStartTransit={async (update) => {
+          if (!transitTarget) return
+          if (transitTarget.kind === 'job') {
+            await handleUpdateStage(transitTarget.job.id, 'Out_For_Delivery', update)
+            setTransitTarget(null)
+          } else {
+            await handleStartDirectOrderTransit(transitTarget.order, update)
+          }
+        }}
+        onMarkDelivered={async () => {
+          if (!transitTarget) return
+          if (transitTarget.kind === 'job') {
+            await handleUpdateStage(transitTarget.job.id, 'Done')
+            setTransitTarget(null)
+          } else {
+            await handleMarkDirectOrderDelivered(transitTarget.order)
+          }
+        }}
       />
 
       {/* Manager/Admin PIN Authorization Modal for Permanent Ticket Deletion */}

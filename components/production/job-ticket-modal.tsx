@@ -28,6 +28,13 @@ import { JobOrder, JobStageStatus } from '@/types/production'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { cn } from '@/lib/utils'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import DeliveryTransitTracker from '@/components/ui/delivery-transit-tracker'
+import {
+  resolveCanonicalJobStage,
+  stripTransitMarker,
+  jobToDeliveryTransitData,
+  isJobDeliveryOrder,
+} from '@/lib/production-stage-utils'
 
 interface Props {
   job: JobOrder | null
@@ -37,6 +44,7 @@ interface Props {
   onEdit?: (job: JobOrder) => void
   onVoid?: (job: JobOrder) => void
   onDelete?: (job: JobOrder) => void
+  onOpenTransitTracker?: (job: JobOrder) => void
 }
 
 const MODAL_STAGES: Array<{ id: JobStageStatus; label: string; step: number }> = [
@@ -45,13 +53,23 @@ const MODAL_STAGES: Array<{ id: JobStageStatus; label: string; step: number }> =
   { id: 'Printing', label: '3. Printing', step: 3 },
   { id: 'Finishing', label: '4. Sewing / Cut', step: 4 },
   { id: 'Quality_Check', label: '5. QC Check', step: 5 },
-  { id: 'Ready', label: '6. Ready', step: 6 },
-  { id: 'Done', label: '7. Claimed', step: 7 },
+  { id: 'Ready', label: '6. Ready Pickup', step: 6 },
+  { id: 'Out_For_Delivery', label: '7. Out for Delivery', step: 7 },
+  { id: 'Done', label: '8. Claimed', step: 8 },
 ]
 
 const PHP = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
-export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, onEdit, onVoid, onDelete }: Props) {
+export default function JobTicketModal({
+  job,
+  isOpen,
+  onClose,
+  onUpdateStage,
+  onEdit,
+  onVoid,
+  onDelete,
+  onOpenTransitTracker,
+}: Props) {
   const printRef = useRef<HTMLDivElement>(null)
 
   if (!isOpen || !job) return null
@@ -60,6 +78,9 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, on
   const salesOrder = job.sales_orders
   const overdue = job.deadline ? new Date(job.deadline) < new Date(new Date().setHours(0, 0, 0, 0)) : false
   const loyaltyInfo = customer ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type) : null
+  const canonicalStage = resolveCanonicalJobStage(job)
+  const cleanNotes = stripTransitMarker(job.notes)
+  const showTransitBanner = canonicalStage === 'Out_For_Delivery' || isJobDeliveryOrder(job)
 
   const handlePrint = () => {
     window.print()
@@ -143,12 +164,7 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, on
                 Move Stage:
               </span>
               {MODAL_STAGES.map((st) => {
-                const isActive =
-                  job.stage_status === st.id ||
-                  (st.id === 'Queued' && job.stage_status === 'Pending') ||
-                  (st.id === 'Printing' && job.stage_status === 'In_Production') ||
-                  (st.id === 'Ready' && job.stage_status === 'Ready_For_Pickup') ||
-                  (st.id === 'Done' && job.stage_status === 'Completed')
+                const isActive = canonicalStage === st.id
                 return (
                   <button
                     key={st.id}
@@ -157,7 +173,9 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, on
                     className={cn(
                       'rounded-lg px-2.5 py-1 text-[11px] font-bold transition border',
                       isActive
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        ? st.id === 'Out_For_Delivery'
+                          ? 'bg-[#D70F64] text-white border-[#D70F64] shadow-2xs'
+                          : 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                         : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700'
                     )}
                   >
@@ -301,6 +319,24 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, on
             </div>
           </div>
 
+          {/* Foodpanda-Style Live Delivery / Dispatch Tracker */}
+          {showTransitBanner && (
+            <div className="print:hidden">
+              <DeliveryTransitTracker
+                data={jobToDeliveryTransitData(job)}
+                variant="mini"
+                onOpenFullTracker={
+                  onOpenTransitTracker
+                    ? () => {
+                        onClose()
+                        onOpenTransitTracker(job)
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          )}
+
           {/* Specifications Box */}
           <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-1.5">
             <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
@@ -367,7 +403,7 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, on
                 Operator / Shop Notes
               </span>
               <p className="text-xs text-slate-700 font-medium">
-                {job.notes || 'None'}
+                {cleanNotes || 'None'}
               </p>
             </div>
           </div>

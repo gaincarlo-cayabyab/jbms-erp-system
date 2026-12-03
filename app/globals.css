@@ -180,3 +180,56 @@ body {
   scroll-padding-bottom: 280px;
 }
 
+/* ── Foodpanda-Style Live Delivery Transit Animations ── */
+@keyframes transit-glide {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-0.6deg);
+  }
+  75% {
+    transform: translateY(1px) rotate(0.6deg);
+  }
+}
+
+@keyframes road-dash-scroll {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: -32px 0;
+  }
+}
+
+@keyframes pulse-radar-ring {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.animate-transit-glide {
+  animation: transit-glide 0.9s ease-in-out infinite;
+}
+
+.animate-road-dash {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.85) 0px,
+    rgba(255, 255, 255, 0.85) 14px,
+    transparent 14px,
+    transparent 32px
+  );
+  background-size: 32px 2px;
+  animation: road-dash-scroll 0.85s linear infinite;
+}
+
+.animate-pulse-radar {
+  animation: pulse-radar-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+

@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { X, Printer, Building, User, Calendar, FileText, CheckCircle2, Clock, Edit2, Trash2, Ban, Wallet, ArrowRightLeft, Wrench, Layers, ExternalLink } from 'lucide-react'
 import { SalesOrder } from '@/types/sales'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
+import DeliveryTransitTracker, { type TransitDispatchUpdate } from '@/components/ui/delivery-transit-tracker'
+import { orderToDeliveryTransitData } from '@/lib/production-stage-utils'
 
 export interface LinkedJobSummary {
   id: string
@@ -21,6 +23,9 @@ interface OrderDetailModalProps {
   onCollectBalance?: (order: SalesOrder) => void
   onConvertToOrder?: (order: SalesOrder) => void
   onSendToProduction?: (order: SalesOrder) => void
+  onStartTransit?: (order: SalesOrder, update: TransitDispatchUpdate) => Promise<void> | void
+  onMarkDelivered?: (order: SalesOrder) => Promise<void> | void
+  isUpdatingTransit?: boolean
 }
 
 export default function OrderDetailModal({
@@ -33,6 +38,9 @@ export default function OrderDetailModal({
   onCollectBalance,
   onConvertToOrder,
   onSendToProduction,
+  onStartTransit,
+  onMarkDelivered,
+  isUpdatingTransit = false,
 }: OrderDetailModalProps) {
   if (!order) return null
 
@@ -57,7 +65,7 @@ export default function OrderDetailModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
       <div
-        className="relative my-8 w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-zinc-200 overflow-hidden"
+        className="relative my-8 w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-zinc-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -95,7 +103,7 @@ export default function OrderDetailModal({
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
           {/* Metadata Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="rounded-xl border border-zinc-100 bg-zinc-50 p-3.5">
@@ -199,47 +207,28 @@ export default function OrderDetailModal({
             </div>
           )}
 
-          {order.fulfillment_type === 'delivery' && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs space-y-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
-                Delivery & Shipment Tracking
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-slate-700">
-                <div>
-                  <span className="text-slate-500">Recipient: </span>
-                  <span className="font-semibold text-slate-900">{order.recipient_name || 'N/A'}</span>
+          {(order.fulfillment_type === 'delivery' ||
+            order.fulfillment_status === 'out_for_delivery' ||
+            order.fulfillment_status === 'pending_dispatch' ||
+            Boolean(order.dispatch_vehicle)) && (
+            <div className="space-y-2">
+              <DeliveryTransitTracker
+                data={orderToDeliveryTransitData(order, linkedJob)}
+                variant="card"
+                isUpdating={isUpdatingTransit}
+                onStartTransit={
+                  onStartTransit ? (upd) => onStartTransit(order, upd) : undefined
+                }
+                onMarkDelivered={
+                  onMarkDelivered ? () => onMarkDelivered(order) : undefined
+                }
+              />
+              {order.shipping_fee !== undefined && Number(order.shipping_fee) > 0 && (
+                <div className="flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs">
+                  <span className="font-semibold text-blue-900">Recorded Shipping / Courier Fee</span>
+                  <span className="font-bold text-blue-800">{formatCurrency(order.shipping_fee)}</span>
                 </div>
-                <div>
-                  <span className="text-slate-500">Phone: </span>
-                  <span className="font-semibold text-slate-900">{order.recipient_phone || 'N/A'}</span>
-                </div>
-                <div className="sm:col-span-2">
-                  <span className="text-slate-500">Address: </span>
-                  <span className="font-semibold text-slate-900">{order.shipping_address || 'Not specified'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Courier: </span>
-                  <span className="font-semibold text-slate-900">{order.courier_name || 'In-House'}</span>
-                </div>
-                {order.tracking_number && (
-                  <div>
-                    <span className="text-slate-500">Tracking #: </span>
-                    <span className="font-mono font-bold text-indigo-700">{order.tracking_number}</span>
-                  </div>
-                )}
-                {order.due_date && (
-                  <div>
-                    <span className="text-slate-500">Delivery Due: </span>
-                    <span className="font-semibold text-slate-900">{formatDate(order.due_date)}</span>
-                  </div>
-                )}
-                {order.shipping_fee !== undefined && Number(order.shipping_fee) > 0 && (
-                  <div>
-                    <span className="text-slate-500">Shipping Fee: </span>
-                    <span className="font-semibold text-slate-900">{formatCurrency(order.shipping_fee)}</span>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
           )}
 

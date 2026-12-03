@@ -1,32 +1,34 @@
 'use client'
 
-import { Layers, AlertTriangle, Zap, Package, CheckCircle2 } from 'lucide-react'
+import { Layers, AlertTriangle, Zap, Truck, CheckCircle2 } from 'lucide-react'
 import { JobOrder } from '@/types/production'
+import { resolveCanonicalJobStage } from '@/lib/production-stage-utils'
 import { cn } from '@/lib/utils'
 
 interface ProductionSummaryCardsProps {
   jobs: JobOrder[]
+  inTransitOrdersCount?: number
+  archivedCount?: number
   isLoading?: boolean
 }
 
 export default function ProductionSummaryCards({
   jobs,
+  inTransitOrdersCount = 0,
+  archivedCount = 0,
   isLoading = false,
 }: ProductionSummaryCardsProps) {
-  const activeJobs = jobs.filter(
-    (j) => j.stage_status !== 'Done' && j.stage_status !== 'Completed' && j.stage_status !== 'Cancelled'
-  )
+  const activeJobs = jobs.filter((j) => {
+    const stage = resolveCanonicalJobStage(j)
+    return stage !== 'Done' && stage !== 'Cancelled'
+  })
 
-  const inProductionJobs = activeJobs.filter(
-    (j) =>
-      j.stage_status === 'Printing' ||
-      j.stage_status === 'In_Production' ||
-      j.stage_status === 'Finishing'
-  )
+  const inProductionJobs = activeJobs.filter((j) => {
+    const stage = resolveCanonicalJobStage(j)
+    return stage === 'Printing' || stage === 'Finishing'
+  })
 
-  const rushJobs = activeJobs.filter(
-    (j) => j.priority === 'Rush' || j.priority === 'High'
-  )
+  const rushJobs = activeJobs.filter((j) => j.priority === 'Rush' || j.priority === 'High')
 
   const todayMidnight = new Date(new Date().setHours(0, 0, 0, 0))
   const overdueJobs = activeJobs.filter((j) => {
@@ -34,13 +36,9 @@ export default function ProductionSummaryCards({
     return new Date(j.deadline) < todayMidnight
   })
 
-  const readyJobs = jobs.filter(
-    (j) => j.stage_status === 'Ready' || j.stage_status === 'Ready_For_Pickup'
-  )
-
-  const doneJobs = jobs.filter(
-    (j) => j.stage_status === 'Done' || j.stage_status === 'Completed'
-  )
+  const readyJobs = jobs.filter((j) => resolveCanonicalJobStage(j) === 'Ready')
+  const transitJobs = jobs.filter((j) => resolveCanonicalJobStage(j) === 'Out_For_Delivery')
+  const totalInTransit = transitJobs.length + inTransitOrdersCount
 
   const cards = [
     {
@@ -71,13 +69,13 @@ export default function ProductionSummaryCards({
       valClass: overdueJobs.length > 0 ? 'text-amber-700' : 'text-teal-700',
     },
     {
-      title: 'Ready & Claimed',
-      value: `${readyJobs.length} / ${doneJobs.length}`,
-      subtitle: `${readyJobs.length} waiting pickup · ${doneJobs.length} completed`,
-      icon: readyJobs.length > 0 ? Package : CheckCircle2,
-      accentTop: 'border-t-4 border-t-violet-500',
-      iconClass: 'bg-violet-100 text-violet-700',
-      valClass: 'text-violet-900',
+      title: 'Ready & Out for Delivery',
+      value: `${readyJobs.length} / ${totalInTransit}`,
+      subtitle: `${readyJobs.length} ready pickup · ${totalInTransit} in transit · ${archivedCount} archived`,
+      icon: totalInTransit > 0 ? Truck : CheckCircle2,
+      accentTop: totalInTransit > 0 ? 'border-t-4 border-t-[#D70F64]' : 'border-t-4 border-t-violet-500',
+      iconClass: totalInTransit > 0 ? 'bg-pink-100 text-[#D70F64]' : 'bg-violet-100 text-violet-700',
+      valClass: totalInTransit > 0 ? 'text-[#D70F64]' : 'text-violet-900',
     },
   ]
 

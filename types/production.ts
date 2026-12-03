@@ -10,6 +10,7 @@ export type JobStageStatus =
   | 'Quality_Check'
   | 'Ready'
   | 'Ready_For_Pickup'
+  | 'Out_For_Delivery'
   | 'Done'
   | 'Completed'
   | 'Cancelled'
