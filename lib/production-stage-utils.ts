@@ -163,6 +163,7 @@ export function stripSystemMarkers(notes?: string | null): string {
     .replace(/\[TRANSIT_ACTIVE\]/g, '')
     .replace(/\[ROUTE:[^\]]*\]/g, '')
     .replace(/\[CUST:[^\]]*\]/g, '')
+    .replace(/\[SHIP:[^\]]*\]/g, '')
     .replace(/\n{2,}/g, '\n')
     .trim()
 }
@@ -179,10 +180,31 @@ export function withTransitMarker(notes: string | null | undefined, active: bool
   return withoutTransit ? `${withoutTransit}\n${TRANSIT_MARKER}` : TRANSIT_MARKER
 }
 
+export type OverseasTransitPhase =
+  | 'packed'
+  | 'to_airport'
+  | 'in_flight'
+  | 'dest_delivery'
+  | 'delivered'
+
+export interface JobShipmentMeta {
+  isOverseas: boolean
+  leg1Vehicle?: string | null
+  airportHub?: string | null
+  destinationCountry?: string | null
+  overseasPhase?: OverseasTransitPhase
+  intlAwb?: string | null
+  packageSpecs?: string | null
+}
+
 export interface JobCustomerMeta {
   id?: string | null
   name: string
   phone?: string | null
+}
+
+function sanitizeTagField(v?: string | null): string {
+  return (v || '').trim().replace(/[|\]]/g, '')
 }
 
 export function serializeJobNotesWithMeta(params: {
@@ -190,15 +212,16 @@ export function serializeJobNotesWithMeta(params: {
   isTransit?: boolean
   middleRoute?: JobStageStatus[] | null
   customer?: JobCustomerMeta | null
+  shipment?: JobShipmentMeta | null
 }): string | null {
   const parts: string[] = []
   const text = stripSystemMarkers(params.cleanNotes)
   if (text) parts.push(text)
 
   if (params.customer && params.customer.name.trim()) {
-    const safeId = (params.customer.id || '').replace(/[|\]]/g, '')
-    const safeName = params.customer.name.trim().replace(/[|\]]/g, '')
-    const safePhone = (params.customer.phone || '').trim().replace(/[|\]]/g, '')
+    const safeId = sanitizeTagField(params.customer.id)
+    const safeName = sanitizeTagField(params.customer.name)
+    const safePhone = sanitizeTagField(params.customer.phone)
     parts.push(`[CUST:${safeId}|${safeName}|${safePhone}]`)
   }
 
@@ -209,11 +232,64 @@ export function serializeJobNotesWithMeta(params: {
     parts.push(`[ROUTE:${validIds.length > 0 ? validIds.join(',') : 'NONE'}]`)
   }
 
+  if (params.shipment?.isOverseas) {
+    const s = params.shipment
+    parts.push(
+      `[SHIP:${sanitizeTagField(s.leg1Vehicle || 'van')}|${sanitizeTagField(
+        s.airportHub || 'NAIA / Cargo Hub'
+      )}|${sanitizeTagField(s.destinationCountry || 'Overseas')}|${sanitizeTagField(
+        s.overseasPhase || 'packed'
+      )}|${sanitizeTagField(s.intlAwb)}|${sanitizeTagField(s.packageSpecs)}]`
+    )
+  }
+
   if (params.isTransit) {
     parts.push(TRANSIT_MARKER)
   }
 
   return parts.length > 0 ? parts.join('\n') : null
+}
+
+export function extractJobShipmentMeta(notes?: string | null): JobShipmentMeta | null {
+  if (!notes) return null
+  const match = notes.match(
+    /\[SHIP:([^|\]]*)\|([^|\]]*)\|([^|\]]*)\|([^|\]]*)\|?([^|\]]*)\|?([^\]]*)\]/
+  )
+  if (!match) return null
+  const phaseRaw = (match[4] || 'packed').trim() as OverseasTransitPhase
+  const validPhases: OverseasTransitPhase[] = [
+    'packed',
+    'to_airport',
+    'in_flight',
+    'dest_delivery',
+    'delivered',
+  ]
+  return {
+    isOverseas: true,
+    leg1Vehicle: match[1]?.trim() || 'van',
+    airportHub: match[2]?.trim() || 'NAIA / Cargo Hub',
+    destinationCountry: match[3]?.trim() || 'Overseas',
+    overseasPhase: validPhases.includes(phaseRaw) ? phaseRaw : 'packed',
+    intlAwb: match[5]?.trim() || null,
+    packageSpecs: match[6]?.trim() || null,
+  }
+}
+
+export function withShipmentMeta(
+  notes: string | null | undefined,
+  shipment?: JobShipmentMeta | null
+): string | null {
+  const withoutShip = (notes || '')
+    .replace(/\[SHIP:[^\]]*\]/g, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim()
+  if (!shipment?.isOverseas) return withoutShip || null
+  const tag = `[SHIP:${sanitizeTagField(shipment.leg1Vehicle || 'van')}|${sanitizeTagField(
+    shipment.airportHub || 'NAIA / Cargo Hub'
+  )}|${sanitizeTagField(shipment.destinationCountry || 'Overseas')}|${sanitizeTagField(
+    shipment.overseasPhase || 'packed'
+  )}|${sanitizeTagField(shipment.intlAwb)}|${sanitizeTagField(shipment.packageSpecs)}]`
+  return withoutShip ? `${withoutShip}\n${tag}` : tag
 }
 
 export function extractJobCustomerMeta(notes?: string | null): JobCustomerMeta | null {
@@ -438,12 +514,34 @@ export function jobToDeliveryTransitData(
   const canonical = resolveCanonicalJobStage(job)
   const so = job.sales_orders
   const resolvedCustomer = resolveJobCustomer(job, customersById)
+  const vehicle = job.dispatch_vehicle || so?.dispatch_vehicle || 'motorcycle'
+  const parsedShip = extractJobShipmentMeta(job.notes)
+  const isVehicleIntl = vehicle === 'air_cargo' || vehicle === 'sea_cargo'
   const phase =
     canonical === 'Done'
       ? 'delivered'
       : canonical === 'Out_For_Delivery'
       ? 'out_for_delivery'
       : 'packed'
+
+  const shipment: JobShipmentMeta | null =
+    parsedShip ||
+    (isVehicleIntl
+      ? {
+          isOverseas: true,
+          leg1Vehicle: 'van',
+          airportHub: vehicle === 'sea_cargo' ? 'Manila North Harbor / 2GO' : 'NAIA Cargo Terminal',
+          destinationCountry: so?.shipping_address || 'International Destination',
+          overseasPhase:
+            canonical === 'Done'
+              ? 'delivered'
+              : canonical === 'Out_For_Delivery'
+              ? 'to_airport'
+              : 'packed',
+          intlAwb: so?.tracking_number || null,
+          packageSpecs: null,
+        }
+      : null)
 
   return {
     id: job.id,
@@ -456,12 +554,13 @@ export function jobToDeliveryTransitData(
     phone: resolvedCustomer.phone || null,
     address: so?.shipping_address || so?.customers?.address || null,
     branchLabel: job.branch_id === 'manila_branch' ? 'JAPA Manila Hub' : 'JAPA Dagupan',
-    dispatchVehicle: job.dispatch_vehicle || so?.dispatch_vehicle || 'motorcycle',
+    dispatchVehicle: vehicle,
     courierName: so?.courier_name || null,
-    trackingNumber: so?.tracking_number || null,
+    trackingNumber: so?.tracking_number || shipment?.intlAwb || null,
     shippingFee: so?.shipping_fee ?? null,
     dueDate: job.deadline || so?.due_date || null,
     phase,
+    shipment,
   }
 }
 
@@ -470,6 +569,8 @@ export function orderToDeliveryTransitData(
   linkedJob?: { job_number: string; stage_status?: string } | null
 ): DeliveryTransitData {
   const status = order.fulfillment_status
+  const vehicle = order.dispatch_vehicle || 'motorcycle'
+  const isVehicleIntl = vehicle === 'air_cargo' || vehicle === 'sea_cargo'
   const phase =
     status === 'delivered' || status === 'picked_up' || order.order_status === 'Delivered'
       ? 'delivered'
@@ -487,12 +588,27 @@ export function orderToDeliveryTransitData(
     branchLabel: order.branch?.toLowerCase().includes('manila')
       ? 'JAPA Manila Hub'
       : 'JAPA Dagupan',
-    dispatchVehicle: order.dispatch_vehicle || 'motorcycle',
+    dispatchVehicle: vehicle,
     courierName: order.courier_name || null,
     trackingNumber: order.tracking_number || null,
     shippingFee: order.shipping_fee ?? null,
     dueDate: order.due_date || order.pickup_date || null,
     phase,
+    shipment: isVehicleIntl
+      ? {
+          isOverseas: true,
+          leg1Vehicle: 'van',
+          airportHub: vehicle === 'sea_cargo' ? 'Manila North Harbor / 2GO' : 'NAIA Cargo Terminal',
+          destinationCountry: order.shipping_address || 'International Destination',
+          overseasPhase:
+            phase === 'delivered'
+              ? 'delivered'
+              : phase === 'out_for_delivery'
+              ? 'to_airport'
+              : 'packed',
+          intlAwb: order.tracking_number || null,
+        }
+      : null,
   }
 }
 
@@ -504,10 +620,28 @@ export async function persistJobAndOrderStage(params: {
   const { job, nextStage, dispatchUpdate } = params
   const supabase = createClient()
 
-  // Persist 'Out_For_Delivery' via 'Ready' + [TRANSIT_ACTIVE] marker while preserving [CUST:...] & [ROUTE:...] tags
+  // Persist 'Out_For_Delivery' via 'Ready' + [TRANSIT_ACTIVE] marker while preserving [CUST:...] [ROUTE:...] [SHIP:...]
   const isTransit = nextStage === 'Out_For_Delivery'
   const dbStage: JobStageStatus = isTransit ? 'Ready' : nextStage
-  const nextNotes = withTransitMarker(job.notes, isTransit)
+  let nextNotes = withTransitMarker(job.notes, isTransit)
+  const existingShip = extractJobShipmentMeta(nextNotes)
+  const updatedShip = dispatchUpdate?.shipment ?? (
+    existingShip
+      ? {
+          ...existingShip,
+          overseasPhase:
+            nextStage === 'Done' || nextStage === 'Completed'
+              ? 'delivered'
+              : nextStage === 'Out_For_Delivery' && existingShip.overseasPhase === 'packed'
+              ? 'to_airport'
+              : existingShip.overseasPhase,
+        }
+      : null
+  )
+  if (dispatchUpdate?.shipment !== undefined || existingShip) {
+    nextNotes = withShipmentMeta(nextNotes, updatedShip)
+  }
+
   const nextVehicle = dispatchUpdate?.dispatchVehicle || job.dispatch_vehicle || null
 
   const jobPatch: Record<string, unknown> = {

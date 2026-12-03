@@ -3,7 +3,15 @@
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type DispatchVehicleId = 'motorcycle' | 'car' | 'van' | 'truck' | 'bus' | 'courier'
+export type DispatchVehicleId =
+  | 'motorcycle'
+  | 'car'
+  | 'van'
+  | 'truck'
+  | 'bus'
+  | 'courier'
+  | 'air_cargo'
+  | 'sea_cargo'
 
 export interface DispatchVehicleOption {
   id: DispatchVehicleId
@@ -90,6 +98,30 @@ export const DISPATCH_VEHICLES: DispatchVehicleOption[] = [
     activeCardClass: 'bg-emerald-50/90 border-emerald-500 text-emerald-950 ring-2 ring-emerald-400/40 shadow-sm',
     activeStageClass: 'bg-gradient-to-b from-emerald-100 to-teal-100/80 border-emerald-400 shadow-inner',
     defaultCourier: 'J&T Express',
+  },
+  {
+    id: 'air_cargo',
+    label: 'Air Freight (Intl)',
+    shortLabel: 'Air / Plane',
+    examples: 'DHL · FedEx · LBC Air · PAL Cargo',
+    badgeClass: 'bg-sky-50 text-indigo-800 border-indigo-300',
+    idleCardClass: 'border-indigo-200/90 bg-white text-indigo-950 hover:bg-sky-50/60 hover:border-indigo-300',
+    idleStageClass: 'bg-gradient-to-b from-sky-50 to-indigo-50/80 border-indigo-200/80',
+    activeCardClass: 'bg-sky-50/90 border-indigo-500 text-indigo-950 ring-2 ring-indigo-400/40 shadow-sm',
+    activeStageClass: 'bg-gradient-to-b from-sky-100 to-indigo-100/80 border-indigo-400 shadow-inner',
+    defaultCourier: 'DHL Express Air',
+  },
+  {
+    id: 'sea_cargo',
+    label: 'Sea Cargo (Intl / Island)',
+    shortLabel: 'Sea Cargo',
+    examples: 'Balikbayan Box · 2GO Sea · Ocean Freight',
+    badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-300',
+    idleCardClass: 'border-cyan-200/90 bg-white text-cyan-950 hover:bg-cyan-50/50 hover:border-cyan-300',
+    idleStageClass: 'bg-gradient-to-b from-cyan-50 to-teal-50/70 border-cyan-200/80',
+    activeCardClass: 'bg-cyan-50/90 border-cyan-500 text-cyan-950 ring-2 ring-cyan-400/40 shadow-sm',
+    activeStageClass: 'bg-gradient-to-b from-cyan-100 to-teal-100/80 border-cyan-400 shadow-inner',
+    defaultCourier: '2GO / Balikbayan Sea Cargo',
   },
 ]
 
@@ -288,6 +320,57 @@ export function VehicleSvgIcon({
         </svg>
       )
 
+    case 'air_cargo':
+      return (
+        <svg viewBox="0 0 80 48" preserveAspectRatio="xMidYMid meet" fill="none" className={className} aria-hidden="true">
+          {/* Sky contrails */}
+          <line x1="4" y1="22" x2="18" y2="22" stroke="#38BDF8" strokeWidth="1.6" strokeLinecap="round" opacity="0.65" />
+          <line x1="8" y1="27" x2="21" y2="27" stroke="#818CF8" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+          {/* Rear Wing */}
+          <path d="M23 18L14 9H21L33 18H23Z" fill="#6366F1" stroke="#4338CA" strokeWidth="1.1" strokeLinejoin="round" />
+          {/* Vertical Tail Fin */}
+          <path d="M16 19L10 9H17L24 19H16Z" fill="#4F46E5" stroke="#3730A3" strokeWidth="1.2" strokeLinejoin="round" />
+          {/* Fuselage */}
+          <path d="M14 23C14 20.5 17 18.5 22 18.5H56C63 18.5 70 21.5 73 24.5C70 27.5 63 29 56 29H23C17 29 14 26.5 14 23Z" fill="#F8FAFC" stroke="#4F46E5" strokeWidth="1.4" strokeLinejoin="round" />
+          {/* Blue Express Livery Stripe */}
+          <path d="M16 24.5H68.5C67 26.3 63 27.2 57 27.2H22C18.5 27.2 16.5 26 16 24.5Z" fill="#0EA5E9" />
+          {/* Cockpit Glass */}
+          <path d="M58 20C62 20 65.5 21 67.5 22.8H59.5C58.5 22.8 58 22 58 21V20Z" fill="#BAE6FD" stroke="#0284C7" strokeWidth="1" />
+          {/* Cabin Portholes */}
+          {[29, 34, 39, 44, 49, 54].map((x) => (
+            <circle key={x} cx={x} cy="22.3" r="1.2" fill="#38BDF8" />
+          ))}
+          {/* Main Foreground Swept Wing & Jet Turbine */}
+          <path d="M36 25.5L26 39H33.5L47 26.5H36Z" fill="#38BDF8" stroke="#0284C7" strokeWidth="1.2" strokeLinejoin="round" />
+          <rect x="33" y="30" width="9" height="4.2" rx="2" fill="#334155" stroke="#1E293B" strokeWidth="1" />
+          <circle cx="42" cy="32.1" r="1.8" fill="#94A3B8" />
+        </svg>
+      )
+
+    case 'sea_cargo':
+      return (
+        <svg viewBox="0 0 80 48" preserveAspectRatio="xMidYMid meet" fill="none" className={className} aria-hidden="true">
+          {/* Ocean Waves */}
+          <path d="M6 40C10 38 14 38 18 40C22 42 26 42 30 40C34 38 38 38 42 40C46 42 50 42 54 40C58 38 62 38 66 40C70 42 74 41 76 39" stroke="#06B6D4" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
+          {/* Stacked Shipping Containers */}
+          <rect x="18" y="18" width="12" height="7" rx="1" fill="#F97316" stroke="#C2410C" strokeWidth="1" />
+          <rect x="31" y="18" width="12" height="7" rx="1" fill="#3B82F6" stroke="#1D4ED8" strokeWidth="1" />
+          <rect x="44" y="18" width="12" height="7" rx="1" fill="#10B981" stroke="#047857" strokeWidth="1" />
+          <rect x="24" y="11" width="12" height="7" rx="1" fill="#EC4899" stroke="#BE185D" strokeWidth="1" />
+          <rect x="37" y="11" width="12" height="7" rx="1" fill="#8B5CF6" stroke="#6D28D9" strokeWidth="1" />
+          {/* Bridge Superstructure */}
+          <path d="M11 10H18V25H11V10Z" fill="#F8FAFC" stroke="#475569" strokeWidth="1.2" />
+          <rect x="13" y="12.5" width="4" height="2.2" rx="0.5" fill="#38BDF8" />
+          <rect x="12.5" y="6" width="3" height="4" rx="0.7" fill="#EF4444" />
+          {/* Steel Vessel Hull */}
+          <path d="M7 25H71L64 37.5H13L7 25Z" fill="#0F172A" stroke="#334155" strokeWidth="1.3" strokeLinejoin="round" />
+          <path d="M10.5 32.5H66.5L64 37.5H13L10.5 32.5Z" fill="#E11D48" />
+          {/* Bow Crest & Portholes */}
+          <circle cx="59" cy="28.5" r="1.3" fill="#BAE6FD" />
+          <circle cx="54" cy="28.5" r="1.3" fill="#BAE6FD" />
+        </svg>
+      )
+
     default:
       // Realistic 3D Isometric Express Shipping Parcel (J&T / LBC)
       return (
@@ -365,7 +448,7 @@ export default function ShippingVehiclePicker({
           {label}
         </p>
       )}
-      <div className={cn('grid gap-2.5', compact ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3')}>
+      <div className={cn('grid gap-2', compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4')}>
         {DISPATCH_VEHICLES.map((opt) => {
           const isSelected = value === opt.id
           return (

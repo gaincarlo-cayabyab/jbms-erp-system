@@ -36,6 +36,7 @@ import {
   isJobDeliveryOrder,
   resolveJobCustomer,
   getJobPipelineStages,
+  extractJobShipmentMeta,
 } from '@/lib/production-stage-utils'
 
 interface Props {
@@ -91,6 +92,7 @@ export default function JobTicketModal({
   const cleanNotes = stripSystemMarkers(job.notes)
   const isDelivery = isJobDeliveryOrder(job)
   const pipelineStages = getJobPipelineStages(job)
+  const shipmentMeta = extractJobShipmentMeta(job.notes)
   const showTransitBanner = canonicalStage === 'Out_For_Delivery' || isDelivery
 
   const handlePrint = () => {
@@ -364,6 +366,23 @@ export default function JobTicketModal({
                     : undefined
                 }
               />
+            </div>
+          )}
+
+          {/* Printed Overseas 2-Way Route Details (visible on printed slip & modal) */}
+          {shipmentMeta?.isOverseas && (
+            <div className="rounded-2xl border border-sky-200 bg-sky-50/50 p-3.5 text-xs space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 block">
+                Overseas 2-Way Shipping Route
+              </span>
+              <p className="font-semibold text-slate-800">
+                Leg 1: {shipmentMeta.leg1Vehicle?.toUpperCase() || 'VAN'} → {shipmentMeta.airportHub || 'Airport / Port'} · Leg 2: {job.dispatch_vehicle === 'sea_cargo' ? 'Sea Vessel' : 'Air Freight'} → {shipmentMeta.destinationCountry || 'Destination'}
+              </p>
+              {(shipmentMeta.intlAwb || shipmentMeta.packageSpecs) && (
+                <p className="text-[11px] text-slate-600 font-mono">
+                  {shipmentMeta.intlAwb ? `AWB: ${shipmentMeta.intlAwb}` : ''}{shipmentMeta.intlAwb && shipmentMeta.packageSpecs ? ' · ' : ''}{shipmentMeta.packageSpecs || ''}
+                </p>
+              )}
             </div>
           )}
 

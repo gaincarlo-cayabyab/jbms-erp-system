@@ -42,6 +42,8 @@ import {
   getJobNextStage,
   getJobPrevStage,
   resolveJobCustomer,
+  extractJobShipmentMeta,
+  withShipmentMeta,
 } from '@/lib/production-stage-utils'
 import { soundEffects } from '@/lib/sound-effects'
 import { cn } from '@/lib/utils'
@@ -102,111 +104,111 @@ const KANBAN_STAGES: Array<{
   dotColor: string
   barHex: string
 }> = [
-  {
-    id: 'Queued',
-    stepNum: 1,
-    title: 'Queued',
-    shortTitle: 'Queued',
-    emoji: '📋',
-    color: 'border-slate-200 bg-slate-50/70',
-    topBand: 'border-t-4 border-t-slate-500',
-    badgeBg: 'bg-slate-200 text-slate-800',
-    pillActive: 'bg-slate-700 text-white border-slate-700',
-    dotColor: 'bg-slate-500',
-    barHex: '#64748B',
-  },
-  {
-    id: 'Pre_Press',
-    stepNum: 2,
-    title: 'Pre-Press / Film',
-    shortTitle: 'Pre-Press',
-    emoji: '🎨',
-    color: 'border-amber-200 bg-amber-50/40',
-    topBand: 'border-t-4 border-t-amber-500',
-    badgeBg: 'bg-amber-100 text-amber-800',
-    pillActive: 'bg-amber-500 text-white border-amber-500',
-    dotColor: 'bg-amber-500',
-    barHex: '#F59E0B',
-  },
-  {
-    id: 'Printing',
-    stepNum: 3,
-    title: 'Printing',
-    shortTitle: 'Printing',
-    emoji: '🖨️',
-    color: 'border-blue-200 bg-blue-50/40',
-    topBand: 'border-t-4 border-t-blue-600',
-    badgeBg: 'bg-blue-100 text-blue-800',
-    pillActive: 'bg-blue-600 text-white border-blue-600',
-    dotColor: 'bg-blue-600',
-    barHex: '#2563EB',
-  },
-  {
-    id: 'Finishing',
-    stepNum: 4,
-    title: 'Sewing / Cut',
-    shortTitle: 'Sewing / Cut',
-    emoji: '✂️',
-    color: 'border-purple-200 bg-purple-50/40',
-    topBand: 'border-t-4 border-t-purple-600',
-    badgeBg: 'bg-purple-100 text-purple-800',
-    pillActive: 'bg-purple-600 text-white border-purple-600',
-    dotColor: 'bg-purple-600',
-    barHex: '#7C3AED',
-  },
-  {
-    id: 'Quality_Check',
-    stepNum: 5,
-    title: 'QC Check',
-    shortTitle: 'QC Check',
-    emoji: '🔍',
-    color: 'border-teal-200 bg-teal-50/40',
-    topBand: 'border-t-4 border-t-teal-600',
-    badgeBg: 'bg-teal-100 text-teal-800',
-    pillActive: 'bg-teal-600 text-white border-teal-600',
-    dotColor: 'bg-teal-600',
-    barHex: '#0D9488',
-  },
-  {
-    id: 'Ready',
-    stepNum: 6,
-    title: 'Ready Pickup / Pack',
-    shortTitle: 'Ready Pack',
-    emoji: '📦',
-    color: 'border-orange-200 bg-orange-50/40',
-    topBand: 'border-t-4 border-t-orange-500',
-    badgeBg: 'bg-orange-100 text-orange-800',
-    pillActive: 'bg-orange-500 text-white border-orange-500',
-    dotColor: 'bg-orange-500',
-    barHex: '#F97316',
-  },
-  {
-    id: 'Out_For_Delivery',
-    stepNum: 7,
-    title: 'Out for Delivery',
-    shortTitle: 'On Transit',
-    emoji: '🛵',
-    color: 'border-pink-200 bg-pink-50/35',
-    topBand: 'border-t-4 border-t-[#D70F64]',
-    badgeBg: 'bg-pink-100 text-[#D70F64]',
-    pillActive: 'bg-[#D70F64] text-white border-[#D70F64]',
-    dotColor: 'bg-[#D70F64]',
-    barHex: '#D70F64',
-  },
-  {
-    id: 'Done',
-    stepNum: 8,
-    title: 'Claimed / Delivered',
-    shortTitle: 'Claimed',
-    emoji: '✅',
-    color: 'border-emerald-200 bg-emerald-50/40',
-    topBand: 'border-t-4 border-t-emerald-600',
-    badgeBg: 'bg-emerald-100 text-emerald-800',
-    pillActive: 'bg-emerald-600 text-white border-emerald-600',
-    dotColor: 'bg-emerald-600',
-    barHex: '#059669',
-  },
-]
+    {
+      id: 'Queued',
+      stepNum: 1,
+      title: 'Queued',
+      shortTitle: 'Queued',
+      emoji: '📋',
+      color: 'border-slate-200 bg-slate-50/70',
+      topBand: 'border-t-4 border-t-slate-500',
+      badgeBg: 'bg-slate-200 text-slate-800',
+      pillActive: 'bg-slate-700 text-white border-slate-700',
+      dotColor: 'bg-slate-500',
+      barHex: '#64748B',
+    },
+    {
+      id: 'Pre_Press',
+      stepNum: 2,
+      title: 'Pre-Press / Film',
+      shortTitle: 'Pre-Press',
+      emoji: '🎨',
+      color: 'border-amber-200 bg-amber-50/40',
+      topBand: 'border-t-4 border-t-amber-500',
+      badgeBg: 'bg-amber-100 text-amber-800',
+      pillActive: 'bg-amber-500 text-white border-amber-500',
+      dotColor: 'bg-amber-500',
+      barHex: '#F59E0B',
+    },
+    {
+      id: 'Printing',
+      stepNum: 3,
+      title: 'Printing',
+      shortTitle: 'Printing',
+      emoji: '🖨️',
+      color: 'border-blue-200 bg-blue-50/40',
+      topBand: 'border-t-4 border-t-blue-600',
+      badgeBg: 'bg-blue-100 text-blue-800',
+      pillActive: 'bg-blue-600 text-white border-blue-600',
+      dotColor: 'bg-blue-600',
+      barHex: '#2563EB',
+    },
+    {
+      id: 'Finishing',
+      stepNum: 4,
+      title: 'Sewing / Cut',
+      shortTitle: 'Sewing / Cut',
+      emoji: '✂️',
+      color: 'border-purple-200 bg-purple-50/40',
+      topBand: 'border-t-4 border-t-purple-600',
+      badgeBg: 'bg-purple-100 text-purple-800',
+      pillActive: 'bg-purple-600 text-white border-purple-600',
+      dotColor: 'bg-purple-600',
+      barHex: '#7C3AED',
+    },
+    {
+      id: 'Quality_Check',
+      stepNum: 5,
+      title: 'QC Check',
+      shortTitle: 'QC Check',
+      emoji: '🔍',
+      color: 'border-teal-200 bg-teal-50/40',
+      topBand: 'border-t-4 border-t-teal-600',
+      badgeBg: 'bg-teal-100 text-teal-800',
+      pillActive: 'bg-teal-600 text-white border-teal-600',
+      dotColor: 'bg-teal-600',
+      barHex: '#0D9488',
+    },
+    {
+      id: 'Ready',
+      stepNum: 6,
+      title: 'Ready Pickup / Pack',
+      shortTitle: 'Ready Pack',
+      emoji: '📦',
+      color: 'border-orange-200 bg-orange-50/40',
+      topBand: 'border-t-4 border-t-orange-500',
+      badgeBg: 'bg-orange-100 text-orange-800',
+      pillActive: 'bg-orange-500 text-white border-orange-500',
+      dotColor: 'bg-orange-500',
+      barHex: '#F97316',
+    },
+    {
+      id: 'Out_For_Delivery',
+      stepNum: 7,
+      title: 'Out for Delivery',
+      shortTitle: 'On Transit',
+      emoji: '🛵',
+      color: 'border-pink-200 bg-pink-50/35',
+      topBand: 'border-t-4 border-t-[#D70F64]',
+      badgeBg: 'bg-pink-100 text-[#D70F64]',
+      pillActive: 'bg-[#D70F64] text-white border-[#D70F64]',
+      dotColor: 'bg-[#D70F64]',
+      barHex: '#D70F64',
+    },
+    {
+      id: 'Done',
+      stepNum: 8,
+      title: 'Claimed / Delivered',
+      shortTitle: 'Claimed',
+      emoji: '✅',
+      color: 'border-emerald-200 bg-emerald-50/40',
+      topBand: 'border-t-4 border-t-emerald-600',
+      badgeBg: 'bg-emerald-100 text-emerald-800',
+      pillActive: 'bg-emerald-600 text-white border-emerald-600',
+      dotColor: 'bg-emerald-600',
+      barHex: '#059669',
+    },
+  ]
 
 function matchesStageColumn(job: JobOrder, colId: JobStageStatus): boolean {
   return resolveCanonicalJobStage(job) === colId
@@ -431,7 +433,25 @@ export default function ProductionView() {
     if (dispatchUpdate) setIsUpdatingTransit(true)
 
     const isTransit = nextStage === 'Out_For_Delivery'
-    const nextNotes = withTransitMarker(targetJob.notes, isTransit)
+    let nextNotes = withTransitMarker(targetJob.notes, isTransit)
+    const existingShip = extractJobShipmentMeta(nextNotes)
+    const updatedShip =
+      dispatchUpdate?.shipment !== undefined
+        ? dispatchUpdate.shipment
+        : existingShip
+        ? {
+            ...existingShip,
+            overseasPhase:
+              nextStage === 'Done' || nextStage === 'Completed'
+                ? ('delivered' as const)
+                : nextStage === 'Out_For_Delivery' && existingShip.overseasPhase === 'packed'
+                ? ('to_airport' as const)
+                : existingShip.overseasPhase,
+          }
+        : null
+    if (dispatchUpdate?.shipment !== undefined || existingShip) {
+      nextNotes = withShipmentMeta(nextNotes, updatedShip)
+    }
     const nextDbStage: JobStageStatus = isTransit ? 'Ready' : nextStage
 
     if (nextStage === 'Done' || nextStage === 'Completed') {
@@ -447,25 +467,25 @@ export default function ProductionView() {
       dispatch_vehicle: dispatchUpdate?.dispatchVehicle || targetJob.dispatch_vehicle,
       sales_orders: targetJob.sales_orders
         ? {
-            ...targetJob.sales_orders,
-            dispatch_vehicle: dispatchUpdate?.dispatchVehicle || targetJob.sales_orders.dispatch_vehicle,
-            courier_name:
-              dispatchUpdate?.courierName !== undefined
-                ? dispatchUpdate.courierName
-                : targetJob.sales_orders.courier_name,
-            tracking_number:
-              dispatchUpdate?.trackingNumber !== undefined
-                ? dispatchUpdate.trackingNumber
-                : targetJob.sales_orders.tracking_number,
-            fulfillment_status:
-              nextStage === 'Out_For_Delivery'
-                ? ('out_for_delivery' as const)
-                : nextStage === 'Done'
+          ...targetJob.sales_orders,
+          dispatch_vehicle: dispatchUpdate?.dispatchVehicle || targetJob.sales_orders.dispatch_vehicle,
+          courier_name:
+            dispatchUpdate?.courierName !== undefined
+              ? dispatchUpdate.courierName
+              : targetJob.sales_orders.courier_name,
+          tracking_number:
+            dispatchUpdate?.trackingNumber !== undefined
+              ? dispatchUpdate.trackingNumber
+              : targetJob.sales_orders.tracking_number,
+          fulfillment_status:
+            nextStage === 'Out_For_Delivery'
+              ? ('out_for_delivery' as const)
+              : nextStage === 'Done'
                 ? isJobDeliveryOrder(targetJob)
                   ? ('delivered' as const)
                   : ('handed_over' as const)
                 : targetJob.sales_orders.fulfillment_status,
-          }
+        }
         : targetJob.sales_orders,
     }
 
@@ -489,7 +509,7 @@ export default function ProductionView() {
 
     const prevTask = jobSaveQueueRef.current.get(jobId) || Promise.resolve()
     const nextTask = prevTask
-      .catch(() => {})
+      .catch(() => { })
       .then(async () => {
         lastLocalMutationRef.current = Date.now()
         await persistJobAndOrderStage({ job: targetJob, nextStage, dispatchUpdate })
@@ -1000,8 +1020,8 @@ export default function ProductionView() {
       col.id === 'Ready'
         ? pendingDirectShipments
         : col.id === 'Out_For_Delivery'
-        ? inTransitDirectShipments
-        : []
+          ? inTransitDirectShipments
+          : []
     const totalCount = colJobs.length + extraDirectOrders.length
     const isDropTarget = dragOverStage === col.id
     const isHighlighted = highlightedStage === col.id
@@ -1079,8 +1099,8 @@ export default function ProductionView() {
                   {col.id === 'Out_For_Delivery'
                     ? 'Stage 7 · Delivery Only'
                     : col.id === 'Ready'
-                    ? 'Stage 6 · Pickup / Pack'
-                    : `Stage ${col.stepNum} of 8`}
+                      ? 'Stage 6 · Pickup / Pack'
+                      : `Stage ${col.stepNum} of 8`}
                 </span>
               )}
             </div>
@@ -1118,9 +1138,9 @@ export default function ProductionView() {
             const loyaltyInfo =
               resolvedCustomer.loyalty_tier || resolvedCustomer.customer_type
                 ? getLoyaltyBadge(
-                    resolvedCustomer.loyalty_tier as any,
-                    resolvedCustomer.customer_type as any
-                  )
+                  resolvedCustomer.loyalty_tier as any,
+                  resolvedCustomer.customer_type as any
+                )
                 : null
             const canonicalStage = resolveCanonicalJobStage(job)
             const isCompletedStage = canonicalStage === 'Done'
@@ -1128,6 +1148,7 @@ export default function ProductionView() {
             const isDragging = draggedJobId === job.id
             const deliveryMode = isJobDeliveryOrder(job)
             const vehicleId = job.dispatch_vehicle || job.sales_orders?.dispatch_vehicle
+            const shipmentMeta = extractJobShipmentMeta(job.notes)
 
             const progressSteps = getJobPipelineStages(job)
             const currentStageIdx = progressSteps.indexOf(canonicalStage)
@@ -1136,12 +1157,12 @@ export default function ProductionView() {
             const leftAccent = isTransitStage
               ? 'border-l-4 border-l-[#D70F64]'
               : overdue && !isCompletedStage
-              ? 'border-l-4 border-l-rose-500'
-              : job.priority === 'Rush'
-              ? 'border-l-4 border-l-rose-500'
-              : job.priority === 'High'
-              ? 'border-l-4 border-l-amber-500'
-              : 'border-l-4 border-l-indigo-500'
+                ? 'border-l-4 border-l-rose-500'
+                : job.priority === 'Rush'
+                  ? 'border-l-4 border-l-rose-500'
+                  : job.priority === 'High'
+                    ? 'border-l-4 border-l-amber-500'
+                    : 'border-l-4 border-l-indigo-500'
 
             if (useSlimCards) {
               return (
@@ -1214,8 +1235,14 @@ export default function ProductionView() {
                     <div className="flex items-center justify-between gap-1.5 rounded-lg border border-pink-200 bg-pink-50/70 px-2 py-1 text-[10px]">
                       <span className="inline-flex items-center gap-1 font-bold text-[#D70F64] truncate">
                         <span className="h-1.5 w-1.5 rounded-full bg-[#D70F64] shrink-0" />
-                        <span>En Route</span>
-                        {job.sales_orders?.shipping_address && (
+                        <span>
+                          {shipmentMeta?.isOverseas
+                            ? shipmentMeta.overseasPhase === 'in_flight'
+                              ? `${vehicleId === 'sea_cargo' ? '🚢 Sea' : '✈️ Plane'} → ${shipmentMeta.destinationCountry || 'Dest'}`
+                              : `🚐 → ${shipmentMeta.airportHub || 'Airport'}`
+                            : 'En Route'}
+                        </span>
+                        {!shipmentMeta?.isOverseas && job.sales_orders?.shipping_address && (
                           <span className="font-normal text-slate-600 truncate">
                             · {job.sales_orders.shipping_address}
                           </span>
@@ -1226,7 +1253,7 @@ export default function ProductionView() {
                         onClick={() => setTransitTarget({ kind: 'job', job })}
                         className="shrink-0 rounded bg-white border border-pink-200 px-1.5 py-0.5 text-[9px] font-bold text-[#D70F64] hover:bg-pink-100"
                       >
-                        Track
+                        {shipmentMeta?.isOverseas ? 'Legs' : 'Track'}
                       </button>
                     </div>
                   ) : (
@@ -1833,10 +1860,10 @@ export default function ProductionView() {
                 {isDropTarget
                   ? 'Drop ticket here'
                   : col.id === 'Done'
-                  ? 'Archives 5m after claim'
-                  : col.id === 'Out_For_Delivery'
-                  ? 'No active transit'
-                  : 'Empty — drag ticket'}
+                    ? 'Archives 5m after claim'
+                    : col.id === 'Out_For_Delivery'
+                      ? 'No active transit'
+                      : 'Empty — drag ticket'}
               </span>
               {col.id === 'Done' && archivedJobs.length > 0 && (
                 <button
@@ -2321,10 +2348,10 @@ export default function ProductionView() {
                       isSelected
                         ? meta.pillActive
                         : st.count > 0
-                        ? meta.id === 'Out_For_Delivery'
-                          ? 'border-pink-200 bg-pink-50 text-[#D70F64] hover:border-pink-400'
-                          : 'border-indigo-200 bg-indigo-50/70 text-slate-800 hover:border-indigo-400'
-                        : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                          ? meta.id === 'Out_For_Delivery'
+                            ? 'border-pink-200 bg-pink-50 text-[#D70F64] hover:border-pink-400'
+                            : 'border-indigo-200 bg-indigo-50/70 text-slate-800 hover:border-indigo-400'
+                          : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
                     )}
                   >
                     <span className={cn('h-2 w-2 rounded-full', isSelected ? 'bg-white' : meta.dotColor)} />
@@ -2392,8 +2419,8 @@ export default function ProductionView() {
                 visibleKanbanStages.length <= 2
                   ? 'xl:grid-cols-2'
                   : visibleKanbanStages.length === 3
-                  ? 'xl:grid-cols-3'
-                  : 'xl:grid-cols-4'
+                    ? 'xl:grid-cols-3'
+                    : 'xl:grid-cols-4'
               )}
             >
               {visibleKanbanStages.map((col) => renderKanbanColumn(col))}
@@ -2625,9 +2652,9 @@ export default function ProductionView() {
                       const loyaltyInfo =
                         resolvedCustomer.loyalty_tier || resolvedCustomer.customer_type
                           ? getLoyaltyBadge(
-                              resolvedCustomer.loyalty_tier as any,
-                              resolvedCustomer.customer_type as any
-                            )
+                            resolvedCustomer.loyalty_tier as any,
+                            resolvedCustomer.customer_type as any
+                          )
                           : null
                       const canonical = resolveCanonicalJobStage(job)
                       const isCompletedStage = canonical === 'Done'
@@ -2834,8 +2861,8 @@ export default function ProductionView() {
           transitTarget?.kind === 'job'
             ? jobToDeliveryTransitData(transitTarget.job)
             : transitTarget?.kind === 'order'
-            ? orderToDeliveryTransitData(transitTarget.order)
-            : null
+              ? orderToDeliveryTransitData(transitTarget.order)
+              : null
         }
         isUpdating={isUpdatingTransit}
         onClose={() => setTransitTarget(null)}

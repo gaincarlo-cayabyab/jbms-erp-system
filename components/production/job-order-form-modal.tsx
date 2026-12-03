@@ -33,6 +33,9 @@ import {
   Palette,
   Users,
   Receipt,
+  Globe,
+  Plane,
+  Ship,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -49,6 +52,7 @@ import {
   serializeJobNotesWithMeta,
   extractJobCustomerMeta,
   extractJobMiddleRoute,
+  extractJobShipmentMeta,
   resolveCanonicalJobStage,
   isJobDeliveryOrder,
 } from '@/lib/production-stage-utils'
@@ -458,8 +462,13 @@ function JobOrderModalInner({
 
   const [deadline, setDeadline] = useState('')
   const [stageStatus, setStageStatus] = useState<JobStageStatus>('Queued')
-  const [releaseMode, setReleaseMode] = useState<'pickup' | 'delivery'>('pickup')
+  const [releaseMode, setReleaseMode] = useState<'pickup' | 'delivery' | 'overseas'>('pickup')
   const [dispatchVehicle, setDispatchVehicle] = useState<string>('motorcycle')
+  const [leg1Vehicle, setLeg1Vehicle] = useState<string>('van')
+  const [airportHub, setAirportHub] = useState<string>('NAIA Cargo T3')
+  const [destinationCountry, setDestinationCountry] = useState<string>('')
+  const [intlAwb, setIntlAwb] = useState<string>('')
+  const [packageSpecs, setPackageSpecs] = useState<string>('')
   const [materialCost, setMaterialCost] = useState<string>('')
   const [sewerCost, setSewerCost] = useState<string>('')
   const [estimatedCost, setEstimatedCost] = useState<string>('')
@@ -512,11 +521,21 @@ function JobOrderModalInner({
       setDeadline(jobToEdit.deadline ? jobToEdit.deadline.split('T')[0] : '')
       setStageStatus(resolveCanonicalJobStage(jobToEdit))
 
-      const isDelivery = isJobDeliveryOrder(jobToEdit)
-      setReleaseMode(isDelivery ? 'delivery' : 'pickup')
-      setDispatchVehicle(
+      const shipMeta = extractJobShipmentMeta(jobToEdit.notes)
+      const vehicleVal =
         jobToEdit.dispatch_vehicle || jobToEdit.sales_orders?.dispatch_vehicle || 'motorcycle'
-      )
+      const isOverseasJob =
+        Boolean(shipMeta?.isOverseas) || vehicleVal === 'air_cargo' || vehicleVal === 'sea_cargo'
+      const isDelivery = isJobDeliveryOrder(jobToEdit)
+      setReleaseMode(isOverseasJob ? 'overseas' : isDelivery ? 'delivery' : 'pickup')
+      setDispatchVehicle(vehicleVal)
+      if (shipMeta) {
+        setLeg1Vehicle(shipMeta.leg1Vehicle || 'van')
+        setAirportHub(shipMeta.airportHub || 'NAIA Cargo T3')
+        setDestinationCountry(shipMeta.destinationCountry || '')
+        setIntlAwb(shipMeta.intlAwb || '')
+        setPackageSpecs(shipMeta.packageSpecs || '')
+      }
 
       const mat = Number(jobToEdit.material_cost) || 0
       const sew = Number(jobToEdit.sewer_cost) || 0
@@ -580,9 +599,15 @@ function JobOrderModalInner({
       setSpecifications(itemsDesc)
       const due = preOrder.due_date || preOrder.pickup_date || ''
       setDeadline(due ? due.split('T')[0] : addDaysIso(3))
+      const isIntl =
+        preOrder.dispatch_vehicle === 'air_cargo' || preOrder.dispatch_vehicle === 'sea_cargo'
       const isDel = preOrder.fulfillment_type === 'delivery' || Boolean(preOrder.dispatch_vehicle)
-      setReleaseMode(isDel ? 'delivery' : 'pickup')
+      setReleaseMode(isIntl ? 'overseas' : isDel ? 'delivery' : 'pickup')
       setDispatchVehicle(preOrder.dispatch_vehicle || 'motorcycle')
+      if (isIntl) {
+        if (preOrder.shipping_address) setDestinationCountry(preOrder.shipping_address)
+        if (preOrder.tracking_number) setIntlAwb(preOrder.tracking_number)
+      }
       if (Number(preOrder.total_amount) > 0) {
         setEstimatedCost(String(Number(preOrder.total_amount)))
         setManualEstCost(true)
@@ -656,9 +681,14 @@ function JobOrderModalInner({
       setDeadline(due.split('T')[0])
     }
 
+    const isIntl = so.dispatch_vehicle === 'air_cargo' || so.dispatch_vehicle === 'sea_cargo'
     const isDel = so.fulfillment_type === 'delivery' || Boolean(so.dispatch_vehicle)
-    setReleaseMode(isDel ? 'delivery' : 'pickup')
+    setReleaseMode(isIntl ? 'overseas' : isDel ? 'delivery' : 'pickup')
     if (so.dispatch_vehicle) setDispatchVehicle(so.dispatch_vehicle)
+    if (isIntl) {
+      if (so.shipping_address) setDestinationCountry(so.shipping_address)
+      if (so.tracking_number) setIntlAwb(so.tracking_number)
+    }
     if (!estimatedCost && Number(so.total_amount) > 0) {
       setEstimatedCost(String(Number(so.total_amount)))
       setManualEstCost(true)
@@ -680,7 +710,7 @@ function JobOrderModalInner({
       if (middleRoute.includes(m.id)) stages.push(m.id)
     }
     stages.push('Ready')
-    if (releaseMode === 'delivery') stages.push('Out_For_Delivery')
+    if (releaseMode === 'delivery' || releaseMode === 'overseas') stages.push('Out_For_Delivery')
     stages.push('Done')
 
     if (stageStatus && stageStatus !== 'Cancelled' && !stages.includes(stageStatus)) {
@@ -705,7 +735,8 @@ function JobOrderModalInner({
 
     setIsSubmitting(true)
     try {
-      const isTransit = releaseMode === 'delivery' && stageStatus === 'Out_For_Delivery'
+      const hasTransit = releaseMode === 'delivery' || releaseMode === 'overseas'
+      const isTransit = hasTransit && stageStatus === 'Out_For_Delivery'
       const dbStage: JobStageStatus = isTransit
         ? 'Ready'
         : releaseMode === 'pickup' && stageStatus === 'Out_For_Delivery'
@@ -723,12 +754,43 @@ function JobOrderModalInner({
             }
           : null
 
+      const existingShip = extractJobShipmentMeta(jobToEdit?.notes)
+      const shipmentMeta =
+        releaseMode === 'overseas'
+          ? {
+              isOverseas: true,
+              leg1Vehicle: leg1Vehicle || 'van',
+              airportHub: airportHub.trim() || (dispatchVehicle === 'sea_cargo' ? '2GO Port Pier 4' : 'NAIA Cargo T3'),
+              destinationCountry: destinationCountry.trim() || 'International Destination',
+              overseasPhase:
+                stageStatus === 'Done'
+                  ? ('delivered' as const)
+                  : stageStatus === 'Out_For_Delivery'
+                  ? existingShip?.overseasPhase && existingShip.overseasPhase !== 'packed'
+                    ? existingShip.overseasPhase
+                    : ('to_airport' as const)
+                  : ('packed' as const),
+              intlAwb: intlAwb.trim() || null,
+              packageSpecs: packageSpecs.trim() || null,
+            }
+          : null
+
       const serializedNotes = serializeJobNotesWithMeta({
         cleanNotes,
         isTransit,
         middleRoute,
         customer: customerMeta,
+        shipment: shipmentMeta,
       })
+
+      const finalVehicle =
+        releaseMode === 'overseas'
+          ? dispatchVehicle === 'sea_cargo'
+            ? 'sea_cargo'
+            : 'air_cargo'
+          : releaseMode === 'delivery'
+          ? dispatchVehicle || 'motorcycle'
+          : null
 
       const payload = {
         job_number: jobNumber.trim(),
@@ -742,7 +804,7 @@ function JobOrderModalInner({
         stage_status: dbStage,
         deadline: deadline || null,
         artwork_url: artworkUrl.trim() || null,
-        dispatch_vehicle: releaseMode === 'delivery' ? dispatchVehicle || 'motorcycle' : null,
+        dispatch_vehicle: finalVehicle,
         material_cost: parseFloat(materialCost) || 0,
         sewer_cost: parseFloat(sewerCost) || 0,
         estimated_cost: parseFloat(estimatedCost) || 0,
@@ -1389,12 +1451,12 @@ function JobOrderModalInner({
                   </div>
                 </div>
 
-                {/* Fulfillment Method */}
+                {/* Fulfillment Method (Pickup / Local Delivery / 2-Way Overseas Air & Sea) */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
                   <span className="text-xs font-bold text-slate-900 block">
                     Fulfillment Method
                   </span>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -1402,7 +1464,7 @@ function JobOrderModalInner({
                         if (stageStatus === 'Out_For_Delivery') setStageStatus('Ready')
                       }}
                       className={cn(
-                        'flex items-center gap-3 rounded-xl border p-3 text-left transition-colors duration-100',
+                        'flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors duration-100',
                         releaseMode === 'pickup'
                           ? 'border-orange-400 bg-orange-50/70 text-orange-950 ring-2 ring-orange-400/20'
                           : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-white'
@@ -1418,17 +1480,22 @@ function JobOrderModalInner({
                       >
                         <Store className="h-4 w-4" />
                       </div>
-                      <div>
-                        <p className="text-xs font-bold">Counter Pickup</p>
-                        <p className="text-[11px] text-slate-500">Skips delivery transit</p>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">Counter Pickup</p>
+                        <p className="text-[10px] text-slate-500 truncate">Skips transit</p>
                       </div>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => setReleaseMode('delivery')}
+                      onClick={() => {
+                        setReleaseMode('delivery')
+                        if (dispatchVehicle === 'air_cargo' || dispatchVehicle === 'sea_cargo') {
+                          setDispatchVehicle('motorcycle')
+                        }
+                      }}
                       className={cn(
-                        'flex items-center gap-3 rounded-xl border p-3 text-left transition-colors duration-100',
+                        'flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors duration-100',
                         releaseMode === 'delivery'
                           ? 'border-[#D70F64] bg-pink-50/70 text-pink-950 ring-2 ring-pink-500/20'
                           : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-white'
@@ -1444,9 +1511,40 @@ function JobOrderModalInner({
                       >
                         <Truck className="h-4 w-4" />
                       </div>
-                      <div>
-                        <p className="text-xs font-bold">Courier &amp; Delivery</p>
-                        <p className="text-[11px] text-slate-500">Enables rider tracker</p>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">Local / PH</p>
+                        <p className="text-[10px] text-slate-500 truncate">Rider, Bus, J&amp;T</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReleaseMode('overseas')
+                        if (dispatchVehicle !== 'sea_cargo') {
+                          setDispatchVehicle('air_cargo')
+                        }
+                      }}
+                      className={cn(
+                        'flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors duration-100',
+                        releaseMode === 'overseas'
+                          ? 'border-sky-500 bg-sky-50/80 text-indigo-950 ring-2 ring-sky-500/20'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-white'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                          releaseMode === 'overseas'
+                            ? 'bg-gradient-to-br from-sky-500 to-indigo-600 text-white'
+                            : 'bg-sky-100 text-sky-600'
+                        )}
+                      >
+                        <Globe className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">Overseas 2-Way</p>
+                        <p className="text-[10px] text-slate-500 truncate">To Airport → Plane</p>
                       </div>
                     </button>
                   </div>
@@ -1455,10 +1553,124 @@ function JobOrderModalInner({
                     <div className="pt-1">
                       <ShippingVehiclePicker
                         compact
-                        label="Dispatch Vehicle"
+                        label="Dispatch Vehicle / Carrier"
                         value={dispatchVehicle || 'motorcycle'}
-                        onChange={(vehicle) => setDispatchVehicle(vehicle)}
+                        onChange={(vehicle) => {
+                          setDispatchVehicle(vehicle)
+                          if (vehicle === 'air_cargo' || vehicle === 'sea_cargo') {
+                            setReleaseMode('overseas')
+                          }
+                        }}
                       />
+                    </div>
+                  )}
+
+                  {releaseMode === 'overseas' && (
+                    <div className="rounded-xl border border-sky-200 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/50 p-3 space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-indigo-700 block mb-1">
+                            Leg 1 · Transport to Airport / Port
+                          </span>
+                          <div className="grid grid-cols-4 gap-1 mb-1.5">
+                            {[
+                              { id: 'motorcycle', label: 'Moto' },
+                              { id: 'car', label: 'Sedan' },
+                              { id: 'van', label: 'Van' },
+                              { id: 'truck', label: 'Truck' },
+                            ].map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setLeg1Vehicle(m.id)}
+                                className={cn(
+                                  'rounded-lg border py-1 text-[10px] font-bold transition-colors',
+                                  leg1Vehicle === m.id
+                                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                                    : 'border-slate-200 bg-white text-slate-600'
+                                )}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            value={airportHub}
+                            onChange={(e) => setAirportHub(e.target.value)}
+                            placeholder="e.g. NAIA Cargo T3, DHL Hub Manila..."
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                        </div>
+
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-sky-700 block mb-1">
+                            Leg 2 · Air / Sea Carrier &amp; Destination
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5 mb-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDispatchVehicle('air_cargo')}
+                              className={cn(
+                                'inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] font-bold transition-colors',
+                                dispatchVehicle !== 'sea_cargo'
+                                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-600'
+                              )}
+                            >
+                              <Plane className="h-3 w-3" /> Air / Plane
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDispatchVehicle('sea_cargo')}
+                              className={cn(
+                                'inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] font-bold transition-colors',
+                                dispatchVehicle === 'sea_cargo'
+                                  ? 'border-cyan-600 bg-cyan-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-600'
+                              )}
+                            >
+                              <Ship className="h-3 w-3" /> Sea Cargo
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={destinationCountry}
+                            onChange={(e) => setDestinationCountry(e.target.value)}
+                            placeholder="Country / City (e.g. Dubai UAE, USA)"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {['Dubai, UAE', 'USA', 'Singapore', 'Japan', 'Australia'].map((c) => (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => setDestinationCountry(c)}
+                                className="rounded bg-sky-100/80 hover:bg-sky-200/80 px-1.5 py-0.5 text-[9px] font-bold text-sky-800"
+                              >
+                                {c}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-sky-100">
+                        <input
+                          type="text"
+                          value={intlAwb}
+                          onChange={(e) => setIntlAwb(e.target.value)}
+                          placeholder="Intl AWB / Flight # (optional)"
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={packageSpecs}
+                          onChange={(e) => setPackageSpecs(e.target.value)}
+                          placeholder="Boxes & Weight (e.g. 2 Boxes · 12kg Apparel)"
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-900"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1560,13 +1772,19 @@ function JobOrderModalInner({
                       <span className="text-slate-500">Fulfillment</span>
                       <span
                         className={cn(
-                          'rounded-full px-2 py-0.5 text-[11px] font-bold',
-                          releaseMode === 'delivery'
+                          'rounded-full px-2 py-0.5 text-[11px] font-bold truncate',
+                          releaseMode === 'overseas'
+                            ? 'bg-sky-100 text-indigo-800'
+                            : releaseMode === 'delivery'
                             ? 'bg-pink-100 text-[#D70F64]'
                             : 'bg-orange-100 text-orange-800'
                         )}
                       >
-                        {releaseMode === 'delivery' ? 'Courier / Delivery' : 'Counter Pickup'}
+                        {releaseMode === 'overseas'
+                          ? `Overseas → ${destinationCountry || 'Abroad'}`
+                          : releaseMode === 'delivery'
+                          ? 'Local / PH Delivery'
+                          : 'Counter Pickup'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
