@@ -248,6 +248,8 @@ export default function ProductionView() {
   const [hideEmptyCols, setHideEmptyCols] = useState(false)
   const [boardLens, setBoardLens] = useState<'all' | 'floor' | 'delivery'>('all')
   const [compactCards, setCompactCards] = useState(true)
+  const [colPages, setColPages] = useState<Record<string, number>>({})
+  const [expandedCols, setExpandedCols] = useState<Record<string, boolean>>({})
 
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban')
   const [tablePage, setTablePage] = useState(1)
@@ -1004,6 +1006,19 @@ export default function ProductionView() {
     const isDropTarget = dragOverStage === col.id
     const isHighlighted = highlightedStage === col.id
 
+    const useSlimCards = compactCards && totalCount >= 2
+    const pageSize = boardLens === 'all' ? 3 : 6
+    const isColExpanded = Boolean(expandedCols[col.id]) || !compactCards
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+    const currentPage = Math.min(colPages[col.id] || 0, totalPages - 1)
+    const startIdx = isColExpanded ? 0 : currentPage * pageSize
+    const endIdx = isColExpanded ? totalCount : startIdx + pageSize
+
+    const visibleColJobs = colJobs.slice(startIdx, Math.min(colJobs.length, endIdx))
+    const ordersStart = Math.max(0, startIdx - colJobs.length)
+    const ordersEnd = Math.max(0, endIdx - colJobs.length)
+    const visibleDirectOrders = extraDirectOrders.slice(ordersStart, ordersEnd)
+
     return (
       <div
         key={col.id}
@@ -1039,7 +1054,7 @@ export default function ProductionView() {
         }}
         className={cn(
           'flex flex-col rounded-2xl border transition-shadow duration-150 shadow-2xs',
-          compactCards ? 'p-2.5 min-h-[115px]' : 'p-3.5 min-h-[220px]',
+          compactCards ? 'p-2.5 min-h-[105px]' : 'p-3.5 min-h-[220px]',
           col.color,
           col.topBand,
           isDropTarget && 'ring-2 ring-indigo-500 bg-indigo-50/70 border-indigo-400',
@@ -1050,7 +1065,7 @@ export default function ProductionView() {
         <div
           className={cn(
             'flex items-center justify-between border-b border-slate-200/80',
-            compactCards ? 'pb-2 mb-2' : 'pb-3 mb-3'
+            compactCards ? 'pb-1.5 mb-2' : 'pb-3 mb-3'
           )}
         >
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1092,21 +1107,14 @@ export default function ProductionView() {
           </div>
         </div>
 
-        {/* Cards Stack */}
-        <div
-          className={cn(
-            'flex-1 overflow-y-auto pr-0.5',
-            compactCards ? 'space-y-2' : 'space-y-3',
-            boardLens === 'all' ? 'max-h-[410px]' : 'max-h-[640px]'
-          )}
-        >
-          {colJobs.map((job) => {
+        {/* Cards Stack (Zero inner scrollbars: auto-slims at 2+ items and cleanly paginates above pageSize) */}
+        <div className={cn('flex-1', useSlimCards ? 'space-y-1.5' : compactCards ? 'space-y-2' : 'space-y-3')}>
+          {visibleColJobs.map((job) => {
             const next = getStageNext(job)
             const prev = getStagePrev(job)
             const overdue = isOverdue(job.deadline)
             const priorityBadge = getPriorityBadge(job.priority)
             const resolvedCustomer = resolveJobCustomer(job)
-            const customer = job.sales_orders?.customers
             const loyaltyInfo =
               resolvedCustomer.loyalty_tier || resolvedCustomer.customer_type
                 ? getLoyaltyBadge(
@@ -1134,6 +1142,214 @@ export default function ProductionView() {
               : job.priority === 'High'
               ? 'border-l-4 border-l-amber-500'
               : 'border-l-4 border-l-indigo-500'
+
+            if (useSlimCards) {
+              return (
+                <div
+                  key={job.id}
+                  draggable
+                  onDragStart={() => setDraggedJobId(job.id)}
+                  onDragEnd={() => {
+                    setDraggedJobId(null)
+                    setDragOverStage(null)
+                  }}
+                  className={cn(
+                    'rounded-xl border border-slate-200 bg-white p-2 shadow-2xs hover:shadow-md transition-shadow duration-150 flex flex-col gap-1 cursor-grab active:cursor-grabbing',
+                    leftAccent,
+                    isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
+                  )}
+                >
+                  {/* Slim Row 1: JO# + Priority + Customer + Mini Actions */}
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1 min-w-0 flex-1">
+                      <GripVertical className="h-3 w-3 text-slate-300 shrink-0" />
+                      <span className="font-mono text-[11px] font-black text-indigo-700 shrink-0">
+                        {job.job_number}
+                      </span>
+                      {priorityBadge && (
+                        <span
+                          className={cn(
+                            'text-[9px] px-1 py-0 rounded border shrink-0 leading-tight',
+                            priorityBadge.className
+                          )}
+                        >
+                          {priorityBadge.label}
+                        </span>
+                      )}
+                      <span className="text-xs font-bold text-slate-900 truncate">
+                        · {resolvedCustomer.name}
+                      </span>
+                    </div>
+
+                    <div className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(job)}
+                        title="Edit"
+                        className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-indigo-700"
+                      >
+                        <Edit2 className="h-2.5 w-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleVoidJob(job)}
+                        title="Void"
+                        className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-amber-700"
+                      >
+                        <Ban className="h-2.5 w-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRequestDelete(job)}
+                        title="Delete"
+                        className="rounded p-0.5 text-slate-500 hover:bg-white hover:text-rose-700"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Slim Row 2: Transit Strip OR Workstation + Step Count + Progress Bar */}
+                  {isTransitStage ? (
+                    <div className="flex items-center justify-between gap-1.5 rounded-lg border border-pink-200 bg-pink-50/70 px-2 py-1 text-[10px]">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#D70F64] truncate">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#D70F64] shrink-0" />
+                        <span>En Route</span>
+                        {job.sales_orders?.shipping_address && (
+                          <span className="font-normal text-slate-600 truncate">
+                            · {job.sales_orders.shipping_address}
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTransitTarget({ kind: 'job', job })}
+                        className="shrink-0 rounded bg-white border border-pink-200 px-1.5 py-0.5 text-[9px] font-bold text-[#D70F64] hover:bg-pink-100"
+                      >
+                        Track
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-slate-700">
+                          <span className="truncate">{job.production_area || 'General Printing'}</span>
+                          <span className="font-black text-indigo-700 shrink-0 tabular-nums">
+                            {currentProgressCount}/{progressSteps.length}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          {progressSteps.map((sVal, idx) => (
+                            <span
+                              key={sVal}
+                              title={getStageLabel(sVal)}
+                              className={cn(
+                                'h-1 flex-1 rounded-full',
+                                idx <= (currentStageIdx >= 0 ? currentStageIdx : 0)
+                                  ? col.dotColor
+                                  : 'bg-slate-200'
+                              )}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      {(Number(job.estimated_cost) || 0) > 0 && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 shrink-0 tabular-nums">
+                          <PesoIcon className="h-2.5 w-2.5 shrink-0" />
+                          {Number(job.estimated_cost).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Slim Row 3: Operator/Due + Ticket/Move Buttons */}
+                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
+                    <div className="flex items-center gap-1.5 min-w-0 text-[10px] text-slate-500">
+                      <span className="truncate font-medium">
+                        {job.assigned_operator || 'Unassigned'}
+                      </span>
+                      <span>·</span>
+                      <span className={cn('shrink-0 font-semibold', overdue && !isCompletedStage && 'text-rose-600')}>
+                        {formatDate(job.deadline)}
+                      </span>
+                      {!isCompletedStage && !deliveryMode && (
+                        <span className="rounded bg-teal-50 px-1 text-[9px] font-bold text-teal-700 shrink-0">
+                          Pickup
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedJob(job)
+                          setShowTicketModal(true)
+                        }}
+                        className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        Ticket
+                      </button>
+                      {prev && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStage(job.id, prev)}
+                          className="rounded-md border border-slate-200 p-0.5 text-slate-600 hover:bg-slate-100"
+                          title={`Move back to ${getStageLabel(prev)}`}
+                        >
+                          <ChevronLeft className="h-3 w-3" />
+                        </button>
+                      )}
+                      {canonicalStage === 'Ready' ? (
+                        deliveryMode ? (
+                          <button
+                            type="button"
+                            onClick={() => setTransitTarget({ kind: 'job', job })}
+                            className="inline-flex items-center gap-0.5 rounded-md bg-[#D70F64] px-2 py-0.5 text-[10px] font-bold text-white hover:opacity-95"
+                          >
+                            Dispatch
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStage(job.id, 'Done')}
+                            className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700"
+                          >
+                            Claimed
+                          </button>
+                        )
+                      ) : canonicalStage === 'Out_For_Delivery' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStage(job.id, 'Done')}
+                          className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700"
+                        >
+                          Delivered
+                        </button>
+                      ) : next ? (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStage(job.id, next)}
+                          className="inline-flex items-center gap-0.5 rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-700"
+                          title={`Move to ${getStageLabel(next)}`}
+                        >
+                          <span>{KANBAN_STAGES.find((s) => s.id === next)?.shortTitle || 'Next'}</span>
+                          <ChevronRight className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleArchiveNow(job)}
+                          className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700"
+                        >
+                          Archive
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            }
 
             return (
               <div
@@ -1366,12 +1582,12 @@ export default function ProductionView() {
                   </div>
                 )}
 
-                {/* Technical Specs (1 line in compact, 2 lines in detailed) */}
+                {/* Technical Specs (single clean truncated line in compact, 2 lines in detailed) */}
                 {job.specifications && !isTransitStage && (
                   <p
                     className={cn(
-                      'text-[10px] text-slate-600 bg-amber-50/50 rounded-lg border border-amber-100',
-                      compactCards ? 'line-clamp-1 px-2 py-1' : 'line-clamp-2 px-2.5 py-1.5 leading-relaxed text-[11px]'
+                      'text-[10px] text-slate-600 bg-amber-50/50 rounded-lg border border-amber-100 overflow-hidden',
+                      compactCards ? 'truncate px-2 py-1 leading-normal' : 'line-clamp-2 px-2.5 py-1.5 leading-relaxed text-[11px]'
                     )}
                     title={job.specifications}
                   >
@@ -1523,7 +1739,7 @@ export default function ProductionView() {
           })}
 
           {/* Direct Sales / POS Shipment Cards inside Lane 6 (Pending Dispatch) & Lane 7 (Out for Delivery) */}
-          {extraDirectOrders.map((order) => {
+          {visibleDirectOrders.map((order) => {
             const isDirectTransit = order.fulfillment_status === 'out_for_delivery'
             const customerName = order.customers?.name || order.recipient_name || 'Customer Delivery'
             return (
@@ -1634,6 +1850,64 @@ export default function ProductionView() {
                   <Archive className="h-2.5 w-2.5" />
                   <span>{archivedJobs.length} archived</span>
                 </button>
+              )}
+            </div>
+          )}
+
+          {/* Clean In-Column Pager & Expand Toggle when > pageSize (never chops cards or adds scrollbars) */}
+          {compactCards && totalCount > pageSize && (
+            <div className="flex items-center justify-between gap-1.5 pt-1.5 mt-1 border-t border-slate-200/70 text-[10px] font-semibold text-slate-600">
+              {!isColExpanded ? (
+                <>
+                  <span className="tabular-nums text-slate-500">
+                    {startIdx + 1}–{Math.min(endIdx, totalCount)} of {totalCount}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={currentPage === 0}
+                      onClick={() =>
+                        setColPages((p) => ({ ...p, [col.id]: Math.max(0, currentPage - 1) }))
+                      }
+                      className="rounded border border-slate-200 bg-white p-0.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                      title="Previous cards"
+                    >
+                      <ChevronLeft className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage >= totalPages - 1}
+                      onClick={() =>
+                        setColPages((p) => ({
+                          ...p,
+                          [col.id]: Math.min(totalPages - 1, currentPage + 1),
+                        }))
+                      }
+                      className="rounded border border-slate-200 bg-white p-0.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                      title="Next cards"
+                    >
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCols((e) => ({ ...e, [col.id]: true }))}
+                      className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-bold text-indigo-700 hover:bg-indigo-100"
+                    >
+                      All
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="text-slate-500">Showing all {totalCount}</span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedCols((e) => ({ ...e, [col.id]: false }))}
+                    className="rounded border border-slate-200 bg-white px-2 py-0.5 font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Collapse
+                  </button>
+                </>
               )}
             </div>
           )}
