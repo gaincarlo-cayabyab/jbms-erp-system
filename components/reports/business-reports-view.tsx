@@ -330,6 +330,20 @@ export default function BusinessReportsView() {
 
   const { primary, compare, cashPosition, inventorySummary, productionSummary } = report
 
+  const swapPeriods = () => {
+    if (!compare) return
+    setConfig((prev) => ({
+      ...prev,
+      comparePreset: 'custom',
+      anchorDate: compare.startDate,
+      anchorMonth: compare.startDate.slice(0, 7),
+      anchorYear: compare.startDate.slice(0, 4),
+      compareCustomDate: primary.startDate,
+      compareCustomMonth: primary.startDate.slice(0, 7),
+      compareCustomYear: primary.startDate.slice(0, 4),
+    }))
+  }
+
   const kpiCards = [
     {
       label: 'Total Money In',
@@ -342,6 +356,7 @@ export default function BusinessReportsView() {
       iconBg: 'bg-indigo-50 text-indigo-600',
       sparkColor: '#4F46E5',
       sparkKey: 'primaryMoneyIn' as const,
+      sparkCmpKey: 'compareMoneyIn' as const,
     },
     {
       label: 'Store Costs',
@@ -354,6 +369,7 @@ export default function BusinessReportsView() {
       iconBg: 'bg-rose-50 text-rose-600',
       sparkColor: '#E11D48',
       sparkKey: 'primaryCosts' as const,
+      sparkCmpKey: 'compareCosts' as const,
     },
     {
       label: 'Net Store Profit',
@@ -366,6 +382,7 @@ export default function BusinessReportsView() {
       iconBg: 'bg-emerald-50 text-emerald-600',
       sparkColor: '#059669',
       sparkKey: 'primaryProfit' as const,
+      sparkCmpKey: 'compareProfit' as const,
     },
     {
       label: 'Average Sale & Orders',
@@ -378,6 +395,7 @@ export default function BusinessReportsView() {
       iconBg: 'bg-blue-50 text-blue-600',
       sparkColor: '#2563EB',
       sparkKey: 'primaryOrders' as const,
+      sparkCmpKey: 'compareOrders' as const,
     },
     {
       label: 'Live Cash On Hand',
@@ -390,6 +408,7 @@ export default function BusinessReportsView() {
       iconBg: 'bg-slate-100 text-slate-700',
       sparkColor: '#0D9488',
       sparkKey: 'primaryCumIn' as const,
+      sparkCmpKey: 'compareCumIn' as const,
       hideCompare: true,
     },
     {
@@ -403,6 +422,7 @@ export default function BusinessReportsView() {
       iconBg: 'bg-amber-50 text-amber-600',
       sparkColor: '#D97706',
       sparkKey: 'primaryCumProfit' as const,
+      sparkCmpKey: 'compareCumProfit' as const,
       hideCompare: true,
     },
   ]
@@ -526,9 +546,11 @@ export default function BusinessReportsView() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-1.5">
-                <Calendar className="h-3.5 w-3.5 text-indigo-600" />
-                <span className="text-[11px] font-bold text-indigo-700">Period A:</span>
+              <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-indigo-600 text-[10px] font-black text-white">
+                  A
+                </span>
+                <span className="text-[11px] font-bold text-indigo-800">Period A:</span>
 
                 {config.granularity === 'daily' && (
                   <input
@@ -628,7 +650,7 @@ export default function BusinessReportsView() {
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition',
                   config.compareEnabled
-                    ? 'border-teal-300 bg-teal-50 text-teal-800'
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 shadow-2xs'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 )}
               >
@@ -640,10 +662,17 @@ export default function BusinessReportsView() {
                 <>
                   <select
                     value={config.comparePreset}
-                    onChange={(e) =>
-                      setConfig((prev) => ({ ...prev, comparePreset: e.target.value as ComparePreset }))
-                    }
-                    className="rounded-xl border border-teal-200 bg-teal-50/50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none"
+                    onChange={(e) => {
+                      const nextPreset = e.target.value as ComparePreset
+                      setConfig((prev) => ({
+                        ...prev,
+                        comparePreset: nextPreset,
+                        compareCustomDate: prev.compareCustomDate || compare?.startDate || prev.anchorDate,
+                        compareCustomMonth: prev.compareCustomMonth || compare?.startDate.slice(0, 7) || prev.anchorMonth,
+                        compareCustomYear: prev.compareCustomYear || compare?.startDate.slice(0, 4) || prev.anchorYear,
+                      }))
+                    }}
+                    className="rounded-xl border border-amber-300 bg-amber-50/70 px-3 py-1.5 text-xs font-bold text-slate-900 focus:outline-none"
                   >
                     <option value="previous_period">
                       vs Previous{' '}
@@ -666,8 +695,11 @@ export default function BusinessReportsView() {
                   </select>
 
                   {config.comparePreset === 'custom' && (
-                    <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1">
-                      <span className="text-[11px] font-bold text-slate-500">Period B:</span>
+                    <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/60 px-2.5 py-1">
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-amber-500 text-[10px] font-black text-white">
+                        B
+                      </span>
+                      <span className="text-[11px] font-bold text-amber-800">Period B:</span>
                       {(config.granularity === 'daily' || config.granularity === 'weekly') && (
                         <input
                           type="date"
@@ -677,12 +709,17 @@ export default function BusinessReportsView() {
                         />
                       )}
                       {config.granularity === 'monthly' && (
-                        <input
-                          type="month"
-                          value={config.compareCustomMonth || ''}
+                        <select
+                          value={config.compareCustomMonth || compare?.startDate.slice(0, 7) || config.anchorMonth}
                           onChange={(e) => setConfig((prev) => ({ ...prev, compareCustomMonth: e.target.value }))}
-                          className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
-                        />
+                          className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                        >
+                          {report.availableMonths.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
                       )}
                       {config.granularity === 'yearly' && (
                         <select
@@ -705,14 +742,71 @@ export default function BusinessReportsView() {
           </div>
 
           {compare && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <span className="font-bold text-indigo-700">
-                Period A: {primary.branchLabel} · {primary.label}
-              </span>
-              <span className="text-slate-400 font-bold">VS</span>
-              <span className="font-bold text-teal-700">
-                Period B: {compare.branchLabel} · {compare.label}
-              </span>
+            <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-indigo-50/70 via-white to-amber-50/70 p-3 flex flex-wrap items-center justify-between gap-3">
+              {/* Period A Badge Card */}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-xs font-black text-white shadow-2xs">
+                  A
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-indigo-900 truncate">
+                    {primary.branchLabel} · {primary.label}
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-600 tabular-nums">
+                    Sales: <strong className="text-slate-900">{PHP(primary.moneyIn)}</strong> · Profit:{' '}
+                    <strong className={primary.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                      {PHP(primary.netProfit)}
+                    </strong>
+                    {primary.activeDaysCount > 0 && ` · ${PHP(primary.dailyAvgMoneyIn)}/day (${primary.activeDaysCount}d)`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Center VS + Swap Button */}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-slate-500 shadow-2xs">
+                  VS
+                </span>
+                <DeltaPill
+                  diff={primary.moneyIn - compare.moneyIn}
+                  pct={
+                    Math.abs(compare.moneyIn) > 0.01
+                      ? Number((((primary.moneyIn - compare.moneyIn) / Math.abs(compare.moneyIn)) * 100).toFixed(1))
+                      : null
+                  }
+                  favorableWhenUp
+                />
+                {config.comparePreset !== 'branch_vs_branch' && (
+                  <button
+                    type="button"
+                    onClick={swapPeriods}
+                    title="Swap Period A and Period B"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 transition"
+                  >
+                    <ArrowLeftRight className="h-3 w-3 text-indigo-600" />
+                    <span>Swap</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Period B Badge Card */}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-xs font-black text-white shadow-2xs">
+                  B
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-amber-900 truncate">
+                    {compare.branchLabel} · {compare.label}
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-600 tabular-nums">
+                    Sales: <strong className="text-slate-900">{PHP(compare.moneyIn)}</strong> · Profit:{' '}
+                    <strong className={compare.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                      {PHP(compare.netProfit)}
+                    </strong>
+                    {compare.activeDaysCount > 0 && ` · ${PHP(compare.dailyAvgMoneyIn)}/day (${compare.activeDaysCount}d)`}
+                  </p>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -736,7 +830,10 @@ export default function BusinessReportsView() {
             const Icon = c.icon
             const diff = c.val - c.cmpVal
             const pct = compare && !c.hideCompare && Math.abs(c.cmpVal) > 0.01 ? Number(((diff / Math.abs(c.cmpVal)) * 100).toFixed(1)) : null
-            const sparkData = report.overlaySeries.map((s) => ({ v: Number(s[c.sparkKey] || 0) }))
+            const sparkData = report.overlaySeries.map((s) => ({
+              v: Number(s[c.sparkKey] || 0),
+              cmp: compare ? Number(s[c.sparkCmpKey] || 0) : undefined,
+            }))
             const cardLoading = isLoading && transactions.length === 0
             return (
               <div
@@ -756,16 +853,27 @@ export default function BusinessReportsView() {
                   </div>
                   <div className="flex items-center gap-2">
                     {!cardLoading && sparkData.length > 1 && (
-                      <div className="h-10 w-20">
+                      <div className="h-10 w-24">
                         <ResponsiveContainer width="100%" height="100%">
                           <AreaChart data={sparkData}>
+                            {compare && !c.hideCompare && (
+                              <Area
+                                type="monotone"
+                                dataKey="cmp"
+                                stroke="#D97706"
+                                fill="transparent"
+                                strokeDasharray="3 3"
+                                strokeWidth={1.4}
+                                isAnimationActive={false}
+                              />
+                            )}
                             <Area
                               type="monotone"
                               dataKey="v"
                               stroke={c.sparkColor}
                               fill={c.sparkColor}
                               fillOpacity={0.18}
-                              strokeWidth={1.8}
+                              strokeWidth={2}
                               isAnimationActive={false}
                             />
                           </AreaChart>
@@ -781,8 +889,11 @@ export default function BusinessReportsView() {
                 <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-500">{cardLoading ? 'Loading records…' : c.sub}</span>
                   {!cardLoading && compare && !c.hideCompare && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-slate-400">vs {PHP(c.cmpVal)}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        [B] {PHP(c.cmpVal)}
+                      </span>
                       <DeltaPill diff={diff} pct={pct} favorableWhenUp={c.favorableUp} />
                     </div>
                   )}
@@ -860,10 +971,20 @@ export default function BusinessReportsView() {
                     <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                       <tr>
                         <th className="px-4 py-3">Line Item</th>
-                        <th className="px-4 py-3 text-right">{primary.branchLabel} · {primary.shortLabel}</th>
+                        <th className="px-4 py-3 text-right text-indigo-800">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-indigo-600" />
+                            [A] {primary.branchLabel} · {primary.shortLabel}
+                          </span>
+                        </th>
                         {compare && (
                           <>
-                            <th className="px-4 py-3 text-right">{compare.branchLabel} · {compare.shortLabel}</th>
+                            <th className="px-4 py-3 text-right text-amber-800">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                                [B] {compare.branchLabel} · {compare.shortLabel}
+                              </span>
+                            </th>
                             <th className="px-4 py-3 text-right">Difference &amp; % Change</th>
                           </>
                         )}
@@ -930,9 +1051,9 @@ export default function BusinessReportsView() {
                       <thead className="bg-slate-50/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                         <tr>
                           <th className="px-4 py-3">Period Slot</th>
-                          <th className="px-4 py-3 text-right">Money In</th>
-                          {compare && <th className="px-4 py-3 text-right">Compare Money In</th>}
-                          {compare && <th className="px-4 py-3 text-right">Diff</th>}
+                          <th className="px-4 py-3 text-right text-indigo-800">[A] Money In</th>
+                          {compare && <th className="px-4 py-3 text-right text-amber-800">[B] Compare In</th>}
+                          {compare && <th className="px-4 py-3 text-right">Diff (A − B)</th>}
                           <th className="px-4 py-3 text-right">Store Costs</th>
                           <th className="px-4 py-3 text-right">Net Profit</th>
                           <th className="px-4 py-3 text-right">Orders</th>

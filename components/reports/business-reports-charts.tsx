@@ -8,6 +8,7 @@ import {
   Bar,
   AreaChart,
   Area,
+  LineChart,
   Line,
   PieChart,
   Pie,
@@ -16,7 +17,6 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ReferenceLine,
 } from 'recharts'
 import {
@@ -32,9 +32,16 @@ import {
   Truck,
   Award,
   AlertCircle,
+  BarChart2,
+  Activity,
 } from 'lucide-react'
-import type { BusinessReportResult } from '@/lib/reports/business-reports'
+import type { BusinessReportResult, ComparisonOverlayPoint } from '@/lib/reports/business-reports'
 import { cn } from '@/lib/utils'
+
+const PERIOD_A_COLOR = '#4F46E5' // Royal Indigo — Period [A]
+const PERIOD_B_COLOR = '#F59E0B' // Vibrant Warm Amber — Period [B]
+const PERIOD_B_STROKE = '#D97706' // Deep Amber — Period [B] lines & borders
+const COST_A_COLOR = '#E11D48' // Crimson Rose — Store Costs
 
 const PHP = (n: number) =>
   new Intl.NumberFormat('en-PH', {
@@ -70,33 +77,69 @@ interface TooltipProps {
   }>
   label?: string
   isCount?: boolean
+  favorableWhenUp?: boolean
 }
 
-function ReportTooltip({ active, payload, label, isCount }: TooltipProps) {
+function ReportTooltip({ active, payload, label, isCount, favorableWhenUp = true }: TooltipProps) {
   if (!active || !payload || payload.length === 0) return null
+  const entries = payload.filter((e) => e.dataKey !== 'offset')
+  const rowMeta = entries[0]?.payload as Partial<ComparisonOverlayPoint> | undefined
+  const dateHint =
+    rowMeta?.subLabel && rowMeta?.compareSubLabel && rowMeta.subLabel !== rowMeta.compareSubLabel
+      ? `[A] ${rowMeta.subLabel} vs [B] ${rowMeta.compareSubLabel}`
+      : rowMeta?.subLabel || ''
+
+  // Compute A - B difference whenever both Period A and Period B series appear in tooltip
+  const firstVal = entries.length === 2 ? Number(entries[0]?.value ?? 0) : null
+  const secondVal = entries.length === 2 ? Number(entries[1]?.value ?? 0) : null
+  const canDiff =
+    firstVal !== null &&
+    secondVal !== null &&
+    (String(entries[0]?.name).includes('[A]') || String(entries[1]?.name).includes('[B]'))
+
+  const diff = canDiff && firstVal !== null && secondVal !== null ? firstVal - secondVal : null
+  const pct =
+    diff !== null && secondVal !== null && Math.abs(secondVal) > 0.01
+      ? Number(((diff / Math.abs(secondVal)) * 100).toFixed(1))
+      : null
+  const diffGood = diff !== null ? (favorableWhenUp ? diff >= 0 : diff <= 0) : true
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md p-3 shadow-xl text-xs">
-      {label && <p className="font-bold text-slate-900 mb-1.5 border-b border-slate-100 pb-1">{label}</p>}
-      <div className="space-y-1">
-        {payload
-          .filter((entry) => entry.dataKey !== 'offset')
-          .map((entry, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-4">
-              <span className="flex items-center gap-1.5 text-slate-600 font-medium">
-                <span
-                  className="h-2.5 w-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: entry.color || '#4F46E5' }}
-                />
-                <span>{entry.name}</span>
-              </span>
-              <span className="font-bold text-slate-900 tabular-nums">
-                {isCount && String(entry.dataKey).toLowerCase().includes('order')
-                  ? Number(entry.value || 0).toLocaleString()
-                  : PHP_DEC(Number(entry.value) || 0)}
-              </span>
-            </div>
-          ))}
+    <div className="rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md p-3 shadow-xl text-xs min-w-[210px]">
+      {label && (
+        <div className="border-b border-slate-100 pb-1.5 mb-2 flex items-center justify-between gap-3">
+          <p className="font-black text-slate-900">{label}</p>
+          {dateHint && <span className="text-[10px] font-semibold text-slate-400">{dateHint}</span>}
+        </div>
+      )}
+      <div className="space-y-1.5">
+        {entries.map((entry, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-1.5 text-slate-700 font-semibold">
+              <span
+                className="h-2.5 w-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: entry.color || PERIOD_A_COLOR }}
+              />
+              <span className="truncate max-w-[140px]">{entry.name}</span>
+            </span>
+            <span className="font-black text-slate-900 tabular-nums">
+              {isCount && String(entry.dataKey).toLowerCase().includes('order')
+                ? Number(entry.value || 0).toLocaleString()
+                : PHP_DEC(Number(entry.value) || 0)}
+            </span>
+          </div>
+        ))}
       </div>
+      {diff !== null && (
+        <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-3 text-[11px]">
+          <span className="font-bold text-slate-500">Gap (A − B)</span>
+          <span className={cn('font-black tabular-nums', diffGood ? 'text-emerald-700' : 'text-rose-700')}>
+            {diff >= 0 ? '+' : '-'}
+            {isCount ? Math.abs(diff).toLocaleString() : PHP(Math.abs(diff))}
+            {pct !== null && ` (${pct >= 0 ? '+' : ''}${pct}%)`}
+          </span>
+        </div>
+      )}
     </div>
   )
 }
@@ -129,12 +172,93 @@ function WaterfallTooltip({ active, payload, label }: TooltipProps) {
   )
 }
 
+/**
+ * High-clarity [A] Indigo vs [B] Amber visual legend strip rendered right inside comparison chart cards.
+ */
+function CompareLegendStrip({
+  labelA,
+  valA,
+  labelB,
+  valB,
+  colorA = PERIOD_A_COLOR,
+  colorB = PERIOD_B_COLOR,
+  isCount = false,
+  favorableWhenUp = true,
+}: {
+  labelA: string
+  valA: number
+  labelB: string
+  valB: number
+  colorA?: string
+  colorB?: string
+  isCount?: boolean
+  favorableWhenUp?: boolean
+}) {
+  const diff = valA - valB
+  const pct = Math.abs(valB) > 0.01 ? Number(((diff / Math.abs(valB)) * 100).toFixed(1)) : null
+  const isGood = favorableWhenUp ? diff >= 0 : diff <= 0
+  const fmt = (n: number) => (isCount ? `${n.toLocaleString()} orders` : PHP(n))
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-2 text-[11px]">
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2 py-0.5 font-bold text-indigo-800 shadow-2xs">
+        <span
+          className="inline-flex h-4 w-4 items-center justify-center rounded text-[9px] font-black text-white"
+          style={{ backgroundColor: colorA }}
+        >
+          A
+        </span>
+        <span>{labelA}:</span>
+        <span className="font-black text-slate-900 tabular-nums">{fmt(valA)}</span>
+      </span>
+
+      <span className="font-black text-slate-400">vs</span>
+
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2 py-0.5 font-bold text-amber-800 shadow-2xs">
+        <span
+          className="inline-flex h-4 w-4 items-center justify-center rounded text-[9px] font-black text-white"
+          style={{ backgroundColor: colorB }}
+        >
+          B
+        </span>
+        <span>{labelB}:</span>
+        <span className="font-black text-slate-900 tabular-nums">{fmt(valB)}</span>
+      </span>
+
+      <span
+        className={cn(
+          'ml-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-black tabular-nums',
+          isGood
+            ? 'border-emerald-200 bg-emerald-100/80 text-emerald-800'
+            : 'border-rose-200 bg-rose-100/80 text-rose-800'
+        )}
+      >
+        {diff >= 0 ? '▲ +' : '▼ -'}
+        {isCount ? Math.abs(diff).toLocaleString() : PHP(Math.abs(diff))}
+        {pct !== null && ` (${pct >= 0 ? '+' : ''}${pct}%)`}
+      </span>
+    </div>
+  )
+}
+
 type ChartCategoryGroup = 'all' | 'cash_profit' | 'trends_peak' | 'sales_mix' | 'costs_risk'
+type TimelineMetric = 'cashflow' | 'costs' | 'profit' | 'orders'
 
 export default function BusinessReportsCharts({ report }: { report: BusinessReportResult }) {
-  const [trendMetric, setTrendMetric] = useState<'cashflow' | 'profit' | 'orders'>('cashflow')
+  const [trendMetric, setTrendMetric] = useState<TimelineMetric>('cashflow')
+  const [compareTimelineStyle, setCompareTimelineStyle] = useState<'bars' | 'lines'>('bars')
   const [groupFilter, setGroupFilter] = useState<ChartCategoryGroup>('all')
-  const { primary, compare, overlaySeries, categoryComparison, cashPosition } = report
+
+  const {
+    primary,
+    compare,
+    overlaySeries,
+    categoryComparison,
+    paymentComparison,
+    salesMixComparison,
+    weeklyComparison,
+    cashPosition,
+  } = report
 
   const sideBySideBars = [
     { metric: 'Money In', primary: primary.moneyIn, compare: compare?.moneyIn || 0 },
@@ -144,7 +268,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
     { metric: 'Net Profit', primary: Math.max(0, primary.netProfit), compare: Math.max(0, compare?.netProfit || 0) },
     { metric: 'BDO Deposits', primary: primary.bankDeposits, compare: compare?.bankDeposits || 0 },
     { metric: 'Owner Draws', primary: primary.ownerDraws, compare: compare?.ownerDraws || 0 },
-  ]
+  ].filter((row) => row.primary > 0 || row.compare > 0)
 
   const topCategories = categoryComparison.slice(0, 8)
   const top8Items = primary.topItems.slice(0, 8).map((it) => ({
@@ -154,13 +278,16 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
   }))
   const hasMonthlyWeeks = Boolean(primary.weeklyRollup && primary.weeklyRollup.length > 0)
 
-  // Max cell value for heatmap intensity scaling
   const maxHeatAmount = Math.max(
     1,
     ...primary.heatmapMatrix.flatMap((r) => r.hours.map((h) => h.amount))
   )
 
   const showSection = (s: Exclude<ChartCategoryGroup, 'all'>) => groupFilter === 'all' || groupFilter === s
+  const activeTrendMetric: TimelineMetric = !compare && trendMetric === 'costs' ? 'cashflow' : trendMetric
+  const activeTimelineBarSize = report.granularity === 'monthly' ? (compare ? 9 : 12) : compare ? 18 : 24
+  const avgPrimaryMoneyIn =
+    overlaySeries.length > 0 ? primary.moneyIn / overlaySeries.length : 0
 
   return (
     <div className="space-y-6">
@@ -170,9 +297,9 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: 'All 12 Graphs' },
-            { id: 'cash_profit', label: 'Cash Waterfall & Comparison' },
-            { id: 'trends_peak', label: 'Trends, Pace & Rush Hours' },
-            { id: 'sales_mix', label: 'Payments, Products & Vehicles' },
+            { id: 'cash_profit', label: 'Cash Waterfall & Cumulative Pace' },
+            { id: 'trends_peak', label: 'A vs B Timeline, Rush Hours & Totals' },
+            { id: 'sales_mix', label: 'Payments, Products & Top Jobs' },
             { id: 'costs_risk', label: 'Expenses, AR Aging & Shift Z-Read' },
           ].map((g) => (
             <button
@@ -209,9 +336,16 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                   Where money came from, true store costs, BDO transfers &amp; owner draws
                 </p>
               </div>
-              <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
-                Profit Margin {primary.profitMarginPct}%
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                  Margin {primary.profitMarginPct}%
+                </span>
+                {compare && (
+                  <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    vs [B] {compare.profitMarginPct}%
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="h-80">
@@ -239,60 +373,68 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
             </div>
           </div>
 
-          {/* Graph 2: Cumulative Revenue Race (Period A vs Period B) */}
+          {/* Graph 2: Cumulative Revenue Race ([A] Indigo vs [B] Amber) */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-start justify-between gap-3 mb-3">
+            <div className="flex items-start justify-between gap-3 mb-2">
               <div>
                 <div className="flex items-center gap-2">
                   <Flame className="h-4 w-4 text-emerald-600" />
                   <h3 className="text-sm font-black text-slate-900">
-                    Cumulative Sales Pace ({compare ? `${primary.shortLabel} vs ${compare.shortLabel}` : primary.shortLabel})
+                    Cumulative Sales Pace ({compare ? `[A] ${primary.shortLabel} vs [B] ${compare.shortLabel}` : primary.shortLabel})
                   </h3>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Running total revenue from start to finish — see if this period leads
+                  Running total revenue from start to end — spot immediately which period pulls ahead
                 </p>
               </div>
-              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 tabular-nums">
-                Total: {PHP(primary.moneyIn)}
-              </span>
+              {!compare && (
+                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 tabular-nums">
+                  Total: {PHP(primary.moneyIn)}
+                </span>
+              )}
             </div>
 
-            <div className="h-80">
+            {compare && (
+              <CompareLegendStrip
+                labelA={primary.shortLabel}
+                valA={primary.moneyIn}
+                labelB={compare.shortLabel}
+                valB={compare.moneyIn}
+              />
+            )}
+
+            <div className={compare ? 'h-72' : 'h-80'}>
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={overlaySeries} margin={{ top: 12, right: 12, left: 0, bottom: 10 }}>
+                <AreaChart data={overlaySeries} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
                   <defs>
                     <linearGradient id="cumPrimaryGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="cumCompareGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#14B8A6" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#14B8A6" stopOpacity={0.01} />
+                      <stop offset="5%" stopColor={PERIOD_A_COLOR} stopOpacity={0.28} />
+                      <stop offset="95%" stopColor={PERIOD_A_COLOR} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="slotLabel" tick={{ fontSize: 10, fill: '#64748B' }} />
                   <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={60} />
                   <Tooltip content={<ReportTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Area
                     type="monotone"
                     dataKey="primaryCumIn"
-                    name={`${primary.shortLabel} Cumulative`}
-                    stroke="#4F46E5"
+                    name={`[A] ${primary.shortLabel}`}
+                    stroke={PERIOD_A_COLOR}
                     strokeWidth={3}
                     fill="url(#cumPrimaryGrad)"
+                    activeDot={{ r: 5, fill: PERIOD_A_COLOR, stroke: '#fff', strokeWidth: 2 }}
                   />
                   {compare && (
                     <Area
                       type="monotone"
                       dataKey="compareCumIn"
-                      name={`${compare.shortLabel} Cumulative`}
-                      stroke="#0D9488"
-                      strokeWidth={2.2}
-                      strokeDasharray="5 4"
-                      fill="url(#cumCompareGrad)"
+                      name={`[B] ${compare.shortLabel}`}
+                      stroke={PERIOD_B_STROKE}
+                      strokeWidth={2.6}
+                      strokeDasharray="6 3"
+                      fill="transparent"
+                      activeDot={{ r: 5, fill: PERIOD_B_COLOR, stroke: '#fff', strokeWidth: 2 }}
                     />
                   )}
                 </AreaChart>
@@ -303,12 +445,12 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
       )}
 
       {/* ════════════════════════════════════════════════════════════════════ */}
-      {/* SECTION B: TIMELINE BAR/LINE + SIDE-BY-SIDE COMPARISON              */}
+      {/* SECTION B: TIMELINE COMPARISON + RUSH HOURS + SIDE-BY-SIDE TOTALS   */}
       {/* ════════════════════════════════════════════════════════════════════ */}
       {showSection('trends_peak') && (
         <>
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
               <div>
                 <div className="flex items-center gap-2">
                   <TrendingUp className="h-4 w-4 text-indigo-600" />
@@ -318,124 +460,272 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                       : report.granularity === 'weekly'
                       ? 'Day-by-Day Weekly Performance (Mon–Sun)'
                       : report.granularity === 'monthly'
-                      ? 'Daily Cashflow & Profit Across the Month'
+                      ? compare
+                        ? 'Day-by-Day Monthly Comparison ([A] vs [B])'
+                        : 'Daily Cashflow & Profit Across the Month'
                       : 'Month-by-Month Yearly Performance (Jan–Dec)'}
                   </h3>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {compare
-                    ? `Comparing ${primary.branchLabel} (${primary.shortLabel}) vs ${compare.branchLabel} (${compare.shortLabel})`
+                    ? `Side-by-side slot comparison: [A] ${primary.branchLabel} (${primary.shortLabel}) vs [B] ${compare.branchLabel} (${compare.shortLabel})`
                     : `${primary.branchLabel} · ${primary.label}`}
                 </p>
               </div>
 
-              <div className="inline-flex rounded-xl bg-slate-100 p-1 print:hidden">
-                {[
-                  { id: 'cashflow', label: 'Money In vs Costs' },
-                  { id: 'profit', label: 'Net Profit Line' },
-                  { id: 'orders', label: 'Orders Count' },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setTrendMetric(t.id as typeof trendMetric)}
-                    className={cn(
-                      'rounded-lg px-2.5 py-1 text-xs font-bold transition-all',
-                      trendMetric === t.id
-                        ? 'bg-white text-indigo-700 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    )}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                {compare && trendMetric !== 'profit' && (
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setCompareTimelineStyle('bars')}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition',
+                        compareTimelineStyle === 'bars'
+                          ? 'bg-white text-indigo-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                      title="Side-by-side grouped bars"
+                    >
+                      <BarChart2 className="h-3 w-3" />
+                      <span>Bars</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareTimelineStyle('lines')}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition',
+                        compareTimelineStyle === 'lines'
+                          ? 'bg-white text-indigo-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                      title="Dual overlay lines"
+                    >
+                      <Activity className="h-3 w-3" />
+                      <span>Lines</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  {(compare
+                    ? [
+                        { id: 'cashflow', label: 'Sales (A vs B)' },
+                        { id: 'costs', label: 'Costs (A vs B)' },
+                        { id: 'profit', label: 'Net Profit (A vs B)' },
+                        { id: 'orders', label: 'Orders (A vs B)' },
+                      ]
+                    : [
+                        { id: 'cashflow', label: 'Money In vs Costs' },
+                        { id: 'profit', label: 'Net Profit Line' },
+                        { id: 'orders', label: 'Orders Count' },
+                      ]
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTrendMetric(t.id as TimelineMetric)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1 text-xs font-bold transition-all',
+                        activeTrendMetric === t.id
+                          ? 'bg-white text-indigo-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
+            {compare && (
+              <CompareLegendStrip
+                labelA={primary.shortLabel}
+                valA={
+                  trendMetric === 'costs'
+                    ? primary.storeCosts
+                    : trendMetric === 'profit'
+                    ? primary.netProfit
+                    : trendMetric === 'orders'
+                    ? primary.ordersCount
+                    : primary.moneyIn
+                }
+                labelB={compare.shortLabel}
+                valB={
+                  trendMetric === 'costs'
+                    ? compare.storeCosts
+                    : trendMetric === 'profit'
+                    ? compare.netProfit
+                    : trendMetric === 'orders'
+                    ? compare.ordersCount
+                    : compare.moneyIn
+                }
+                colorA={trendMetric === 'costs' ? COST_A_COLOR : PERIOD_A_COLOR}
+                isCount={trendMetric === 'orders'}
+                favorableWhenUp={trendMetric !== 'costs'}
+              />
+            )}
+
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
-                {trendMetric === 'cashflow' ? (
-                  <ComposedChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="slotLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={64} />
-                    <Tooltip content={<ReportTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar
-                      dataKey="primaryMoneyIn"
-                      name={`${primary.shortLabel} Money In`}
-                      fill="#4F46E5"
-                      radius={[6, 6, 0, 0]}
-                      barSize={report.granularity === 'monthly' ? 12 : 24}
-                    />
-                    <Bar
-                      dataKey="primaryCosts"
-                      name={`${primary.shortLabel} Store Costs`}
-                      fill="#F43F5E"
-                      radius={[6, 6, 0, 0]}
-                      barSize={report.granularity === 'monthly' ? 12 : 24}
-                    />
-                    {compare && (
-                      <Line
+                {!compare ? (
+                  activeTrendMetric === 'profit' ? (
+                    <AreaChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                      <defs>
+                        <linearGradient id="singleProfitGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#059669" stopOpacity={0.28} />
+                          <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="slotLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
+                      <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={64} />
+                      <ReferenceLine y={0} stroke="#94A3B8" strokeDasharray="3 3" />
+                      <Tooltip content={<ReportTooltip />} />
+                      <Area
                         type="monotone"
-                        dataKey="compareMoneyIn"
-                        name={`${compare.shortLabel} Money In (Compare)`}
-                        stroke="#0D9488"
-                        strokeWidth={2.5}
-                        strokeDasharray="5 4"
+                        dataKey="primaryProfit"
+                        name={`${primary.shortLabel} Net Profit`}
+                        stroke="#059669"
+                        fill="url(#singleProfitGrad)"
+                        strokeWidth={3}
                         dot={{ r: 3 }}
                       />
-                    )}
-                  </ComposedChart>
-                ) : trendMetric === 'profit' ? (
-                  <ComposedChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                    </AreaChart>
+                  ) : activeTrendMetric === 'orders' ? (
+                    <BarChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="slotLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} width={40} allowDecimals={false} />
+                      <Tooltip content={<ReportTooltip isCount />} />
+                      <Bar dataKey="primaryOrders" name={`${primary.shortLabel} Orders`} fill="#2563EB" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  ) : (
+                    <ComposedChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="slotLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
+                      <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={64} />
+                      {avgPrimaryMoneyIn > 0 && (
+                        <ReferenceLine
+                          y={avgPrimaryMoneyIn}
+                          stroke="#6366F1"
+                          strokeDasharray="4 4"
+                          label={{ value: `Avg ${shortPeso(Math.round(avgPrimaryMoneyIn))}`, position: 'insideTopRight', fill: '#4F46E5', fontSize: 10 }}
+                        />
+                      )}
+                      <Tooltip content={<ReportTooltip />} />
+                      <Bar
+                        dataKey="primaryMoneyIn"
+                        name="Money In"
+                        fill={PERIOD_A_COLOR}
+                        radius={[6, 6, 0, 0]}
+                        barSize={activeTimelineBarSize}
+                      />
+                      <Bar
+                        dataKey="primaryCosts"
+                        name="Store Costs"
+                        fill={COST_A_COLOR}
+                        radius={[6, 6, 0, 0]}
+                        barSize={activeTimelineBarSize}
+                      />
+                    </ComposedChart>
+                  )
+                ) : trendMetric === 'profit' || compareTimelineStyle === 'lines' ? (
+                  <LineChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis dataKey="slotLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={64} />
-                    <ReferenceLine y={0} stroke="#94A3B8" strokeDasharray="3 3" />
-                    <Tooltip content={<ReportTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <YAxis
+                      tickFormatter={trendMetric === 'orders' ? undefined : shortPeso}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={trendMetric === 'orders' ? 40 : 64}
+                      allowDecimals={trendMetric !== 'orders'}
+                    />
+                    {trendMetric === 'profit' && <ReferenceLine y={0} stroke="#94A3B8" strokeDasharray="3 3" />}
+                    <Tooltip content={<ReportTooltip isCount={trendMetric === 'orders'} favorableWhenUp={trendMetric !== 'costs'} />} />
                     <Line
                       type="monotone"
-                      dataKey="primaryProfit"
-                      name={`${primary.shortLabel} Net Profit`}
-                      stroke="#059669"
+                      dataKey={
+                        trendMetric === 'costs'
+                          ? 'primaryCosts'
+                          : trendMetric === 'profit'
+                          ? 'primaryProfit'
+                          : trendMetric === 'orders'
+                          ? 'primaryOrders'
+                          : 'primaryMoneyIn'
+                      }
+                      name={`[A] ${primary.shortLabel}`}
+                      stroke={trendMetric === 'costs' ? COST_A_COLOR : PERIOD_A_COLOR}
                       strokeWidth={3}
-                      dot={{ r: 3.5 }}
+                      dot={{ r: 3 }}
+                      activeDot={{ r: 5.5, stroke: '#fff', strokeWidth: 2 }}
                     />
-                    {compare && (
-                      <Line
-                        type="monotone"
-                        dataKey="compareProfit"
-                        name={`${compare.shortLabel} Net Profit`}
-                        stroke="#64748B"
-                        strokeWidth={2}
-                        strokeDasharray="5 4"
-                        dot={{ r: 3 }}
-                      />
-                    )}
-                  </ComposedChart>
+                    <Line
+                      type="monotone"
+                      dataKey={
+                        trendMetric === 'costs'
+                          ? 'compareCosts'
+                          : trendMetric === 'profit'
+                          ? 'compareProfit'
+                          : trendMetric === 'orders'
+                          ? 'compareOrders'
+                          : 'compareMoneyIn'
+                      }
+                      name={`[B] ${compare.shortLabel}`}
+                      stroke={PERIOD_B_STROKE}
+                      strokeWidth={2.5}
+                      strokeDasharray="6 3"
+                      dot={{ r: 2.5 }}
+                      activeDot={{ r: 5.5, stroke: '#fff', strokeWidth: 2 }}
+                    />
+                  </LineChart>
                 ) : (
-                  <BarChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                  <BarChart data={overlaySeries} margin={{ top: 10, right: 16, left: 0, bottom: 5 }} barGap={2}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis dataKey="slotLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#64748B' }} width={40} allowDecimals={false} />
-                    <Tooltip content={<ReportTooltip isCount />} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="primaryOrders" name={`${primary.shortLabel} Orders`} fill="#2563EB" radius={[6, 6, 0, 0]} />
-                    {compare && (
-                      <Bar dataKey="compareOrders" name={`${compare.shortLabel} Orders`} fill="#94A3B8" radius={[6, 6, 0, 0]} />
-                    )}
+                    <YAxis
+                      tickFormatter={trendMetric === 'orders' ? undefined : shortPeso}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      width={trendMetric === 'orders' ? 40 : 64}
+                      allowDecimals={trendMetric !== 'orders'}
+                    />
+                    <Tooltip content={<ReportTooltip isCount={trendMetric === 'orders'} favorableWhenUp={trendMetric !== 'costs'} />} />
+                    <Bar
+                      dataKey={
+                        trendMetric === 'costs'
+                          ? 'primaryCosts'
+                          : trendMetric === 'orders'
+                          ? 'primaryOrders'
+                          : 'primaryMoneyIn'
+                      }
+                      name={`[A] ${primary.shortLabel}`}
+                      fill={trendMetric === 'costs' ? COST_A_COLOR : PERIOD_A_COLOR}
+                      radius={[5, 5, 0, 0]}
+                      barSize={activeTimelineBarSize}
+                    />
+                    <Bar
+                      dataKey={
+                        trendMetric === 'costs'
+                          ? 'compareCosts'
+                          : trendMetric === 'orders'
+                          ? 'compareOrders'
+                          : 'compareMoneyIn'
+                      }
+                      name={`[B] ${compare.shortLabel}`}
+                      fill={PERIOD_B_COLOR}
+                      radius={[5, 5, 0, 0]}
+                      barSize={activeTimelineBarSize}
+                    />
                   </BarChart>
                 )}
               </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Graph 4: Busy Hours & Days Intensity Heatmap + Side-by-Side Comparison */}
+          {/* Graph 4 & 5: Rush Hours Heatmap + Period A vs Period B Totals */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            {/* Heatmap (7 cols) */}
-            <div className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            {/* Heatmap (6 cols when compare ON, 7 cols when OFF) */}
+            <div className={cn(compare ? 'xl:col-span-6' : 'xl:col-span-7', 'rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs')}>
               <div className="flex items-start justify-between gap-2 mb-4">
                 <div>
                   <div className="flex items-center gap-2">
@@ -490,7 +780,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                               <div
                                 title={`${row.day} ${cell.hourLabel}: ${PHP_DEC(cell.amount)} (${cell.count} payments)`}
                                 className={cn(
-                                  'h-7 min-w-[26px] rounded-md flex items-center justify-center font-bold tabular-nums cursor-default transition hover:ring-2 hover:ring-indigo-400',
+                                  'h-7 min-w-[24px] rounded-md flex items-center justify-center font-bold tabular-nums cursor-default transition hover:ring-2 hover:ring-indigo-400',
                                   bgClass
                                 )}
                               >
@@ -509,46 +799,89 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
               </div>
             </div>
 
-            {/* Graph 5: Side-by-Side Comparison (5 cols) */}
-            <div className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 mb-1">
-                <ArrowLeftRight className="h-4 w-4 text-emerald-600" />
-                <h3 className="text-sm font-black text-slate-900">
-                  {compare ? 'Period A vs Period B Totals' : 'Key Cashflow Totals'}
-                </h3>
+            {/* Graph 5: Side-by-Side Comparison (6 cols when compare ON, 5 cols when OFF) */}
+            <div className={cn(compare ? 'xl:col-span-6' : 'xl:col-span-5', 'rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs')}>
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <ArrowLeftRight className="h-4 w-4 text-indigo-600" />
+                    <h3 className="text-sm font-black text-slate-900">
+                      {compare ? 'Period [A] vs Period [B] Key Totals' : 'Key Cashflow Totals'}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {compare
+                      ? `[A] ${primary.branchLabel} (${primary.shortLabel}) vs [B] ${compare.branchLabel} (${compare.shortLabel})`
+                      : 'Revenue, Costs, Net Profit, BDO Deposits & Owner Draws'}
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-slate-500 mb-3">
-                {compare
-                  ? `${primary.branchLabel} (${primary.shortLabel}) vs ${compare.branchLabel} (${compare.shortLabel})`
-                  : 'Revenue, Costs, Net Profit, BDO Deposits & Owner Draws'}
-              </p>
-              <div className="h-64">
+
+              {compare && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-800">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
+                    [A] {primary.shortLabel}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-bold text-amber-800">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
+                    [B] {compare.branchId !== primary.branchId ? compare.branchLabel : compare.shortLabel}
+                  </span>
+                </div>
+              )}
+
+              <div className="h-60">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={sideBySideBars} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
+                  <BarChart data={sideBySideBars} margin={{ top: 8, right: 8, left: 0, bottom: 16 }} barGap={3}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis
                       dataKey="metric"
                       tick={{ fontSize: 10, fill: '#475569' }}
                       interval={0}
-                      angle={-15}
+                      angle={-14}
                       textAnchor="end"
                       height={44}
                     />
                     <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={56} />
                     <Tooltip content={<ReportTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="primary" name={primary.shortLabel} fill="#4F46E5" radius={[5, 5, 0, 0]} />
+                    <Bar dataKey="primary" name={`[A] ${primary.shortLabel}`} fill={PERIOD_A_COLOR} radius={[5, 5, 0, 0]} />
                     {compare && (
                       <Bar
                         dataKey="compare"
-                        name={compare.branchId !== primary.branchId ? compare.branchLabel : compare.shortLabel}
-                        fill="#14B8A6"
+                        name={`[B] ${compare.branchId !== primary.branchId ? compare.branchLabel : compare.shortLabel}`}
+                        fill={PERIOD_B_COLOR}
                         radius={[5, 5, 0, 0]}
                       />
                     )}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+
+              {/* Compact A vs B Metric Delta Pills */}
+              {compare && (
+                <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { label: 'Money In', a: primary.moneyIn, b: compare.moneyIn, goodUp: true },
+                    { label: 'Store Costs', a: primary.storeCosts, b: compare.storeCosts, goodUp: false },
+                    { label: 'Net Profit', a: primary.netProfit, b: compare.netProfit, goodUp: true },
+                    { label: 'BDO Sent', a: primary.bankDeposits, b: compare.bankDeposits, goodUp: true },
+                  ].map((m) => {
+                    const diff = m.a - m.b
+                    const pct = Math.abs(m.b) > 0.01 ? Number(((diff / Math.abs(m.b)) * 100).toFixed(0)) : null
+                    const isGood = m.goodUp ? diff >= 0 : diff <= 0
+                    return (
+                      <div key={m.label} className="rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+                        <p className="text-[10px] font-bold text-slate-500">{m.label}</p>
+                        <p className={cn('text-xs font-black tabular-nums mt-0.5', isGood ? 'text-emerald-700' : 'text-rose-700')}>
+                          {diff >= 0 ? '+' : '-'}
+                          {shortPeso(Math.abs(Math.round(diff)))}
+                          {pct !== null && ` (${pct >= 0 ? '+' : ''}${pct}%)`}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </>
@@ -560,17 +893,75 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
       {showSection('sales_mix') && (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Graph 6: Payment Methods */}
+            {/* Graph 6: Payment Methods (Single Donut OR [A] vs [B] Share Shift) */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 mb-1">
-                <CreditCard className="h-4 w-4 text-blue-600" />
-                <h3 className="text-sm font-black text-slate-900">How Customers Paid</h3>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-blue-600" />
+                  <h3 className="text-sm font-black text-slate-900">How Customers Paid</h3>
+                </div>
+                {compare && (
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                    [A] vs [B]
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-500 mb-3">Cash vs GCash vs Bank Transfer</p>
+              <p className="text-xs text-slate-500 mb-3">
+                {compare ? `Channel share & volume shift vs ${compare.shortLabel}` : 'Cash vs GCash vs Bank Transfer'}
+              </p>
 
-              {primary.paymentChannels.length === 0 ? (
+              {primary.paymentChannels.length === 0 && (!compare || paymentComparison.length === 0) ? (
                 <div className="h-56 flex items-center justify-center text-xs text-slate-400">
                   No payment inflows recorded.
+                </div>
+              ) : compare ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 text-[10px] font-bold pb-1 border-b border-slate-100">
+                    <span className="inline-flex items-center gap-1 text-indigo-700">
+                      <span className="h-2 w-2 rounded-sm bg-indigo-600" />
+                      [A] {primary.shortLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-700">
+                      <span className="h-2 w-2 rounded-sm bg-amber-500" />
+                      [B] {compare.shortLabel}
+                    </span>
+                  </div>
+                  {paymentComparison.map((pc) => (
+                    <div key={pc.channel} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800">{pc.channel}</span>
+                        <span
+                          className={cn(
+                            'rounded-full px-1.5 py-0.5 text-[10px] font-black tabular-nums',
+                            pc.diff >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                          )}
+                        >
+                          {pc.pctDiff >= 0 ? '+' : ''}
+                          {pc.pctDiff} pts share
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-black text-indigo-700 w-4">[A]</span>
+                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pc.primaryPct}%` }} />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-900 tabular-nums w-24 text-right">
+                            {PHP(pc.primaryAmount)} ({pc.primaryPct}%)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-black text-amber-700 w-4">[B]</span>
+                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-amber-500" style={{ width: `${pc.comparePct}%` }} />
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-600 tabular-nums w-24 text-right">
+                            {PHP(pc.compareAmount)} ({pc.comparePct}%)
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -615,17 +1006,75 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
               )}
             </div>
 
-            {/* Graph 7: Product Category Mix */}
+            {/* Graph 7: Product Category Mix (Single Donut OR [A] vs [B] Shift) */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 mb-1">
-                <ShoppingBag className="h-4 w-4 text-amber-600" />
-                <h3 className="text-sm font-black text-slate-900">What Customers Bought</h3>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2">
+                  <ShoppingBag className="h-4 w-4 text-amber-600" />
+                  <h3 className="text-sm font-black text-slate-900">What Customers Bought</h3>
+                </div>
+                {compare && (
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                    [A] vs [B]
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-500 mb-3">Sales mix across apparel, printing &amp; supplies</p>
+              <p className="text-xs text-slate-500 mb-3">
+                {compare ? `Product demand comparison vs ${compare.shortLabel}` : 'Sales mix across apparel, printing & supplies'}
+              </p>
 
-              {primary.salesMix.length === 0 ? (
+              {primary.salesMix.length === 0 && (!compare || salesMixComparison.length === 0) ? (
                 <div className="h-56 flex items-center justify-center text-xs text-slate-400">
                   No categorized sales orders in this period.
+                </div>
+              ) : compare ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 text-[10px] font-bold pb-1 border-b border-slate-100">
+                    <span className="inline-flex items-center gap-1 text-indigo-700">
+                      <span className="h-2 w-2 rounded-sm bg-indigo-600" />
+                      [A] {primary.shortLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-700">
+                      <span className="h-2 w-2 rounded-sm bg-amber-500" />
+                      [B] {compare.shortLabel}
+                    </span>
+                  </div>
+                  {salesMixComparison.slice(0, 5).map((m) => (
+                    <div key={m.category} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-bold text-slate-800 truncate">{m.category}</span>
+                        <span
+                          className={cn(
+                            'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-black tabular-nums',
+                            m.diff >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                          )}
+                        >
+                          {m.diff >= 0 ? '+' : '-'}
+                          {shortPeso(Math.abs(Math.round(m.diff)))}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-black text-indigo-700 w-4">[A]</span>
+                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-indigo-600" style={{ width: `${m.primaryPct}%` }} />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-900 tabular-nums w-24 text-right">
+                            {shortPeso(Math.round(m.primaryAmount))} ({m.primaryPct}%)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-black text-amber-700 w-4">[B]</span>
+                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-amber-500" style={{ width: `${m.comparePct}%` }} />
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-600 tabular-nums w-24 text-right">
+                            {shortPeso(Math.round(m.compareAmount))} ({m.comparePct}%)
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -672,19 +1121,28 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
 
             {/* Graph 8: Monthly Week-by-Week Pace OR Delivery Vehicles & Fulfillment */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 mb-1">
-                {hasMonthlyWeeks ? (
-                  <CalendarRange className="h-4 w-4 text-violet-600" />
-                ) : (
-                  <Truck className="h-4 w-4 text-violet-600" />
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2">
+                  {hasMonthlyWeeks ? (
+                    <CalendarRange className="h-4 w-4 text-violet-600" />
+                  ) : (
+                    <Truck className="h-4 w-4 text-violet-600" />
+                  )}
+                  <h3 className="text-sm font-black text-slate-900">
+                    {hasMonthlyWeeks ? 'Week-by-Week Monthly Pace' : 'Walk-In vs Pickup vs Delivery'}
+                  </h3>
+                </div>
+                {compare && hasMonthlyWeeks && (
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                    [A] vs [B]
+                  </span>
                 )}
-                <h3 className="text-sm font-black text-slate-900">
-                  {hasMonthlyWeeks ? 'Week-by-Week Monthly Pace' : 'Walk-In vs Pickup vs Delivery'}
-                </h3>
               </div>
               <p className="text-xs text-slate-500 mb-3">
                 {hasMonthlyWeeks
-                  ? 'Weekly contribution toward monthly profit target'
+                  ? compare
+                    ? `Weekly Money In comparison (${primary.shortLabel} vs ${compare.shortLabel})`
+                    : 'Weekly contribution toward monthly profit target'
                   : 'Order channels and 6-vehicle delivery dispatch stats'}
               </p>
 
@@ -692,28 +1150,59 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                 <div className="space-y-3">
                   <div className="h-44">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={primary.weeklyRollup} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                        <XAxis dataKey="slotKey" tick={{ fontSize: 11, fill: '#475569' }} />
-                        <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={52} />
-                        <Tooltip content={<ReportTooltip />} />
-                        <Bar dataKey="moneyIn" name="Money In" fill="#4F46E5" radius={[5, 5, 0, 0]} />
-                        <Bar dataKey="storeCosts" name="Costs" fill="#F43F5E" radius={[5, 5, 0, 0]} />
-                      </BarChart>
+                      {compare ? (
+                        <BarChart data={weeklyComparison} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                          <XAxis dataKey="slotKey" tick={{ fontSize: 11, fill: '#475569' }} />
+                          <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={52} />
+                          <Tooltip content={<ReportTooltip />} />
+                          <Bar dataKey="primaryMoneyIn" name={`[A] ${primary.shortLabel}`} fill={PERIOD_A_COLOR} radius={[5, 5, 0, 0]} />
+                          <Bar dataKey="compareMoneyIn" name={`[B] ${compare.shortLabel}`} fill={PERIOD_B_COLOR} radius={[5, 5, 0, 0]} />
+                        </BarChart>
+                      ) : (
+                        <BarChart data={primary.weeklyRollup} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                          <XAxis dataKey="slotKey" tick={{ fontSize: 11, fill: '#475569' }} />
+                          <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={52} />
+                          <Tooltip content={<ReportTooltip />} />
+                          <Bar dataKey="moneyIn" name="Money In" fill={PERIOD_A_COLOR} radius={[5, 5, 0, 0]} />
+                          <Bar dataKey="storeCosts" name="Costs" fill={COST_A_COLOR} radius={[5, 5, 0, 0]} />
+                        </BarChart>
+                      )}
                     </ResponsiveContainer>
                   </div>
                   <div className="space-y-1.5">
-                    {primary.weeklyRollup.map((w) => (
-                      <div key={w.slotKey} className="flex items-center justify-between text-xs py-0.5">
-                        <span className="font-semibold text-slate-700">{w.slotKey} ({w.ordersCount} orders)</span>
-                        <span className="font-bold text-slate-900 tabular-nums">
-                          {PHP(w.moneyIn)} ·{' '}
-                          <span className={w.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-                            Net {PHP(w.netProfit)}
-                          </span>
-                        </span>
-                      </div>
-                    ))}
+                    {compare
+                      ? weeklyComparison.map((w) => {
+                          const wDiff = w.primaryMoneyIn - w.compareMoneyIn
+                          return (
+                            <div key={w.slotKey} className="flex items-center justify-between text-xs py-0.5">
+                              <span className="font-semibold text-slate-700">
+                                {w.slotKey} ({w.primaryOrders} vs {w.compareOrders} ord)
+                              </span>
+                              <span className="font-bold text-slate-900 tabular-nums">
+                                {PHP(w.primaryMoneyIn)} ·{' '}
+                                <span className={wDiff >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                                  {wDiff >= 0 ? '+' : '-'}
+                                  {shortPeso(Math.abs(Math.round(wDiff)))}
+                                </span>
+                              </span>
+                            </div>
+                          )
+                        })
+                      : primary.weeklyRollup.map((w) => (
+                          <div key={w.slotKey} className="flex items-center justify-between text-xs py-0.5">
+                            <span className="font-semibold text-slate-700">
+                              {w.slotKey} ({w.ordersCount} orders)
+                            </span>
+                            <span className="font-bold text-slate-900 tabular-nums">
+                              {PHP(w.moneyIn)} ·{' '}
+                              <span className={w.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                                Net {PHP(w.netProfit)}
+                              </span>
+                            </span>
+                          </div>
+                        ))}
                   </div>
                 </div>
               ) : (
@@ -778,7 +1267,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                     <XAxis type="number" tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
                     <YAxis type="category" dataKey="name" width={175} tick={{ fontSize: 11, fill: '#334155' }} />
                     <Tooltip content={<ReportTooltip />} />
-                    <Bar dataKey="revenue" name="Revenue" fill="#4F46E5" radius={[0, 6, 6, 0]} />
+                    <Bar dataKey="revenue" name="Revenue" fill={PERIOD_A_COLOR} radius={[0, 6, 6, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -792,17 +1281,28 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
       {/* ════════════════════════════════════════════════════════════════════ */}
       {showSection('costs_risk') && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          {/* Graph 10: Expense Categories Comparison (6 cols) */}
+          {/* Graph 10: Expense Categories Comparison ([A] Rose vs [B] Amber) */}
           <div className="xl:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center gap-2 mb-1">
               <PieIcon className="h-4 w-4 text-rose-600" />
               <h3 className="text-sm font-black text-slate-900">Where the Store Money Went (Costs Breakdown)</h3>
             </div>
-            <p className="text-xs text-slate-500 mb-3">
+            <p className="text-xs text-slate-500 mb-2">
               {compare
-                ? `Top expense categories in ${primary.shortLabel} vs ${compare.shortLabel}`
+                ? `Store cost categories compared: [A] ${primary.shortLabel} vs [B] ${compare.shortLabel}`
                 : 'True store expenses (excludes BDO bank deposits & owner draws)'}
             </p>
+
+            {compare && (
+              <CompareLegendStrip
+                labelA={primary.shortLabel}
+                valA={primary.storeCosts}
+                labelB={compare.shortLabel}
+                valB={compare.storeCosts}
+                colorA={COST_A_COLOR}
+                favorableWhenUp={false}
+              />
+            )}
 
             {topCategories.length === 0 ? (
               <div className="h-72 flex items-center justify-center text-xs text-slate-400">
@@ -815,11 +1315,20 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                     <XAxis type="number" tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
                     <YAxis type="category" dataKey="category" width={155} tick={{ fontSize: 10, fill: '#334155' }} />
-                    <Tooltip content={<ReportTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="primaryAmount" name={primary.shortLabel} fill="#F43F5E" radius={[0, 6, 6, 0]} />
+                    <Tooltip content={<ReportTooltip favorableWhenUp={false} />} />
+                    <Bar
+                      dataKey="primaryAmount"
+                      name={`[A] ${primary.shortLabel}`}
+                      fill={COST_A_COLOR}
+                      radius={[0, 6, 6, 0]}
+                    />
                     {compare && (
-                      <Bar dataKey="compareAmount" name={compare.shortLabel} fill="#94A3B8" radius={[0, 6, 6, 0]} />
+                      <Bar
+                        dataKey="compareAmount"
+                        name={`[B] ${compare.shortLabel}`}
+                        fill={PERIOD_B_COLOR}
+                        radius={[0, 6, 6, 0]}
+                      />
                     )}
                   </BarChart>
                 </ResponsiveContainer>

@@ -151,6 +151,10 @@ export interface PeriodSnapshot {
   netDrawerChange: number
   openingCash: number
   closingCash: number
+  activeDaysCount: number
+  dailyAvgMoneyIn: number
+  dailyAvgStoreCosts: number
+  dailyAvgNetProfit: number
   ordersCount: number
   quotesCount: number
   quoteConversionPct: number
@@ -189,6 +193,7 @@ export interface PeriodSnapshot {
 export interface ComparisonOverlayPoint {
   slotLabel: string
   subLabel?: string
+  compareSubLabel?: string
   primaryMoneyIn: number
   compareMoneyIn: number
   primaryCosts: number
@@ -251,6 +256,16 @@ export interface BusinessHealthDiagnosis {
     href: string
     ctaLabel: string
   }>
+  compareAnalysis?: {
+    verdictTitle: string
+    isPositiveLead: boolean
+    dailyPaceSummary: string
+    bullets: Array<{
+      label: string
+      tone: 'up' | 'down' | 'neutral'
+      text: string
+    }>
+  }
 }
 
 export interface CashPositionSummary {
@@ -304,6 +319,38 @@ export interface BusinessReportResult {
     diff: number
     pctShare: number
     fill: string
+  }>
+  paymentComparison: Array<{
+    channel: string
+    primaryAmount: number
+    compareAmount: number
+    primaryPct: number
+    comparePct: number
+    pctDiff: number
+    diff: number
+    fill: string
+  }>
+  salesMixComparison: Array<{
+    category: string
+    primaryAmount: number
+    compareAmount: number
+    primaryPct: number
+    comparePct: number
+    pctDiff: number
+    diff: number
+    fill: string
+  }>
+  weeklyComparison: Array<{
+    slotKey: string
+    slotLabel: string
+    primaryMoneyIn: number
+    compareMoneyIn: number
+    primaryCosts: number
+    compareCosts: number
+    primaryProfit: number
+    compareProfit: number
+    primaryOrders: number
+    compareOrders: number
   }>
   scorecardRows: ScorecardRow[]
   insights: ReportInsight[]
@@ -983,6 +1030,7 @@ function computeWindowSnapshot(params: {
     })
   }
   const closingCash = dailyZReadRows.length > 0 ? dailyZReadRows[dailyZReadRows.length - 1].closing : openingCash
+  const activeDaysCount = dailyZReadRows.filter((z) => z.posIn > 0 || z.operatingOut > 0 || z.ownerDraw > 0).length
 
   const shiftVarianceRows = sortedRecs.map((r) => {
     const dk = dateKeyFromIso(r.shift_opened_at)
@@ -1163,6 +1211,10 @@ function computeWindowSnapshot(params: {
     netDrawerChange: Number((netProfit - netBankTransfer - ownerDraws).toFixed(2)),
     openingCash: Number(openingCash.toFixed(2)),
     closingCash: Number(closingCash.toFixed(2)),
+    activeDaysCount,
+    dailyAvgMoneyIn: activeDaysCount > 0 ? Number((moneyIn / activeDaysCount).toFixed(2)) : 0,
+    dailyAvgStoreCosts: activeDaysCount > 0 ? Number((storeCosts / activeDaysCount).toFixed(2)) : 0,
+    dailyAvgNetProfit: activeDaysCount > 0 ? Number((netProfit / activeDaysCount).toFixed(2)) : 0,
     ordersCount,
     quotesCount: periodQuotes.length,
     quoteConversionPct: Number(quoteConversionPct.toFixed(1)),
@@ -1302,12 +1354,24 @@ function buildAiDiagnosis(params: {
   cashPosition: CashPositionSummary
   inventorySummary: InventoryHealthSummary
   productionSummary: ProductionHealthSummary
+  categoryComparison: BusinessReportResult['categoryComparison']
+  paymentComparison: BusinessReportResult['paymentComparison']
+  salesMixComparison: BusinessReportResult['salesMixComparison']
 }): BusinessHealthDiagnosis {
-  const { primary, compare, cashPosition, inventorySummary, productionSummary } = params
+  const {
+    primary,
+    compare,
+    cashPosition,
+    inventorySummary,
+    productionSummary,
+    categoryComparison,
+    paymentComparison,
+    salesMixComparison,
+  } = params
   const fmtP = (n: number) => `₱${Math.round(Math.abs(n)).toLocaleString('en-PH')}`
 
   const pScores = scoreSnapshotPillars(primary, compare, cashPosition, inventorySummary)
-  const cScores = compare ? scoreSnapshotPillars(compare, null, cashPosition, inventorySummary) : null
+  const cScores = compare ? scoreSnapshotPillars(compare, primary, cashPosition, inventorySummary) : null
 
   const overallScore = pScores.overall
   const grade: BusinessHealthDiagnosis['grade'] =
@@ -1350,32 +1414,122 @@ function buildAiDiagnosis(params: {
     headline = `Cash Alert: Store costs exceeded sales by ${fmtP(primary.netProfit)} in ${primary.label}`
   }
 
-  // Plain-English AI Executive Teller Story
+  // Rich Inline Tagged AI Executive Teller Story ({{a:..}}, {{b:..}}, {{up:..}}, {{down:..}}, {{hi:..}}, {{ul:..}})
   const growthDiff = compare ? primary.moneyIn - compare.moneyIn : 0
   const growthPct = compare ? calcDeltaPct(primary.moneyIn, compare.moneyIn) : null
+  const paceDiff = compare ? primary.dailyAvgMoneyIn - compare.dailyAvgMoneyIn : 0
+  const pacePct = compare ? calcDeltaPct(primary.dailyAvgMoneyIn, compare.dailyAvgMoneyIn) : null
+  const marginDiffPts = compare ? Number((primary.profitMarginPct - compare.profitMarginPct).toFixed(1)) : 0
+  const profitDiff = compare ? primary.netProfit - compare.netProfit : 0
+  const profitPct = compare ? calcDeltaPct(primary.netProfit, compare.netProfit) : null
+  const costDiff = compare ? primary.storeCosts - compare.storeCosts : 0
+  const costPct = compare ? calcDeltaPct(primary.storeCosts, compare.storeCosts) : null
+
   let summaryParagraph = ''
   if (primary.moneyIn === 0 && primary.storeCosts === 0) {
-    summaryParagraph = `There are zero sales or store expenses recorded inside ${primary.label} for ${primary.branchLabel}. Use the "Latest Data" button at the top right or switch dates to review your historical MultiPrint records.`
+    summaryParagraph = `There are {{down:zero sales or store expenses}} recorded inside {{a:${primary.label}}} for ${primary.branchLabel}. Use the {{ul:Latest Data}} button above or switch dates to review active MultiPrint records.`
   } else {
     const compareSentence = compare
       ? growthPct !== null
         ? growthDiff >= 0
-          ? ` Revenue grew +${growthPct}% (+${fmtP(growthDiff)}) compared to ${compare.branchLabel} (${compare.shortLabel}).`
-          : ` Revenue dipped ${growthPct}% (-${fmtP(growthDiff)}) compared to ${compare.branchLabel} (${compare.shortLabel}).`
+          ? ` Compared against {{b:${compare.branchLabel} (${compare.shortLabel})}}, sales jumped {{up:+${growthPct}% (+${fmtP(growthDiff)})}} (${pacePct !== null && paceDiff >= 0 ? `{{up:+${pacePct}% daily pace}}` : `running at {{hi:${fmtP(primary.dailyAvgMoneyIn)}/day}} vs {{b:${fmtP(compare.dailyAvgMoneyIn)}/day}}`}).`
+          : ` Against {{b:${compare.branchLabel} (${compare.shortLabel})}}, total revenue is {{down:${growthPct}% (-${fmtP(growthDiff)})}}${paceDiff > 0 ? ` — though {{up:daily pace is actually +${pacePct}% faster (${fmtP(primary.dailyAvgMoneyIn)}/day vs ${fmtP(compare.dailyAvgMoneyIn)}/day)}} across {{a:${primary.activeDaysCount} active days}}` : ''}.`
         : ''
       : ''
 
     const profitSentence =
       primary.netProfit >= 0
-        ? `${primary.branchLabel} brought in ${fmtP(primary.moneyIn)} across ${primary.ordersCount} orders and spent ${fmtP(primary.storeCosts)} on true store costs (sewers, suppliers, shipping, bills, and staff advances), leaving +${fmtP(primary.netProfit)} net profit (${primary.profitMarginPct}% margin).`
-        : `${primary.branchLabel} collected ${fmtP(primary.moneyIn)} across ${primary.ordersCount} orders, while store costs reached ${fmtP(primary.storeCosts)} — creating a -${fmtP(primary.netProfit)} net shortfall for the window.`
+        ? `{{a:${primary.branchLabel} (${primary.shortLabel})}} brought in {{up:${fmtP(primary.moneyIn)}}} across {{hi:${primary.ordersCount} orders}} and spent {{down:${fmtP(primary.storeCosts)}}} on true store costs (sewers, suppliers, shipping, bills & payroll), keeping {{up:+${fmtP(primary.netProfit)} net profit (${primary.profitMarginPct}% margin)}}.`
+        : `{{a:${primary.branchLabel} (${primary.shortLabel})}} collected {{hi:${fmtP(primary.moneyIn)}}} across {{hi:${primary.ordersCount} orders}}, while store costs reached {{down:${fmtP(primary.storeCosts)}}} — creating a {{down:-${fmtP(primary.netProfit)} net shortfall}}.`
 
     const cashSentence =
       cashPosition.daysRunway !== null
-        ? ` With ${fmtP(cashPosition.totalLiquidCash)} total liquid cash across drawers, safes, and BDO, you hold roughly ${cashPosition.daysRunway} days of operating runway.`
-        : ` Total live liquid cash across store drawers, vaults, and bank accounts sits at ${fmtP(cashPosition.totalLiquidCash)}.`
+        ? ` With {{hi:${fmtP(cashPosition.totalLiquidCash)}}} live liquid cash across drawers, GCash & BDO, you hold roughly {{ul:${cashPosition.daysRunway} days of operating runway}}.`
+        : ` Live liquid cash across store drawers, GCash, and BDO sits at {{hi:${fmtP(cashPosition.totalLiquidCash)}}}.`
 
     summaryParagraph = `${profitSentence}${compareSentence}${cashSentence}`
+  }
+
+  // Deep Side-by-Side Comparison Narrative Bullets (Period A vs Period B)
+  let compareAnalysis: BusinessHealthDiagnosis['compareAnalysis'] | undefined
+  if (compare) {
+    const isPartialPaceAhead =
+      primary.activeDaysCount > 0 &&
+      compare.activeDaysCount > 0 &&
+      primary.activeDaysCount < compare.activeDaysCount * 0.6 &&
+      paceDiff > 0
+
+    const verdictTitle =
+      growthDiff >= 0
+        ? `Period [A] leads Period [B] by +${fmtP(growthDiff)} (${growthPct !== null ? `+${growthPct}%` : 'Ahead'})`
+        : isPartialPaceAhead
+        ? `Period [A] (${primary.activeDaysCount}d) is outpacing [B] daily by +${fmtP(paceDiff)}/day`
+        : `Period [A] trails Period [B] by -${fmtP(growthDiff)} (${growthPct !== null ? `${growthPct}%` : 'Behind'})`
+
+    const dailyPaceSummary =
+      primary.activeDaysCount > 0 && compare.activeDaysCount > 0
+        ? `{{a:${primary.shortLabel}: ${fmtP(primary.dailyAvgMoneyIn)}/day}} (${primary.activeDaysCount}d) vs {{b:${compare.shortLabel}: ${fmtP(compare.dailyAvgMoneyIn)}/day}} (${compare.activeDaysCount}d) — ${
+            paceDiff >= 0
+              ? `{{up:+${fmtP(paceDiff)}/day faster${pacePct !== null ? ` (+${pacePct}%)` : ''}}}`
+              : `{{down:-${fmtP(paceDiff)}/day slower${pacePct !== null ? ` (${pacePct}%)` : ''}}}`
+          }`
+        : `Comparing {{a:${primary.shortLabel}}} vs {{b:${compare.shortLabel}}}`
+
+    const bullets: Array<{ label: string; tone: 'up' | 'down' | 'neutral'; text: string }> = []
+
+    // 1. Order Volume & Average Ticket Driver
+    const ordDiff = primary.ordersCount - compare.ordersCount
+    const avgDiff = primary.avgOrderValue - compare.avgOrderValue
+    bullets.push({
+      label: 'Orders & Ticket',
+      tone: ordDiff >= 0 && avgDiff >= 0 ? 'up' : ordDiff < 0 && avgDiff < 0 ? 'down' : 'neutral',
+      text: `{{a:${primary.ordersCount} orders}} vs {{b:${compare.ordersCount} orders}} (${ordDiff >= 0 ? `{{up:+${ordDiff} orders}}` : `{{down:${ordDiff} orders}}`}), with average basket at {{a:${fmtP(primary.avgOrderValue)}}} vs {{b:${fmtP(compare.avgOrderValue)}}} (${avgDiff >= 0 ? `{{up:+${fmtP(avgDiff)}/order}}` : `{{down:-${fmtP(avgDiff)}/order}}`}).`,
+    })
+
+    // 2. Profit & Margin Shift
+    bullets.push({
+      label: 'Profit & Margin',
+      tone: profitDiff >= 0 ? 'up' : 'down',
+      text: `Net profit shifted from {{b:${fmtP(compare.netProfit)} (${compare.profitMarginPct}%)}} to {{a:${fmtP(primary.netProfit)} (${primary.profitMarginPct}%)}} — a ${
+        profitDiff >= 0
+          ? `{{up:+${fmtP(profitDiff)}${profitPct !== null ? ` (+${profitPct}%)` : ''} gain}}`
+          : `{{down:-${fmtP(profitDiff)}${profitPct !== null ? ` (${profitPct}%)` : ''} drop}}`
+      } with margin ${marginDiffPts >= 0 ? `{{up:up +${marginDiffPts} pts}}` : `{{down:down ${marginDiffPts} pts}}`}.`,
+    })
+
+    // 3. Biggest Expense Driver Shift
+    const topCostMover = [...categoryComparison].sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0]
+    if (topCostMover) {
+      bullets.push({
+        label: 'Biggest Cost Shift',
+        tone: topCostMover.diff <= 0 ? 'up' : 'down',
+        text: `Total store costs ${costDiff >= 0 ? `{{down:rose +${fmtP(costDiff)}${costPct !== null ? ` (+${costPct}%)` : ''}}}` : `{{up:dropped -${fmtP(costDiff)}${costPct !== null ? ` (${costPct}%)` : ''}}}`}. Biggest driver: {{ul:${topCostMover.category}}} moved from {{b:${fmtP(topCostMover.compareAmount)}}} to {{a:${fmtP(topCostMover.primaryAmount)}}} (${topCostMover.diff >= 0 ? `{{down:+${fmtP(topCostMover.diff)} higher}}` : `{{up:-${fmtP(topCostMover.diff)} saved}}`}).`,
+      })
+    }
+
+    // 4. Payment Channel & Product Category Shift
+    const topPayMover = [...paymentComparison].sort((a, b) => Math.abs(b.pctDiff) - Math.abs(a.pctDiff))[0]
+    const topProdMover = [...salesMixComparison].sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0]
+    if (topPayMover || topProdMover) {
+      const payText = topPayMover
+        ? `{{ul:${topPayMover.channel}}} share moved from {{b:${topPayMover.comparePct}%}} to {{a:${topPayMover.primaryPct}%}} (${topPayMover.pctDiff >= 0 ? `{{up:+${topPayMover.pctDiff} pts}}` : `{{down:${topPayMover.pctDiff} pts}}`})`
+        : ''
+      const prodText = topProdMover
+        ? `; top product shift in {{hi:${topProdMover.category}}} (${topProdMover.diff >= 0 ? `{{up:+${fmtP(topProdMover.diff)}}}` : `{{down:-${fmtP(topProdMover.diff)}}}`})`
+        : ''
+      bullets.push({
+        label: 'Mix & Channel Shift',
+        tone: (topProdMover?.diff ?? 0) >= 0 ? 'up' : 'neutral',
+        text: `${payText}${prodText}.`,
+      })
+    }
+
+    compareAnalysis = {
+      verdictTitle,
+      isPositiveLead: growthDiff >= 0 || isPartialPaceAhead,
+      dailyPaceSummary,
+      bullets,
+    }
   }
 
   // Per-₱100 Visual Ratio
@@ -1383,7 +1537,7 @@ function buildAiDiagnosis(params: {
   const profitPesos = primary.moneyIn > 0 && primary.netProfit > 0 ? Math.max(0, 100 - costRatio) : 0
   const deficitPesos = primary.moneyIn > 0 && primary.netProfit < 0 ? Math.round((Math.abs(primary.netProfit) / primary.moneyIn) * 100) : 0
 
-  // Strengths & Warnings
+  // Strengths & Warnings (with rich inline highlights)
   const strengths: BusinessHealthDiagnosis['strengths'] = []
   const warnings: BusinessHealthDiagnosis['warnings'] = []
   const nextMoves: BusinessHealthDiagnosis['nextMoves'] = []
@@ -1391,31 +1545,36 @@ function buildAiDiagnosis(params: {
   if (primary.profitMarginPct >= 20 && primary.netProfit > 0) {
     strengths.push({
       title: `Healthy ${primary.profitMarginPct}% Profit Margin`,
-      detail: `After sewers, materials, bills, and staff cash advances, you kept +${fmtP(primary.netProfit)}.`,
+      detail: `After sewers, materials, bills, and staff cash advances, you kept {{up:+${fmtP(primary.netProfit)}}} ({{ul:${primary.profitMarginPct}% margin}}).`,
     })
   }
   if (compare && growthPct !== null && growthPct > 0) {
     strengths.push({
       title: `Sales Up +${growthPct}% vs ${compare.shortLabel}`,
-      detail: `Extra +${fmtP(growthDiff)} in counter sales and customer collections.`,
+      detail: `Extra {{up:+${fmtP(growthDiff)}}} over {{b:${compare.shortLabel}}} across counter sales & digital payments.`,
+    })
+  } else if (compare && paceDiff > 0 && primary.activeDaysCount > 0) {
+    strengths.push({
+      title: `Faster Daily Pace: ${fmtP(primary.dailyAvgMoneyIn)}/day`,
+      detail: `Running {{up:+${fmtP(paceDiff)}/day ahead}} of {{b:${compare.shortLabel}}} (${fmtP(compare.dailyAvgMoneyIn)}/day).`,
     })
   }
   if (cashPosition.totalLiquidCash >= 20000) {
     strengths.push({
       title: `${fmtP(cashPosition.totalLiquidCash)} Cash Cushion Ready`,
-      detail: `Combined drawers, manager safes, vaults, and bank balances cover day-to-day restocks comfortably.`,
+      detail: `Combined {{hi:Drawers, GCash & BDO}} reserves comfortably cover day-to-day restocks and payroll.`,
     })
   }
   if (primary.bankDeposits > 0) {
     strengths.push({
       title: `${fmtP(primary.bankDeposits)} Safely Deposited to BDO`,
-      detail: 'Bank transfers are separated cleanly from store expenses so your true profit stays accurate.',
+      detail: `{{hi:${fmtP(primary.bankDeposits)}}} in bank sweeps isolated cleanly from expenses so store profit stays accurate.`,
     })
   }
   if (strengths.length === 0 && primary.moneyIn > 0) {
     strengths.push({
       title: `${primary.ordersCount} Orders Processed`,
-      detail: `Average order size sits at ${fmtP(primary.avgOrderValue)} with ${primary.paymentChannels[0]?.channel || 'Cash'} leading collections.`,
+      detail: `Average ticket sits at {{hi:${fmtP(primary.avgOrderValue)}}} with {{ul:${primary.paymentChannels[0]?.channel || 'Cash'}}} leading collections.`,
     })
   }
 
@@ -1424,17 +1583,26 @@ function buildAiDiagnosis(params: {
       severity: 'high',
       title: `Costs Exceeded Sales by ${fmtP(primary.netProfit)}`,
       detail: primary.expenseByCategory[0]
-        ? `Largest cost was ${primary.expenseByCategory[0].name} (${fmtP(primary.expenseByCategory[0].amount)}). Review whether bulk stock buys or one-off sewer batches hit this window.`
+        ? `Largest cost was {{down:${primary.expenseByCategory[0].name} (${fmtP(primary.expenseByCategory[0].amount)})}}. Check if bulk fabrics or one-off payouts hit this period.`
         : 'Review recent Paid Out vouchers in Cash & Bank.',
       actionHref: '/cash-management',
       actionLabel: 'Inspect Paid Outs',
+    })
+  }
+  if (compare && marginDiffPts <= -4 && primary.moneyIn > 0) {
+    warnings.push({
+      severity: 'medium',
+      title: `Margin Compressed ${marginDiffPts} pts vs ${compare.shortLabel}`,
+      detail: `Profit margin slipped from {{b:${compare.profitMarginPct}%}} down to {{down:${primary.profitMarginPct}%}} as store costs grew faster than sales.`,
+      actionHref: '/financials',
+      actionLabel: 'Review P&L',
     })
   }
   if (primary.ownerDraws > Math.max(0, primary.netProfit) && primary.ownerDraws > 0) {
     warnings.push({
       severity: 'medium',
       title: `Owner Draws (${fmtP(primary.ownerDraws)}) Exceeded Net Profit`,
-      detail: 'More cash was withdrawn by the owner than the shop earned in this period, reducing drawer buffer.',
+      detail: `{{down:${fmtP(primary.ownerDraws)}}} withdrawn by owner exceeded period profit, thinning drawer buffer.`,
       actionHref: '/cash-management',
       actionLabel: 'View Cash Drawer',
     })
@@ -1443,16 +1611,16 @@ function buildAiDiagnosis(params: {
     warnings.push({
       severity: cashPosition.openArTotal > 30000 ? 'high' : 'medium',
       title: `${fmtP(cashPosition.openArTotal)} Unpaid Customer Balances`,
-      detail: `${cashPosition.openArCount} orders still have unpaid balances. Collecting even half boosts cash right away.`,
+      detail: `{{hi:${cashPosition.openArCount} open orders}} hold unpaid balances. Collecting half unlocks {{up:+${fmtP(cashPosition.openArTotal / 2)}}} immediately.`,
       actionHref: '/sales',
       actionLabel: 'Collect Balances',
     })
   }
   if (inventorySummary.outOfStockCount > 0 || inventorySummary.lowStockCount > 0) {
     warnings.push({
-      severity: inventorySummary.outOfStockCount > 20 ? 'medium' : 'medium',
+      severity: 'medium',
       title: `${inventorySummary.lowStockCount} Low Stock & ${inventorySummary.outOfStockCount} Out-of-Stock SKUs`,
-      detail: 'Restock fast-moving blank shirts and sublimation inks before rush jobs arrive.',
+      detail: `{{hi:${inventorySummary.lowStockCount + inventorySummary.outOfStockCount} items}} need restock checks before rush sublimation orders arrive.`,
       actionHref: '/inventory',
       actionLabel: 'Check Stock',
     })
@@ -1461,7 +1629,7 @@ function buildAiDiagnosis(params: {
     warnings.push({
       severity: 'medium',
       title: `Shift Drawer Variance: ${primary.shiftVarianceTotal >= 0 ? '+' : '-'}${fmtP(primary.shiftVarianceTotal)}`,
-      detail: 'Check daily shift close counts in Cash & Bank to confirm drawer reconciliation.',
+      detail: `Net drawer difference of {{down:${fmtP(primary.shiftVarianceTotal)}}} across {{hi:${primary.shiftCount} Z-Reads}} — verify physical counts.`,
       actionHref: '/cash-management',
       actionLabel: 'Check Z-Reads',
     })
@@ -1471,7 +1639,7 @@ function buildAiDiagnosis(params: {
   if (cashPosition.openArTotal > 0) {
     nextMoves.push({
       title: `Follow Up ${cashPosition.openArCount} Unpaid Orders`,
-      impact: `Unlock up to ${fmtP(cashPosition.openArTotal)} cash into your drawer`,
+      impact: `Unlock up to {{up:+${fmtP(cashPosition.openArTotal)}}} cash directly into till/GCash`,
       href: '/sales',
       ctaLabel: 'Open Orders & Quotes',
     })
@@ -1479,7 +1647,7 @@ function buildAiDiagnosis(params: {
   if (primary.expenseByCategory[0]) {
     nextMoves.push({
       title: `Review Top Cost: ${primary.expenseByCategory[0].name}`,
-      impact: `Accounts for ${primary.expenseByCategory[0].pct}% (${fmtP(primary.expenseByCategory[0].amount)}) of store costs`,
+      impact: `Takes {{hi:${primary.expenseByCategory[0].pct}% (${fmtP(primary.expenseByCategory[0].amount)})}} of total store costs`,
       href: '/purchasing',
       ctaLabel: 'Check Suppliers & Sewers',
     })
@@ -1492,8 +1660,8 @@ function buildAiDiagnosis(params: {
           : `Restock ${inventorySummary.lowStockCount} Low Items`,
       impact:
         productionSummary.overdueJobs > 0
-          ? `${productionSummary.overdueJobs} print jobs need priority finishing`
-          : 'Keeps turnaround fast and customer repeat rates high',
+          ? `{{down:${productionSummary.overdueJobs} print jobs}} past target deadline need priority pressing`
+          : 'Keeps turnaround fast and {{ul:repeat buyer loyalty high}}',
       href: productionSummary.activeJobs > 0 ? '/production' : '/inventory',
       ctaLabel: productionSummary.activeJobs > 0 ? 'Open Print Jobs' : 'Open Products & Stock',
     })
@@ -1525,6 +1693,7 @@ function buildAiDiagnosis(params: {
     strengths: strengths.slice(0, 4),
     warnings: warnings.slice(0, 4),
     nextMoves: nextMoves.slice(0, 3),
+    compareAnalysis,
   }
 }
 
@@ -1664,27 +1833,34 @@ export function buildBusinessReport(params: {
       })
     : null
 
-  // Overlay + Cumulative Race Series
+  // Overlay + Cumulative Race Series (aligned up to max length so e.g. 31-day Oct isn't truncated vs 30-day Nov)
   let pCumIn = 0
   let cCumIn = 0
   let pCumProfit = 0
   let cCumProfit = 0
-  const overlaySeries: ComparisonOverlayPoint[] = primary.timeSlots.map((slot, idx) => {
+  const maxSlots = Math.max(primary.timeSlots.length, compare?.timeSlots.length || 0)
+  const overlaySeries: ComparisonOverlayPoint[] = Array.from({ length: maxSlots }, (_, idx) => {
+    const slot = primary.timeSlots[idx]
     const cSlot = compare?.timeSlots[idx]
-    pCumIn += slot.moneyIn
-    cCumIn += cSlot ? cSlot.moneyIn : 0
-    pCumProfit += slot.netProfit
-    cCumProfit += cSlot ? cSlot.netProfit : 0
+    const pIn = slot ? slot.moneyIn : 0
+    const cIn = cSlot ? cSlot.moneyIn : 0
+    const pProf = slot ? slot.netProfit : 0
+    const cProf = cSlot ? cSlot.netProfit : 0
+    pCumIn += pIn
+    cCumIn += cIn
+    pCumProfit += pProf
+    cCumProfit += cProf
     return {
-      slotLabel: slot.slotLabel,
-      subLabel: slot.subLabel,
-      primaryMoneyIn: slot.moneyIn,
-      compareMoneyIn: cSlot ? cSlot.moneyIn : 0,
-      primaryCosts: slot.storeCosts,
+      slotLabel: slot?.slotLabel || cSlot?.slotLabel || `Slot ${idx + 1}`,
+      subLabel: slot?.subLabel,
+      compareSubLabel: cSlot?.subLabel,
+      primaryMoneyIn: pIn,
+      compareMoneyIn: cIn,
+      primaryCosts: slot ? slot.storeCosts : 0,
       compareCosts: cSlot ? cSlot.storeCosts : 0,
-      primaryProfit: slot.netProfit,
-      compareProfit: cSlot ? cSlot.netProfit : 0,
-      primaryOrders: slot.ordersCount,
+      primaryProfit: pProf,
+      compareProfit: cProf,
+      primaryOrders: slot ? slot.ordersCount : 0,
       compareOrders: cSlot ? cSlot.ordersCount : 0,
       primaryCumIn: Number(pCumIn.toFixed(2)),
       compareCumIn: Number(cCumIn.toFixed(2)),
@@ -1715,7 +1891,82 @@ export function buildBusinessReport(params: {
         fill: p?.fill || CHART_COLORS[idx % CHART_COLORS.length],
       }
     })
+    .sort((a, b) => b.primaryAmount + b.compareAmount - (a.primaryAmount + a.compareAmount))
+
+  // Payment channel comparison (Period A vs Period B)
+  const payChannels = new Set<string>([
+    ...primary.paymentChannels.map((p) => p.channel),
+    ...(compare ? compare.paymentChannels.map((p) => p.channel) : []),
+  ])
+  const pPayMap = new Map(primary.paymentChannels.map((p) => [p.channel, p]))
+  const cPayMap = new Map((compare?.paymentChannels || []).map((p) => [p.channel, p]))
+  const paymentComparison = [...payChannels]
+    .map((channel, idx) => {
+      const p = pPayMap.get(channel)
+      const c = cPayMap.get(channel)
+      const primaryAmount = p?.amount || 0
+      const compareAmount = c?.amount || 0
+      const primaryPct = p?.pct || 0
+      const comparePct = c?.pct || 0
+      return {
+        channel,
+        primaryAmount,
+        compareAmount,
+        primaryPct,
+        comparePct,
+        pctDiff: Number((primaryPct - comparePct).toFixed(1)),
+        diff: Number((primaryAmount - compareAmount).toFixed(2)),
+        fill: p?.fill || c?.fill || CHART_COLORS[idx % CHART_COLORS.length],
+      }
+    })
     .sort((a, b) => b.primaryAmount - a.primaryAmount)
+
+  // Sales mix comparison (Period A vs Period B)
+  const mixNames = new Set<string>([
+    ...primary.salesMix.map((m) => m.category),
+    ...(compare ? compare.salesMix.map((m) => m.category) : []),
+  ])
+  const pMixMap = new Map(primary.salesMix.map((m) => [m.category, m]))
+  const cMixMap = new Map((compare?.salesMix || []).map((m) => [m.category, m]))
+  const salesMixComparison = [...mixNames]
+    .map((category, idx) => {
+      const p = pMixMap.get(category)
+      const c = cMixMap.get(category)
+      const primaryAmount = p?.amount || 0
+      const compareAmount = c?.amount || 0
+      const primaryPct = p?.pct || 0
+      const comparePct = c?.pct || 0
+      return {
+        category,
+        primaryAmount,
+        compareAmount,
+        primaryPct,
+        comparePct,
+        pctDiff: Number((primaryPct - comparePct).toFixed(1)),
+        diff: Number((primaryAmount - compareAmount).toFixed(2)),
+        fill: p?.fill || c?.fill || CHART_COLORS[idx % CHART_COLORS.length],
+      }
+    })
+    .sort((a, b) => b.primaryAmount - a.primaryAmount)
+
+  // Weekly comparison for Monthly reports
+  const maxWeeks = Math.max(primary.weeklyRollup?.length || 0, compare?.weeklyRollup?.length || 0)
+  const weeklyComparison = Array.from({ length: maxWeeks }, (_, idx) => {
+    const pw = primary.weeklyRollup?.[idx]
+    const cw = compare?.weeklyRollup?.[idx]
+    return {
+      slotKey: pw?.slotKey || cw?.slotKey || `W${idx + 1}`,
+      slotLabel: pw?.slotLabel || cw?.slotLabel || `Week ${idx + 1}`,
+      primaryMoneyIn: pw?.moneyIn || 0,
+      compareMoneyIn: cw?.moneyIn || 0,
+      primaryCosts: pw?.storeCosts || 0,
+      compareCosts: cw?.storeCosts || 0,
+      primaryProfit: pw?.netProfit || 0,
+      compareProfit: cw?.netProfit || 0,
+      primaryOrders: pw?.ordersCount || 0,
+      compareOrders: cw?.ordersCount || 0,
+    }
+  })
 
   // Cash Position, Runway & Global Open AR Aging for the selected branch
   const matchActiveBranch = (b?: string | null) =>
@@ -1890,6 +2141,9 @@ export function buildBusinessReport(params: {
     cashPosition,
     inventorySummary,
     productionSummary,
+    categoryComparison,
+    paymentComparison,
+    salesMixComparison,
   })
 
   return {
@@ -1898,6 +2152,9 @@ export function buildBusinessReport(params: {
     compare,
     overlaySeries,
     categoryComparison,
+    paymentComparison,
+    salesMixComparison,
+    weeklyComparison,
     scorecardRows,
     insights: buildInsights(primary, compare),
     aiDiagnosis,
@@ -1947,7 +2204,7 @@ export function exportBusinessReportCsv(report: BusinessReportResult) {
     const pSlot = report.primary.timeSlots[idx]
     const cols = report.compare
       ? [row.slotLabel, row.primaryMoneyIn.toFixed(2), row.compareMoneyIn.toFixed(2), row.primaryCosts.toFixed(2), row.primaryProfit.toFixed(2), row.primaryOrders, row.compareOrders]
-      : [row.slotLabel, pSlot.moneyIn.toFixed(2), pSlot.storeCosts.toFixed(2), pSlot.netProfit.toFixed(2), pSlot.bankDeposits.toFixed(2), pSlot.ownerDraws.toFixed(2), pSlot.ordersCount]
+      : [row.slotLabel, (pSlot?.moneyIn || 0).toFixed(2), (pSlot?.storeCosts || 0).toFixed(2), (pSlot?.netProfit || 0).toFixed(2), (pSlot?.bankDeposits || 0).toFixed(2), (pSlot?.ownerDraws || 0).toFixed(2), pSlot?.ordersCount || 0]
     lines.push(cols.map(esc).join(','))
   })
 
