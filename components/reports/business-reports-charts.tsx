@@ -68,6 +68,14 @@ function shortPeso(v: number): string {
   return `${sign}₱${abs}`
 }
 
+function shortPesoWaterfall(v: number): string {
+  const abs = Math.abs(v)
+  const sign = v < 0 ? '-' : ''
+  if (abs >= 1_000_000) return `${sign}₱${(abs / 1_000_000).toFixed(2)}M`
+  if (abs >= 1_000) return `${sign}₱${(abs / 1_000).toFixed(0)}k`
+  return `${sign}₱${abs}`
+}
+
 interface TooltipProps {
   active?: boolean
   payload?: Array<{
@@ -438,11 +446,19 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
-                  Costs &amp; Draws (−)
+                  Store Costs (−)
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
-                  Checkpoints (=)
+                  Store Profit (=)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-violet-500" />
+                  BDO &amp; Draws (−)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-sky-600" />
+                  Retained Net (=)
                 </span>
               </div>
             )}
@@ -466,8 +482,9 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                     <Bar dataKey="compare" name={`[B] ${compare.shortLabel}`} fill={PERIOD_B_COLOR} radius={[6, 6, 0, 0]} />
                   </BarChart>
                 ) : (
-                  <BarChart data={activeWaterfallSteps} margin={{ top: 22, right: 10, left: 0, bottom: 20 }}>
+                  <BarChart data={activeWaterfallSteps} margin={{ top: 26, right: 10, left: 0, bottom: 22 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <ReferenceLine y={0} stroke="#CBD5E1" />
                     <XAxis
                       dataKey="name"
                       tick={{ fontSize: 10, fill: '#475569' }}
@@ -479,7 +496,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                     <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={58} />
                     <Tooltip content={<WaterfallTooltip />} />
                     <Bar dataKey="offset" stackId="wf" fill="rgba(0,0,0,0)" isAnimationActive={false} />
-                    <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 6, 6]}>
+                    <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 6, 6]} minPointSize={5}>
                       {activeWaterfallSteps.map((entry, idx) => (
                         <Cell key={idx} fill={entry.stepColor} />
                       ))}
@@ -489,7 +506,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                         formatter={(v: unknown) => {
                           const num = Number(v) || 0
                           if (Math.abs(num) < 100) return ''
-                          return shortPeso(Math.round(num))
+                          return shortPesoWaterfall(Math.round(num))
                         }}
                         style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
                       />

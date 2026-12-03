@@ -1052,7 +1052,6 @@ function computeWindowSnapshot(params: {
   const netProfit = moneyIn - storeCosts
   const profitMarginPct = moneyIn > 0 ? (netProfit / moneyIn) * 100 : 0
   const netBankTransfer = bankDeposits - bankWithdrawals
-  const netDrawerChange = netProfit - netBankTransfer - ownerDraws + transfersNetTotal - (bankWithdrawals - bankDeposits)
   const ordersCount = periodOrders.length || periodTxs.filter((t) => getBucket(t) === 'operating_inflow').length
   const totalQuotesPlusOrders = ordersCount + periodQuotes.length
   const quoteConversionPct = totalQuotesPlusOrders > 0 ? (ordersCount / totalQuotesPlusOrders) * 100 : 0
@@ -1069,21 +1068,22 @@ function computeWindowSnapshot(params: {
     ...(suppliesOps >= 1 ? [{ name: '- Bills / Supp', delta: -suppliesOps, stepColor: '#EC4899' }] : []),
     { name: '= Store Profit', delta: 0, isSummary: true, stepColor: '#4F46E5' },
     ...(Math.abs(netBankTransfer) >= 100
-      ? [{ name: netBankTransfer > 0 ? '- Net to BDO' : '+ From BDO', delta: -netBankTransfer, stepColor: '#2563EB' }]
+      ? [{ name: netBankTransfer > 0 ? '- Net to BDO' : '+ From BDO', delta: -netBankTransfer, stepColor: '#0EA5E9' }]
       : []),
     ...(ownerDraws >= 1 ? [{ name: '- Owner Draw', delta: -ownerDraws, stepColor: '#8B5CF6' }] : []),
-    { name: '= Retained Net', delta: 0, isSummary: true, stepColor: '#0F172A' },
+    { name: '= Retained Net', delta: 0, isSummary: true, stepColor: '#0284C7' },
   ]
   let wfCursor = 0
   const waterfallSteps: WaterfallStep[] = waterfallRaw.map((step) => {
     if (step.isSummary) {
+      const val = Number(wfCursor.toFixed(2))
       return {
         name: step.name,
-        amount: Number(wfCursor.toFixed(2)),
-        displayValue: Number(wfCursor.toFixed(2)),
-        offset: 0,
-        barSize: Math.max(0, Number(wfCursor.toFixed(2))),
-        stepColor: step.stepColor,
+        amount: val,
+        displayValue: val,
+        offset: val >= 0 ? 0 : val,
+        barSize: Math.abs(val),
+        stepColor: val < 0 ? '#DC2626' : step.stepColor,
         isSummary: true,
       }
     }
