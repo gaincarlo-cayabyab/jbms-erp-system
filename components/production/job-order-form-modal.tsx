@@ -32,10 +32,11 @@ import { cn } from '@/lib/utils'
 interface JobOrderFormModalProps {
   isOpen: boolean
   onClose: () => void
-  onSuccess: (newJob: JobOrder) => void
+  onSuccess: (savedJob: JobOrder, isEdit?: boolean) => void
   salesOrders: SalesOrder[]
   defaultBranch?: string
   preselectedOrderId?: string | null
+  jobToEdit?: JobOrder | null
 }
 
 const PRINT_AREAS = [
@@ -105,6 +106,7 @@ export default function JobOrderFormModal({
   salesOrders,
   defaultBranch = 'dagupan_main',
   preselectedOrderId = null,
+  jobToEdit = null,
 }: JobOrderFormModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [jobNumber, setJobNumber] = useState('')
@@ -170,33 +172,66 @@ export default function JobOrderFormModal({
   }
 
   useEffect(() => {
-    if (isOpen) {
-      setStep(1)
-      setErrorMessage(null)
-      const datePart = new Date().toISOString().slice(2, 7).replace('-', '')
-      const randPart = Math.floor(1000 + Math.random() * 9000)
-      setJobNumber(`JO-${datePart}-${randPart}`)
+    if (!isOpen) return
+    setStep(1)
+    setErrorMessage(null)
 
-      const defaultDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
-      setDeadline(defaultDate.toISOString().split('T')[0])
-      setBranchId(defaultBranch)
-      setPriority('Normal')
-      setStageStatus('Queued')
-      setMaterialCost('')
-      setSewerCost('')
-      setDispatchVehicle('')
-      setArtworkUrl('')
-      setSpecifications('')
-      setNotes('')
+    if (jobToEdit) {
+      setJobNumber(jobToEdit.job_number)
+      setSalesOrderId(jobToEdit.sales_order_id || '')
+      setBranchId(jobToEdit.branch_id || defaultBranch)
+      setPriority((jobToEdit.priority as JobPriority) || 'Normal')
+      setProductionArea(jobToEdit.production_area || 'Sublimation & Apparel')
+      setAssignedOperator(jobToEdit.assigned_operator || 'JAPA Pearly')
+      setSpecifications(jobToEdit.specifications || '')
+      setNotes(jobToEdit.notes || '')
 
-      if (preselectedOrderId) {
-        applyOrderSelection(preselectedOrderId)
-      } else {
-        setSalesOrderId('')
-      }
+      const rawStage = jobToEdit.stage_status
+      const normalizedStage: JobStageStatus =
+        rawStage === 'Pending'
+          ? 'Queued'
+          : rawStage === 'In_Production'
+          ? 'Printing'
+          : rawStage === 'Ready_For_Pickup'
+          ? 'Ready'
+          : rawStage === 'Completed'
+          ? 'Done'
+          : rawStage
+      setStageStatus(normalizedStage)
+
+      setDeadline(jobToEdit.deadline ? jobToEdit.deadline.split('T')[0] : '')
+      setArtworkUrl(jobToEdit.artwork_url || '')
+      setMaterialCost(jobToEdit.material_cost ? String(jobToEdit.material_cost) : '')
+      setSewerCost(jobToEdit.sewer_cost ? String(jobToEdit.sewer_cost) : '')
+      setDispatchVehicle(jobToEdit.dispatch_vehicle || '')
+      return
+    }
+
+    const datePart = new Date().toISOString().slice(2, 7).replace('-', '')
+    const randPart = Math.floor(1000 + Math.random() * 9000)
+    setJobNumber(`JO-${datePart}-${randPart}`)
+
+    const defaultDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    setDeadline(defaultDate.toISOString().split('T')[0])
+    setBranchId(defaultBranch)
+    setPriority('Normal')
+    setProductionArea('Sublimation & Apparel')
+    setAssignedOperator('JAPA Pearly')
+    setStageStatus('Queued')
+    setMaterialCost('')
+    setSewerCost('')
+    setDispatchVehicle('')
+    setArtworkUrl('')
+    setSpecifications('')
+    setNotes('')
+
+    if (preselectedOrderId) {
+      applyOrderSelection(preselectedOrderId)
+    } else {
+      setSalesOrderId('')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, defaultBranch, preselectedOrderId])
+  }, [isOpen, defaultBranch, preselectedOrderId, jobToEdit])
 
   if (!isOpen) return null
 
@@ -243,20 +278,40 @@ export default function JobOrderFormModal({
         dispatch_vehicle: dispatchVehicle || null,
       }
 
-      const { data, error } = await supabase
-        .from('job_orders')
-        .insert([payload])
-        .select('*, sales_orders(*, customers(*))')
-        .single()
+      const res = jobToEdit
+        ? await supabase
+            .from('job_orders')
+            .update(payload)
+            .eq('id', jobToEdit.id)
+            .select('*, sales_orders(*, customers(*))')
+            .single()
+        : await supabase
+            .from('job_orders')
+            .insert([payload])
+            .select('*, sales_orders(*, customers(*))')
+            .single()
 
-      if (error) {
-        if (error.code === '23505') {
+      if (res.error) {
+        if (res.error.code === '23505') {
           throw new Error(`A job order with number "${jobNumber}" already exists.`)
         }
-        throw new Error(error.message || 'Failed to create job order.')
+        throw new Error(res.error.message || `Failed to ${jobToEdit ? 'update' : 'create'} job order.`)
       }
 
-      onSuccess(data as JobOrder)
+      // Sync linked sales order stage if stage was updated on edit
+      if (payload.sales_order_id) {
+        if (stageStatus === 'Ready') {
+          await supabase.from('sales_orders').update({ order_status: 'Ready', fulfillment_status: 'ready_for_pickup' }).eq('id', payload.sales_order_id)
+        } else if (stageStatus === 'Done') {
+          await supabase.from('sales_orders').update({ order_status: 'Delivered', fulfillment_status: 'handed_over' }).eq('id', payload.sales_order_id)
+        } else if (stageStatus === 'Cancelled') {
+          await supabase.from('sales_orders').update({ order_status: 'Pending', fulfillment_status: 'pending_staging' }).eq('id', payload.sales_order_id)
+        } else if (['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'].includes(stageStatus)) {
+          await supabase.from('sales_orders').update({ order_status: 'In_Production', fulfillment_status: 'in_production' }).eq('id', payload.sales_order_id)
+        }
+      }
+
+      onSuccess(res.data as JobOrder, Boolean(jobToEdit))
       onClose()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.'
@@ -289,13 +344,17 @@ export default function JobOrderFormModal({
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black tracking-tight">New Print Job Ticket</h2>
+                <h2 className="text-lg font-black tracking-tight">
+                  {jobToEdit ? `Edit Job Ticket · ${jobToEdit.job_number}` : 'New Print Job Ticket'}
+                </h2>
                 <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-xs">
                   Step {step} of 3
                 </span>
               </div>
               <p className="text-xs text-indigo-100 mt-0.5">
-                Create a shop floor ticket in 3 quick steps — clean &amp; easy to read.
+                {jobToEdit
+                  ? 'Update workstation, priority, specs, deadlines, or job costing cleanly.'
+                  : 'Create a shop floor ticket in 3 quick steps — clean & easy to read.'}
               </p>
             </div>
             <button
@@ -613,12 +672,14 @@ export default function JobOrderFormModal({
                     onChange={(e) => setStageStatus(e.target.value as JobStageStatus)}
                     className="w-full rounded-xl border border-slate-300 py-2.5 px-3 text-xs font-bold text-slate-900 bg-white focus:border-indigo-500 focus:outline-none mt-7"
                   >
-                    <option value="Queued">1. Artwork / Intake Queue</option>
-                    <option value="Pre_Press">2. Film / Pre-Press</option>
-                    <option value="Printing">3. Printing / Heat Press Now</option>
+                    <option value="Queued">1. Queued (Intake)</option>
+                    <option value="Pre_Press">2. Pre-Press / Artwork</option>
+                    <option value="Printing">3. Printing / Heat Press</option>
                     <option value="Finishing">4. Sewing &amp; Finishing</option>
-                    <option value="Quality_Check">5. Quality Check</option>
+                    <option value="Quality_Check">5. QC Check</option>
                     <option value="Ready">6. Ready for Pickup</option>
+                    {jobToEdit && <option value="Done">7. Completed / Claimed</option>}
+                    {jobToEdit && <option value="Cancelled">Voided / Cancelled</option>}
                   </select>
                 </div>
               </div>
@@ -723,7 +784,7 @@ export default function JobOrderFormModal({
                 ) : (
                   <>
                     <Check className="h-4 w-4" />
-                    <span>Create &amp; Send to Floor</span>
+                    <span>{jobToEdit ? 'Save Ticket Changes' : 'Create & Send to Floor'}</span>
                   </>
                 )}
               </button>

@@ -19,6 +19,10 @@ import {
   MapPin,
   Tag,
   FileText,
+  Edit2,
+  Ban,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react'
 import { JobOrder, JobStageStatus } from '@/types/production'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
@@ -30,11 +34,24 @@ interface Props {
   isOpen: boolean
   onClose: () => void
   onUpdateStage: (jobId: string, nextStage: JobStageStatus) => void
+  onEdit?: (job: JobOrder) => void
+  onVoid?: (job: JobOrder) => void
+  onDelete?: (job: JobOrder) => void
 }
+
+const MODAL_STAGES: Array<{ id: JobStageStatus; label: string; step: number }> = [
+  { id: 'Queued', label: '1. Queued', step: 1 },
+  { id: 'Pre_Press', label: '2. Pre-Press', step: 2 },
+  { id: 'Printing', label: '3. Printing', step: 3 },
+  { id: 'Finishing', label: '4. Sewing / Cut', step: 4 },
+  { id: 'Quality_Check', label: '5. QC Check', step: 5 },
+  { id: 'Ready', label: '6. Ready', step: 6 },
+  { id: 'Done', label: '7. Claimed', step: 7 },
+]
 
 const PHP = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
-export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: Props) {
+export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage, onEdit, onVoid, onDelete }: Props) {
   const printRef = useRef<HTMLDivElement>(null)
 
   if (!isOpen || !job) return null
@@ -104,6 +121,52 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
               <X className="h-5 w-5" />
             </button>
           </div>
+        </div>
+
+        {/* Interactive 7-Stage Progress Switcher (screen-only) */}
+        <div className="px-6 py-3 border-b border-slate-200 bg-white print:hidden">
+          {job.stage_status === 'Cancelled' ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-rose-800">
+              <span className="font-bold">⚠️ This print ticket is VOIDED / CANCELLED</span>
+              <button
+                type="button"
+                onClick={() => onUpdateStage(job.id, 'Queued')}
+                className="inline-flex items-center gap-1 rounded-lg bg-white border border-rose-300 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Restore to Queue</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-1">
+                Move Stage:
+              </span>
+              {MODAL_STAGES.map((st) => {
+                const isActive =
+                  job.stage_status === st.id ||
+                  (st.id === 'Queued' && job.stage_status === 'Pending') ||
+                  (st.id === 'Printing' && job.stage_status === 'In_Production') ||
+                  (st.id === 'Ready' && job.stage_status === 'Ready_For_Pickup') ||
+                  (st.id === 'Done' && job.stage_status === 'Completed')
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => onUpdateStage(job.id, st.id)}
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 text-[11px] font-bold transition border',
+                      isActive
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700'
+                    )}
+                  >
+                    {st.label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
 
         {/* Printable Ticket Area */}
@@ -330,19 +393,48 @@ export default function JobTicketModal({ job, isOpen, onClose, onUpdateStage }: 
         </div>
 
         {/* Modal Action Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Current Stage:</span>
-            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-              {job.stage_status.replace(/_/g, ' ')}
-            </span>
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onEdit(job)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
+              >
+                <Edit2 className="h-3.5 w-3.5" />
+                <span>Edit Job</span>
+              </button>
+            )}
+            {onVoid && job.stage_status !== 'Cancelled' && (
+              <button
+                type="button"
+                onClick={() => onVoid(job)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 transition"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                <span>Void Ticket</span>
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(job)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition"
             >
               Close
             </button>
