@@ -19,13 +19,91 @@ export const MIDDLE_WORKFLOW_STAGES: Array<{
   { id: 'Quality_Check', label: 'QC Check', shortLabel: 'QC' },
 ]
 
-export const WORKSTATION_DEFAULT_ROUTES: Record<string, JobStageStatus[]> = {
-  'Sublimation & Apparel': ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
-  'Large Format Printing': ['Pre_Press', 'Printing', 'Quality_Check'],
-  'Digital Press': ['Printing', 'Quality_Check'],
-  'Signage Fabrication': ['Pre_Press', 'Finishing', 'Quality_Check'],
-  'Finishing & Lamination': ['Finishing', 'Quality_Check'],
+export interface PrintWorkstationDef {
+  id: string
+  short: string
+  specialty: string
+  defaultRoute: JobStageStatus[]
 }
+
+export const PRINT_WORKSTATIONS: PrintWorkstationDef[] = [
+  {
+    id: 'Sublimation & Apparel',
+    short: 'Sublimation',
+    specialty: 'Jerseys · Polos · Sportswear',
+    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'DTF & Heat Press',
+    short: 'DTF & Heat Press',
+    specialty: 'Custom Tees · Totes · Hoodies',
+    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'Embroidery & Uniforms',
+    short: 'Embroidery',
+    specialty: 'Uniform Logos · Caps · Patches',
+    defaultRoute: ['Pre_Press', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'Silkscreen Printing',
+    short: 'Silkscreen',
+    specialty: 'Bulk Event Tees · Mesh Screens',
+    defaultRoute: ['Pre_Press', 'Printing', 'Quality_Check'],
+  },
+  {
+    id: 'Large Format Printing',
+    short: 'Large Format',
+    specialty: 'Tarpaulin · Panaflex · Canvas',
+    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'Sticker & Decal Cutting',
+    short: 'Sticker & Decal',
+    specialty: 'Die-Cut Vinyl · Labels · Sintra',
+    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'Digital Press',
+    short: 'Digital Press',
+    specialty: 'Cards · Flyers · Brochures',
+    defaultRoute: ['Printing', 'Quality_Check'],
+  },
+  {
+    id: 'Document & ID Printing',
+    short: 'Docs & PVC IDs',
+    specialty: 'Rush Docs · PVC IDs · Passes',
+    defaultRoute: ['Printing', 'Quality_Check'],
+  },
+  {
+    id: 'UV Flatbed & Merch',
+    short: 'Mugs & Merch',
+    specialty: 'Mugs · Tumblers · Giveaways',
+    defaultRoute: ['Printing', 'Quality_Check'],
+  },
+  {
+    id: 'Signage Fabrication',
+    short: 'Signage Fab',
+    specialty: 'LED Acrylic · Lightboxes · Frames',
+    defaultRoute: ['Pre_Press', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'Laser & CNC Routing',
+    short: 'Laser & CNC',
+    specialty: 'Acrylic Awards · Wood · Stamps',
+    defaultRoute: ['Pre_Press', 'Finishing', 'Quality_Check'],
+  },
+  {
+    id: 'Finishing & Lamination',
+    short: 'Finishing Only',
+    specialty: 'Sewing · Binding · Lamination',
+    defaultRoute: ['Finishing', 'Quality_Check'],
+  },
+]
+
+export const WORKSTATION_DEFAULT_ROUTES: Record<string, JobStageStatus[]> = Object.fromEntries(
+  PRINT_WORKSTATIONS.map((w) => [w.id, w.defaultRoute])
+)
 
 export function getDefaultMiddleRouteForArea(area?: string | null): JobStageStatus[] {
   if (!area) return WORKSTATION_DEFAULT_ROUTES['Sublimation & Apparel']

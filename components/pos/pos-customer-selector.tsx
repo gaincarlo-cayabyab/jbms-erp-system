@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import {
   User,
   Search,
@@ -167,7 +168,7 @@ export default function POSCustomerSelector({
       if (error) throw new Error(error.message)
 
       const saved = data as Customer
-      toast.success(`Registered & attached "${saved.name}" to cart!`)
+      toast.success(`Registered & attached "${saved.name}"!`)
       onSelectCustomer(saved)
       setIsQuickAddOpen(false)
       setIsOpen(false)
@@ -249,7 +250,7 @@ export default function POSCustomerSelector({
                   </span>
                 </>
               ) : (
-                'Standard retail counter checkout • Tap to attach loyal client'
+                'Walk-in Client • Tap to search or + Quick Add'
               )}
             </p>
           </div>
@@ -365,7 +366,7 @@ export default function POSCustomerSelector({
                     onClick={() => {
                       onSelectCustomer(c)
                       setIsOpen(false)
-                      toast.success(`Attached "${c.name}" to cart (${tierInfo.label})`)
+                      toast.success(`Attached "${c.name}" (${tierInfo.label})`)
                     }}
                     className={cn(
                       'w-full flex items-center justify-between p-2.5 text-left transition hover:bg-indigo-50/40',
@@ -440,126 +441,132 @@ export default function POSCustomerSelector({
         </div>
       )}
 
-      {/* ── 5-Second Quick Add Customer Modal ── */}
-      {isQuickAddOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150">
+      {/* ── 5-Second Quick Add Customer Modal (Portaled to body to escape parent modal transform/overflow) ── */}
+      {isQuickAddOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+            onClick={() => setIsQuickAddOpen(false)}
           >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-2xs">
-                  <UserPlus className="h-4 w-4" />
+            <div
+              className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-2xs">
+                    <UserPlus className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 leading-tight">
+                      Quick Register Customer
+                    </h3>
+                    <p className="text-[11px] text-slate-500">Auto-link customer to order &amp; CRM</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 leading-tight">
-                    Quick Register Customer
-                  </h3>
-                  <p className="text-[11px] text-slate-500">Auto-link to POS sale & CRM</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsQuickAddOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Quick Add Form */}
-            <form onSubmit={handleQuickAdd} className="p-5 space-y-3.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Customer / Company Name <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <User className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    placeholder="e.g. Juan Dela Cruz or Apex Graphics"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Mobile / Contact Number
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="tel"
-                    placeholder="e.g. 0917-123-4567"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Customer Classification
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['Individual', 'Corporate', 'Reseller', 'Government'] as CustomerType[]).map(
-                    (t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setNewType(t)}
-                        className={cn(
-                          'py-1.5 px-2 text-xs font-semibold rounded-lg border text-center transition',
-                          newType === t
-                            ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        )}
-                      >
-                        {t}
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsQuickAddOpen(false)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition"
+                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition shadow-2xs disabled:opacity-50"
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Save & Attach to Sale</span>
-                    </>
-                  )}
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              {/* Quick Add Form */}
+              <form onSubmit={handleQuickAdd} className="p-5 space-y-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Customer / Company Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      placeholder="e.g. Juan Dela Cruz or Apex Graphics"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Mobile / Contact Number
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="tel"
+                      placeholder="e.g. 0917-123-4567"
+                      value={newPhone}
+                      onChange={(e) => setNewPhone(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Customer Classification
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['Individual', 'Corporate', 'Reseller', 'Government'] as CustomerType[]).map(
+                      (t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setNewType(t)}
+                          className={cn(
+                            'py-1.5 px-2 text-xs font-semibold rounded-lg border text-center transition',
+                            newType === t
+                              ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          )}
+                        >
+                          {t}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setIsQuickAddOpen(false)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition shadow-2xs disabled:opacity-50"
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>Save &amp; Attach Client</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

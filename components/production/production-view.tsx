@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/delivery-transit-tracker'
 import { PesoIcon } from '@/components/ui/peso-icon'
 import {
+  PRINT_WORKSTATIONS,
   resolveCanonicalJobStage,
   withTransitMarker,
   getClaimedTimestampMap,
@@ -1771,11 +1772,25 @@ export default function ProductionView() {
                   className="rounded-xl border border-slate-300 bg-white py-1.5 px-2.5 text-xs font-bold text-slate-700 focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="all">All Workstations</option>
-                  <option value="Sublimation & Apparel">Sublimation &amp; Apparel</option>
-                  <option value="Large Format Printing">Large Format Printing</option>
-                  <option value="Digital Press">Digital Press</option>
-                  <option value="Signage Fabrication">Signage Fabrication</option>
-                  <option value="Finishing & Lamination">Finishing &amp; Lamination</option>
+                  {PRINT_WORKSTATIONS.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.id}
+                    </option>
+                  ))}
+                  {Array.from(
+                    new Set(
+                      jobs
+                        .map((j) => j.production_area)
+                        .filter(
+                          (area): area is string =>
+                            Boolean(area) && !PRINT_WORKSTATIONS.some((w) => w.id === area)
+                        )
+                    )
+                  ).map((customArea) => (
+                    <option key={customArea} value={customArea}>
+                      {customArea}
+                    </option>
+                  ))}
                 </select>
               </div>
 

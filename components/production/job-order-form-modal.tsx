@@ -18,6 +18,7 @@ import {
   Layers,
   RotateCcw,
   Link2,
+  Building2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -27,6 +28,7 @@ import SearchableSelect, { SearchableSelectOption } from '@/components/ui/search
 import ShippingVehiclePicker from '@/components/ui/shipping-vehicle-picker'
 import POSCustomerSelector from '@/components/pos/pos-customer-selector'
 import {
+  PRINT_WORKSTATIONS,
   MIDDLE_WORKFLOW_STAGES,
   getDefaultMiddleRouteForArea,
   stripSystemMarkers,
@@ -51,66 +53,74 @@ interface JobOrderFormModalProps {
   linkedOrderIds?: Set<string> | string[]
 }
 
-const PRODUCTION_DEPARTMENTS = [
-  {
-    id: 'Sublimation & Apparel',
-    short: 'Sublimation',
-    hint: 'Pre-Press · Print · Sewing · QC',
-  },
-  {
-    id: 'Large Format Printing',
-    short: 'Large Format',
-    hint: 'Pre-Press · Print · QC (No Sewing)',
-  },
-  {
-    id: 'Digital Press',
-    short: 'Digital Press',
-    hint: 'Print · QC (Skips Film & Sewing)',
-  },
-  {
-    id: 'Signage Fabrication',
-    short: 'Signage Fab',
-    hint: 'Pre-Press · Cut/Fab · QC',
-  },
-  {
-    id: 'Finishing & Lamination',
-    short: 'Finishing Only',
-    hint: 'Cut/Finish · QC (Skips Printing)',
-  },
-] as const
-
 const AREA_SPEC_PRESETS: Record<string, string[]> = {
   'Sublimation & Apparel': [
-    'Full Sublimation Jersey Set (Polydex 180gsm, Includes Names/Numbers)',
-    'Corporate Polo Shirt w/ DTF Logo Print (Left Chest + Back)',
+    'Full Sublimation Jersey Set (Polydex 180gsm, Includes Names & Numbers)',
+    'Corporate Polo Shirt w/ Sublimation Collar & Cuff Trim',
     'Sublimation Lanyard w/ Side-Release Buckle & Metal Hook',
   ],
+  'DTF & Heat Press': [
+    'Cotton Round-Neck Tee w/ DTF Full Front & Back Logo',
+    'Heavy Canvas Tote Bag w/ Full-Color DTF Print',
+    'Pullover Hoodie w/ High-Opacity DTF Chest & Sleeve Print',
+  ],
+  'Embroidery & Uniforms': [
+    'Honeycomb Lacoste Polo w/ Direct Computerized Left-Chest Embroidery',
+    '6-Panel Bullcap w/ 3D Embroidered Company Patch',
+    'Corporate Barong / Work Jacket Monogram Embroidery',
+  ],
+  'Silkscreen Printing': [
+    'Bulk Event Tees w/ 2-Color Plastisol Silkscreen Print',
+    'Mesh Back-to-Back Silkscreen Fun Run / Campaign Shirts',
+    'Water-Based Soft-Hand Screen Print on Cotton Shirts',
+  ],
   'Large Format Printing': [
-    'Tarpaulin 13oz Glossy w/ Eyelets & Edge Hemming',
-    'Panaflex Backlit Lightbox Print (High-Res UV)',
-    'Perforated Sticker / Glass Frosted Film Application',
+    'Tarpaulin 13oz Glossy w/ Eyelets & Reinforced Edge Hemming',
+    'Panaflex Backlit Lightbox Print (High-Res UV Double-Strike)',
+    'Perforated One-Way Vision Window Sticker / Frosted Glass Film',
+  ],
+  'Sticker & Decal Cutting': [
+    'Die-Cut Waterproof Vinyl Stickers w/ Matte Cold Lamination',
+    '3mm / 5mm Sintra Board Mounted Signage w/ Contour Trim',
+    'Clear / Gold / Holographic Product Packaging Labels',
   ],
   'Digital Press': [
     'A3+ C2S 250gsm Flyer / Brochure (Full Color Back-to-Back)',
-    'Die-Cut Waterproof Vinyl Stickers (Matte Laminated)',
-    'Personalized Magic / White Ceramic Mug (11oz Sublimation)',
+    'Matte Laminated Business / Calling Cards (300gsm Box of 100)',
+    'Event Invitation Cards w/ Gold Foil or Vellum Envelope',
+  ],
+  'Document & ID Printing': [
+    'PVC ID Card w/ Full-Color Back-to-Back Print + Slot Punch',
+    'Carbonized NCR Official Invoice / Delivery Receipt Booklets',
+    'Spiral-Bound Colored Presentation Manual / Thesis Printout',
+  ],
+  'UV Flatbed & Merch': [
+    'Personalized Magic / White Ceramic Mug (11oz Individual Boxed)',
+    'UV-Printed Insulated Stainless Tumbler w/ Laser Name',
+    'Customized Acrylic Keychain, Ballpen & Corporate Giveaway Set',
   ],
   'Signage Fabrication': [
-    'Built-Up Acrylic Signage w/ Warm White LED Module',
-    'Sintra Board 5mm Mounted Vinyl Standee w/ Easel Back',
-    'laser-Cut Brass / Stainless Corporate Wall Logo',
+    'Built-Up Acrylic Signage w/ Warm White LED Module Backlight',
+    'Panaflex Lightbox Galvanized Frame + Aluminum Cladding',
+    'Laser-Cut Brass / Stainless Corporate Reception Wall Logo',
+  ],
+  'Laser & CNC Routing': [
+    'Custom Laser-Cut Clear Acrylic Plaque / Corporate Trophy Award',
+    'Engraved Bamboo / Wood Board Signage & Key Tags',
+    'Self-Inking Shiny / Trodat Rubber Stamp w/ Custom Layout',
   ],
   'Finishing & Lamination': [
-    'Cold Matte Lamination + Contour Die-Cut & Weeding',
-    'Apparel Heat-Press Batch + Individual Polybag Packing',
-    'Booklet Collating, Scoring & Saddle-Stitch Binding',
+    'Cold Matte / Glossy Lamination + Contour Die-Cut & Weeding',
+    'Apparel Sewing Assembly + Heat Press & Individual Polybag Packing',
+    'Booklet Collating, Scoring, Fold & Saddle-Stitch Binding',
   ],
 }
 
 const OPERATOR_PRESETS = [
   'JAPA Press Team',
   'Roland / Mimaki Ops',
-  'Sewing & Heat Press',
+  'DTF & Heat Press Team',
+  'Sewing & Embroidery',
   'Signage & Acrylic',
   'Admin / Front Desk',
 ]
@@ -118,11 +128,11 @@ const OPERATOR_PRESETS = [
 const STAGE_LABELS: Record<JobStageStatus, string> = {
   Queued: '1. Queued',
   Pending: '1. Queued',
-  Pre_Press: '2. Pre-Press / Film',
-  Printing: '3. Printing / Press',
-  In_Production: '3. Printing / Press',
-  Finishing: '4. Sewing / Cut',
-  Quality_Check: '5. QC Check',
+  Pre_Press: 'Pre-Press / Film',
+  Printing: 'Printing / Press',
+  In_Production: 'Printing / Press',
+  Finishing: 'Sewing / Cut',
+  Quality_Check: 'QC Check',
   Ready: 'Ready Pickup / Pack',
   Ready_For_Pickup: 'Ready Pickup / Pack',
   Out_For_Delivery: 'Out for Delivery',
@@ -165,6 +175,7 @@ export default function JobOrderFormModal({
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
   const [salesOrderId, setSalesOrderId] = useState<string>('')
   const [productionArea, setProductionArea] = useState<string>('Sublimation & Apparel')
+  const [customAreaInput, setCustomAreaInput] = useState<string>('')
   const [branchId, setBranchId] = useState<string>(defaultBranch || 'dagupan_main')
   const [jobNumber, setJobNumber] = useState<string>('')
   const [priority, setPriority] = useState<JobPriority>('Normal')
@@ -225,8 +236,10 @@ export default function JobOrderFormModal({
 
     if (jobToEdit) {
       const area = jobToEdit.production_area || 'Sublimation & Apparel'
+      const isPresetArea = PRINT_WORKSTATIONS.some((w) => w.id === area)
       setJobNumber(jobToEdit.job_number)
       setProductionArea(area)
+      setCustomAreaInput(isPresetArea ? '' : area)
       setBranchId(jobToEdit.branch_id || defaultBranch || 'dagupan_main')
       setPriority((jobToEdit.priority as JobPriority) || 'Normal')
       setMiddleRoute(extractJobMiddleRoute(jobToEdit))
@@ -296,6 +309,7 @@ export default function JobOrderFormModal({
     setJobNumber(generateJobNumber())
     const defaultArea = 'Sublimation & Apparel'
     setProductionArea(defaultArea)
+    setCustomAreaInput('')
     setMiddleRoute(getDefaultMiddleRouteForArea(defaultArea))
     setHasCustomRoute(false)
     setPriority('Normal')
@@ -351,8 +365,9 @@ export default function JobOrderFormModal({
     setEstimatedCost(sum > 0 ? String(sum) : '')
   }, [materialCost, sewerCost, manualEstCost])
 
-  const handleAreaChange = (nextArea: string) => {
+  const handleAreaSelect = (nextArea: string) => {
     setProductionArea(nextArea)
+    setCustomAreaInput('')
     if (!hasCustomRoute) {
       setMiddleRoute(getDefaultMiddleRouteForArea(nextArea))
     }
@@ -418,16 +433,13 @@ export default function JobOrderFormModal({
     if (releaseMode === 'delivery') stages.push('Out_For_Delivery')
     stages.push('Done')
 
-    // Keep existing stage visible when editing if ticket sits in an unchecked lane
-    if (
-      stageStatus &&
-      stageStatus !== 'Cancelled' &&
-      !stages.includes(stageStatus)
-    ) {
+    if (stageStatus && stageStatus !== 'Cancelled' && !stages.includes(stageStatus)) {
       stages.splice(1, 0, stageStatus)
     }
     return stages
   }, [middleRoute, releaseMode, stageStatus])
+
+  const effectiveAreaName = customAreaInput.trim() || productionArea
 
   const activeSpecPresets = useMemo(
     () => AREA_SPEC_PRESETS[productionArea] || AREA_SPEC_PRESETS['Sublimation & Apparel'],
@@ -452,7 +464,6 @@ export default function JobOrderFormModal({
 
       const effectiveOrderId = clientMode === 'order' && salesOrderId ? salesOrderId : null
 
-      // Store [CUST:...] metadata for standalone jobs so CRM client renders & links cleanly even without sales_orders
       const customerMeta =
         !effectiveOrderId && selectedCustomer && selectedCustomer.name.trim()
           ? {
@@ -472,7 +483,7 @@ export default function JobOrderFormModal({
       const payload = {
         job_number: jobNumber.trim(),
         sales_order_id: effectiveOrderId,
-        production_area: productionArea,
+        production_area: effectiveAreaName,
         assigned_operator: assignedOperator.trim() || null,
         branch_id: branchId || 'dagupan_main',
         priority,
@@ -519,7 +530,6 @@ export default function JobOrderFormModal({
 
   if (!isOpen) return null
 
-  const currentDeptInfo = PRODUCTION_DEPARTMENTS.find((d) => d.id === productionArea)
   const displayClientName =
     linkedOrder?.customers?.name ||
     linkedOrder?.recipient_name ||
@@ -527,41 +537,79 @@ export default function JobOrderFormModal({
     'Walk-in Customer'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150">
-      <div className="relative w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
-        {/* Compact Header */}
-        <div className="shrink-0 bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-700 px-5 py-3.5 text-white">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-8 w-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-5">
+      {/* Wide Landscape Modal Container */}
+      <div className="relative w-full max-w-5xl rounded-2xl border border-slate-200 bg-white shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+        {/* Compact Landscape Header + Horizontal Stepper */}
+        <div className="shrink-0 bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-700 px-5 sm:px-6 py-3.5 text-white">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-9 w-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                 <Sparkles className="h-4 w-4 text-white" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-black tracking-tight truncate">
-                  {jobToEdit ? `Edit Ticket · ${jobToEdit.job_number}` : 'New Print Job Ticket'}
-                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
+                    {jobToEdit ? `Edit Ticket · ${jobToEdit.job_number}` : 'New Print Job Ticket'}
+                  </h2>
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 font-mono text-[10px] font-bold">
+                    {jobNumber || 'JO-NEW'}
+                  </span>
+                </div>
                 <p className="text-[11px] text-indigo-100 truncate">
-                  Step {step} of 3 · {displayClientName}
+                  {displayClientName} · {effectiveAreaName} · {activePipelineStages.length} Active Stages
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/15 transition"
-              title="Close modal"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {/* 3-Step Switcher Right in Header */}
+            <div className="flex items-center gap-2 ml-auto">
+              <div className="hidden md:flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-xl p-1">
+                {[
+                  { id: 1 as const, label: '1. Client & Workstation' },
+                  { id: 2 as const, label: '2. Stages, Specs & Team' },
+                  { id: 3 as const, label: '3. Handoff & Cost (₱)' },
+                ].map((item) => {
+                  const active = step === item.id
+                  const completed = step > item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setStep(item.id)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold transition whitespace-nowrap',
+                        active
+                          ? 'bg-white text-indigo-700 shadow-sm'
+                          : completed
+                          ? 'bg-emerald-400/25 text-white hover:bg-emerald-400/35'
+                          : 'text-indigo-100 hover:bg-white/15'
+                      )}
+                    >
+                      {completed && <Check className="h-3 w-3 shrink-0" />}
+                      <span>{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl p-1.5 text-white/80 hover:text-white hover:bg-white/15 transition"
+                title="Close modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
 
-          {/* 3-Step Navigation Strip */}
-          <div className="mt-3 grid grid-cols-3 gap-1.5">
+          {/* Mobile Step Switcher */}
+          <div className="mt-2.5 grid grid-cols-3 gap-1.5 md:hidden">
             {[
               { id: 1 as const, label: '1. Client & Dept' },
               { id: 2 as const, label: '2. Stages & Specs' },
-              { id: 3 as const, label: '3. Handoff & Cost' },
+              { id: 3 as const, label: '3. Handoff & ₱' },
             ].map((item) => {
               const active = step === item.id
               const completed = step > item.id
@@ -571,12 +619,12 @@ export default function JobOrderFormModal({
                   type="button"
                   onClick={() => setStep(item.id)}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition border',
+                    'flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition border',
                     active
-                      ? 'bg-white text-indigo-700 border-white shadow-sm'
+                      ? 'bg-white text-indigo-700 border-white'
                       : completed
-                      ? 'bg-emerald-400/20 text-white border-emerald-200/40 hover:bg-emerald-400/30'
-                      : 'bg-white/10 text-indigo-100 border-white/15 hover:bg-white/20'
+                      ? 'bg-emerald-400/25 text-white border-emerald-200/40'
+                      : 'bg-white/10 text-indigo-100 border-white/15'
                   )}
                 >
                   {completed && <Check className="h-3 w-3 shrink-0" />}
@@ -587,219 +635,247 @@ export default function JobOrderFormModal({
           </div>
         </div>
 
-        {/* Step Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/50">
-          {/* ──────────────── STEP 1: CUSTOMER, DEPARTMENT & BASICS ──────────────── */}
+        {/* Landscape Modal Body (Note: no CSS transform/animate-in classes on parent so fixed popups never clip) */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-slate-50/70">
+          {/* ──────────────── STEP 1: CLIENT, BASICS & 12 WORKSTATIONS ──────────────── */}
           {step === 1 && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              {/* Customer or Linked Sales Order Toggle */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
-                    Client / Order Reference
-                  </span>
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => setClientMode('customer')}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition',
-                        clientMode === 'customer'
-                          ? 'bg-white text-indigo-700 shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      )}
-                    >
-                      <UserCheck className="h-3 w-3" />
-                      Customer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setClientMode('order')}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition',
-                        clientMode === 'order'
-                          ? 'bg-white text-indigo-700 shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      )}
-                    >
-                      <ShoppingBag className="h-3 w-3" />
-                      Sales Order
-                    </button>
-                  </div>
-                </div>
-
-                {clientMode === 'customer' ? (
-                  <div className="space-y-1">
-                    <POSCustomerSelector
-                      selectedCustomer={selectedCustomer}
-                      onSelectCustomer={setSelectedCustomer}
-                      compact
-                    />
-                    <p className="text-[10px] text-slate-500">
-                      Search CRM customers or click <strong>+ Quick Add</strong> to register a new client.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <SearchableSelect
-                      value={salesOrderId}
-                      onChange={handleOrderSelect}
-                      options={salesOrderOptions}
-                      placeholder="Choose Sales Order to link..."
-                      searchPlaceholder="Search SO#, customer name, phone..."
-                      emptyOptionLabel="No Sales Order (Use Customer Selector)"
-                      emptyOptionValue=""
-                      leadingIcon={<ShoppingBag className="h-3.5 w-3.5 text-indigo-600" />}
-                      compact
-                    />
-                    {linkedOrder && (
-                      <div className="flex items-center justify-between text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200 rounded-lg px-2.5 py-1">
-                        <span className="truncate font-semibold">
-                          Linked {linkedOrder.order_number} ·{' '}
-                          {linkedOrder.customers?.name || linkedOrder.recipient_name || 'Walk-in'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSalesOrderId('')
-                            setClientMode('customer')
-                          }}
-                          className="text-rose-600 font-bold hover:underline ml-2 shrink-0"
-                        >
-                          Unlink
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Print Department Selection */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
-                    Print Workstation / Department
-                  </span>
-                  {currentDeptInfo && (
-                    <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">
-                      {currentDeptInfo.hint}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Customer Selection + Ticket Basics */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                      Client / Sales Order
                     </span>
+                    <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setClientMode('customer')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition',
+                          clientMode === 'customer'
+                            ? 'bg-white text-indigo-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        )}
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        Customer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setClientMode('order')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition',
+                          clientMode === 'order'
+                            ? 'bg-white text-indigo-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        )}
+                      >
+                        <ShoppingBag className="h-3 w-3" />
+                        Sales Order
+                      </button>
+                    </div>
+                  </div>
+
+                  {clientMode === 'customer' ? (
+                    <div className="space-y-1.5">
+                      <POSCustomerSelector
+                        selectedCustomer={selectedCustomer}
+                        onSelectCustomer={setSelectedCustomer}
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Pick any existing CRM client or click <strong>+ Quick Add</strong> to register a new customer instantly.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <SearchableSelect
+                        value={salesOrderId}
+                        onChange={handleOrderSelect}
+                        options={salesOrderOptions}
+                        placeholder="Choose Sales Order to link..."
+                        searchPlaceholder="Search SO#, customer name, phone..."
+                        emptyOptionLabel="No Sales Order (Use Customer Selector)"
+                        emptyOptionValue=""
+                        leadingIcon={<ShoppingBag className="h-3.5 w-3.5 text-indigo-600" />}
+                        compact
+                      />
+                      {linkedOrder && (
+                        <div className="flex items-center justify-between text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200 rounded-lg px-2.5 py-1.5">
+                          <span className="truncate font-semibold">
+                            {linkedOrder.order_number} ·{' '}
+                            {linkedOrder.customers?.name || linkedOrder.recipient_name || 'Walk-in'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSalesOrderId('')
+                              setClientMode('customer')
+                            }}
+                            className="text-rose-600 font-bold hover:underline ml-2 shrink-0"
+                          >
+                            Unlink
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
+                {/* Ticket #, Branch & Priority */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Job Ticket #
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={jobNumber}
+                          onChange={(e) => setJobNumber(e.target.value)}
+                          placeholder="JO-2612-1001"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                        />
+                        {!jobToEdit && (
+                          <button
+                            type="button"
+                            onClick={() => setJobNumber(generateJobNumber())}
+                            title="Generate new ticket number"
+                            className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-indigo-600 transition shrink-0"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Shop Branch
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { id: 'dagupan_main', label: '🏢 Dagupan' },
+                          { id: 'manila_branch', label: '🏙️ Manila' },
+                        ].map((br) => (
+                          <button
+                            key={br.id}
+                            type="button"
+                            onClick={() => setBranchId(br.id)}
+                            className={cn(
+                              'rounded-xl border py-2 px-2 text-xs font-bold transition',
+                              branchId === br.id
+                                ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            )}
+                          >
+                            {br.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      Turnaround Priority
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(['Low', 'Normal', 'High', 'Rush'] as JobPriority[]).map((p) => {
+                        const active = priority === p
+                        return (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setPriority(p)}
+                            className={cn(
+                              'rounded-xl border py-1.5 text-xs font-bold transition',
+                              active
+                                ? p === 'Rush'
+                                  ? 'border-rose-500 bg-rose-50 text-rose-700'
+                                  : p === 'High'
+                                  ? 'border-amber-500 bg-amber-50 text-amber-800'
+                                  : 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            )}
+                          >
+                            {p === 'Rush' ? '⚡ Rush' : p === 'High' ? '▲ High' : p}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Full 12 Print Workstations / Departments Grid + Custom Input */}
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <Building2 className="h-4 w-4 text-indigo-600" />
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                      Print Workstation / Department ({PRINT_WORKSTATIONS.length} Stations)
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2.5 py-0.5">
+                    Auto-sets required stages
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PRODUCTION_DEPARTMENTS.map((dept) => {
-                    const selected = productionArea === dept.id
+                  {PRINT_WORKSTATIONS.map((dept) => {
+                    const selected = !customAreaInput.trim() && productionArea === dept.id
                     return (
                       <button
                         key={dept.id}
                         type="button"
-                        onClick={() => handleAreaChange(dept.id)}
+                        onClick={() => handleAreaSelect(dept.id)}
                         className={cn(
-                          'rounded-xl border px-3 py-2 text-left transition',
+                          'rounded-xl border px-3 py-2 text-left transition flex flex-col justify-between gap-1',
                           selected
-                            ? 'border-indigo-600 bg-indigo-50/80 ring-1 ring-indigo-600/20'
+                            ? 'border-indigo-600 bg-indigo-50/80 ring-1 ring-indigo-600/20 shadow-2xs'
                             : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                         )}
                       >
-                        <p
-                          className={cn(
-                            'text-xs font-bold truncate',
-                            selected ? 'text-indigo-800' : 'text-slate-800'
-                          )}
-                        >
-                          {dept.short}
-                        </p>
-                        <p className="text-[10px] text-slate-500 truncate mt-0.5">{dept.id}</p>
+                        <div className="flex items-center justify-between gap-1">
+                          <p
+                            className={cn(
+                              'text-xs font-bold truncate',
+                              selected ? 'text-indigo-800' : 'text-slate-900'
+                            )}
+                          >
+                            {dept.short}
+                          </p>
+                          <span
+                            className={cn(
+                              'text-[9px] font-bold px-1.5 py-0.2 rounded-full shrink-0',
+                              selected
+                                ? 'bg-indigo-600 text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            )}
+                          >
+                            {dept.defaultRoute.length} stg
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 truncate">{dept.specialty}</p>
                       </button>
                     )
                   })}
                 </div>
-              </div>
 
-              {/* Branch, Ticket # & Priority */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 shadow-2xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                      Job Ticket #
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={jobNumber}
-                        onChange={(e) => setJobNumber(e.target.value)}
-                        placeholder="JO-2612-1001"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
-                      />
-                      {!jobToEdit && (
-                        <button
-                          type="button"
-                          onClick={() => setJobNumber(generateJobNumber())}
-                          title="Generate new ticket number"
-                          className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-indigo-600 transition shrink-0"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                      Shop Branch
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {[
-                        { id: 'dagupan_main', label: '🏢 Dagupan' },
-                        { id: 'manila_branch', label: '🏙️ Manila' },
-                      ].map((br) => (
-                        <button
-                          key={br.id}
-                          type="button"
-                          onClick={() => setBranchId(br.id)}
-                          className={cn(
-                            'rounded-xl border py-2 px-2.5 text-xs font-bold transition',
-                            branchId === br.id
-                              ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                          )}
-                        >
-                          {br.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                    Turnaround Priority
+                {/* Custom / Specialized Workstation Input */}
+                <div className="pt-1 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
+                  <label className="text-[11px] font-bold text-slate-500 shrink-0">
+                    Or Other Dept:
                   </label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(['Low', 'Normal', 'High', 'Rush'] as JobPriority[]).map((p) => {
-                      const active = priority === p
-                      return (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setPriority(p)}
-                          className={cn(
-                            'rounded-xl border py-1.5 text-xs font-bold transition',
-                            active
-                              ? p === 'Rush'
-                                ? 'border-rose-500 bg-rose-50 text-rose-700'
-                                : p === 'High'
-                                ? 'border-amber-500 bg-amber-50 text-amber-800'
-                                : 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                          )}
-                        >
-                          {p === 'Rush' ? '⚡ Rush' : p === 'High' ? '▲ High' : p}
-                        </button>
-                      )
-                    })}
-                  </div>
+                  <input
+                    type="text"
+                    value={customAreaInput}
+                    onChange={(e) => setCustomAreaInput(e.target.value)}
+                    placeholder="Type custom workstation (e.g. Tarpaulin Welding, Offset Forms, UV DTF)..."
+                    className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  />
                 </div>
               </div>
             </div>
@@ -807,123 +883,91 @@ export default function JobOrderFormModal({
 
           {/* ──────────────── STEP 2: STAGES ROUTING, SPECS & OPERATOR ──────────────── */}
           {step === 2 && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              {/* Custom Floor Stage Toggles */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Layers className="h-3.5 w-3.5 text-indigo-600" />
-                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
-                      Required Floor Stages
-                    </span>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Stage Route Toggles + Operator Assignment */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Layers className="h-4 w-4 text-indigo-600" />
+                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                        Required Floor Stages
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHasCustomRoute(false)
+                        setMiddleRoute(getDefaultMiddleRouteForArea(productionArea))
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset Default
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHasCustomRoute(false)
-                      setMiddleRoute(getDefaultMiddleRouteForArea(productionArea))
-                    }}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline"
-                  >
-                    <RotateCcw className="h-2.5 w-2.5" />
-                    Reset to Dept Default
-                  </button>
-                </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {MIDDLE_WORKFLOW_STAGES.map((st) => {
-                    const enabled = middleRoute.includes(st.id)
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => toggleMiddleStage(st.id)}
-                        className={cn(
-                          'flex items-center justify-between gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition',
-                          enabled
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
-                            : 'border-dashed border-slate-200 bg-slate-50 text-slate-400 hover:border-slate-300'
-                        )}
-                      >
-                        <span className="truncate">{st.shortLabel}</span>
-                        <span
+                  <p className="text-[11px] text-slate-500">
+                    Toggle only what <strong>{effectiveAreaName}</strong> needs. Unchecked steps are automatically skipped on the board.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {MIDDLE_WORKFLOW_STAGES.map((st) => {
+                      const enabled = middleRoute.includes(st.id)
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => toggleMiddleStage(st.id)}
                           className={cn(
-                            'h-4 w-4 rounded-full flex items-center justify-center text-[10px] shrink-0',
-                            enabled ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                            'flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition',
+                            enabled
+                              ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
+                              : 'border-dashed border-slate-200 bg-slate-50 text-slate-400 hover:border-slate-300'
                           )}
                         >
-                          {enabled ? '✓' : '–'}
+                          <span className="truncate">{st.label}</span>
+                          <span
+                            className={cn(
+                              'h-4 w-4 rounded-full flex items-center justify-center text-[10px] shrink-0',
+                              enabled ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                            )}
+                          >
+                            {enabled ? '✓' : '–'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap items-center gap-1">
+                    <span className="font-bold text-slate-700 mr-1">Route:</span>
+                    {activePipelineStages.map((s, idx) => (
+                      <span key={s} className="inline-flex items-center gap-1">
+                        <span className="font-semibold text-indigo-700">
+                          {STAGE_LABELS[s]?.replace(/^\d+\.\s*/, '') || s}
                         </span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Live Route Preview */}
-                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[10px] text-slate-600 flex flex-wrap items-center gap-1">
-                  <span className="font-bold text-slate-700 mr-0.5">Active Flow:</span>
-                  {activePipelineStages.map((s, idx) => (
-                    <span key={s} className="inline-flex items-center gap-1">
-                      <span className="font-semibold text-indigo-700">
-                        {STAGE_LABELS[s]?.replace(/^\d+\.\s*/, '') || s}
+                        {idx < activePipelineStages.length - 1 && (
+                          <span className="text-slate-400">→</span>
+                        )}
                       </span>
-                      {idx < activePipelineStages.length - 1 && (
-                        <span className="text-slate-400">→</span>
-                      )}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Specifications & Quick Templates */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2 shadow-2xs">
-                <div className="flex items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 text-indigo-600" />
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
-                    Print Specifications & Sizes
-                  </span>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {activeSpecPresets.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() =>
-                        setSpecifications((prev) =>
-                          prev.trim() ? `${prev.trim()}\n• ${preset}` : preset
-                        )
-                      }
-                      className="text-[10px] font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100 border border-indigo-200 rounded-lg px-2 py-1 text-left transition line-clamp-1 max-w-full"
-                    >
-                      + {preset.split('(')[0].trim()}
-                    </button>
-                  ))}
-                </div>
-
-                <textarea
-                  rows={3}
-                  value={specifications}
-                  onChange={(e) => setSpecifications(e.target.value)}
-                  placeholder="Enter print dimensions, fabric/media type, quantities, sizes & names..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-
-              {/* Operator, Proof Link & Notes */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 shadow-2xs">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                {/* Operator / Machine Team */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-2xs">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
                     Assigned Operator / Machine Team
                   </label>
-                  <div className="flex flex-wrap gap-1.5 mb-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {OPERATOR_PRESETS.map((op) => (
                       <button
                         key={op}
                         type="button"
                         onClick={() => setAssignedOperator(op)}
                         className={cn(
-                          'text-[10px] font-bold rounded-lg border px-2 py-1 transition',
+                          'text-[10px] font-bold rounded-lg border px-2.5 py-1 transition',
                           assignedOperator === op
                             ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
                             : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
@@ -937,23 +981,60 @@ export default function JobOrderFormModal({
                     type="text"
                     value={assignedOperator}
                     onChange={(e) => setAssignedOperator(e.target.value)}
-                    placeholder="Type operator or machine name..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                    placeholder="Type operator name or machine unit..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Right Column: Specifications + Artwork Link + Floor Notes */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-2xs">
+                  <div className="flex items-center gap-1.5">
+                    <FileText className="h-4 w-4 text-indigo-600" />
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                      Print Specifications &amp; Job Breakdown
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeSpecPresets.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setSpecifications((prev) =>
+                            prev.trim() ? `${prev.trim()}\n• ${preset}` : preset
+                          )
+                        }
+                        className="text-[10px] font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100 border border-indigo-200 rounded-lg px-2.5 py-1 text-left transition line-clamp-1 max-w-full"
+                      >
+                        + {preset.split('(')[0].trim()}
+                      </button>
+                    ))}
+                  </div>
+
+                  <textarea
+                    rows={5}
+                    value={specifications}
+                    onChange={(e) => setSpecifications(e.target.value)}
+                    placeholder="Enter print dimensions, fabric/media type, quantities, sizes, colors & layout details..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 shadow-2xs">
                   <div>
                     <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mb-1">
-                      <Link2 className="h-3 w-3 text-slate-400" />
-                      Artwork / Drive Link
+                      <Link2 className="h-3.5 w-3.5 text-slate-400" />
+                      Artwork / Google Drive Link
                     </label>
                     <input
                       type="url"
                       value={artworkUrl}
                       onChange={(e) => setArtworkUrl(e.target.value)}
                       placeholder="https://drive.google.com/..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -964,8 +1045,8 @@ export default function JobOrderFormModal({
                       type="text"
                       value={cleanNotes}
                       onChange={(e) => setCleanNotes(e.target.value)}
-                      placeholder="Color profile, special packing, call client..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      placeholder="Color profile, call client on pickup..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -973,12 +1054,12 @@ export default function JobOrderFormModal({
             </div>
           )}
 
-          {/* ──────────────── STEP 3: SCHEDULE, HANDOFF & COSTING (₱) ──────────────── */}
+          {/* ──────────────── STEP 3: SCHEDULE, HANDOFF, COSTING (₱) & SUMMARY ──────────────── */}
           {step === 3 && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              {/* Target Schedule & Current Stage */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 shadow-2xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Schedule, Stage & Fulfillment Handoff */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 shadow-2xs">
                   <div>
                     <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mb-1">
                       <Calendar className="h-3.5 w-3.5 text-indigo-600" />
@@ -990,7 +1071,7 @@ export default function JobOrderFormModal({
                       onChange={(e) => setDeadline(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
                     />
-                    <div className="flex flex-wrap gap-1 mt-1.5">
+                    <div className="flex flex-wrap gap-1 mt-2">
                       {[
                         { label: 'Today', days: 0 },
                         { label: 'Tomorrow', days: 1 },
@@ -1001,7 +1082,7 @@ export default function JobOrderFormModal({
                           key={q.label}
                           type="button"
                           onClick={() => setDeadline(addDaysIso(q.days))}
-                          className="rounded-md bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 px-2 py-0.5 text-[10px] font-bold text-slate-600 transition"
+                          className="rounded-md bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 px-2.5 py-1 text-[10px] font-bold text-slate-600 transition"
                         >
                           {q.label}
                         </button>
@@ -1011,7 +1092,7 @@ export default function JobOrderFormModal({
 
                   <div>
                     <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                      Workflow Stage
+                      Starting / Current Workflow Stage
                     </label>
                     <select
                       value={stageStatus}
@@ -1024,115 +1105,117 @@ export default function JobOrderFormModal({
                         </option>
                       ))}
                     </select>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Only showing stages enabled for this ticket&apos;s workflow.
+                    <p className="text-[10px] text-slate-500 mt-2">
+                      Filtered to the {activePipelineStages.length} active stages for this job.
                     </p>
                   </div>
                 </div>
-              </div>
 
-              {/* Pickup vs Delivery Handoff Mode */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 shadow-2xs">
-                <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
-                  Release & Fulfillment Handoff
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReleaseMode('pickup')
-                      if (stageStatus === 'Out_For_Delivery') setStageStatus('Ready')
-                    }}
-                    className={cn(
-                      'flex items-center gap-2 rounded-xl border p-2.5 text-left transition',
-                      releaseMode === 'pickup'
-                        ? 'border-orange-500 bg-orange-50/70 text-orange-900'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    )}
-                  >
-                    <Store className="h-4 w-4 shrink-0 text-orange-600" />
-                    <div>
-                      <p className="text-xs font-bold">Counter Pickup</p>
-                      <p className="text-[10px] text-slate-500">Skips Out for Delivery</p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setReleaseMode('delivery')}
-                    className={cn(
-                      'flex items-center gap-2 rounded-xl border p-2.5 text-left transition',
-                      releaseMode === 'delivery'
-                        ? 'border-pink-500 bg-pink-50/70 text-pink-900'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    )}
-                  >
-                    <Truck className="h-4 w-4 shrink-0 text-[#D70F64]" />
-                    <div>
-                      <p className="text-xs font-bold">Delivery / Shipping</p>
-                      <p className="text-[10px] text-slate-500">Uses rider transit tracker</p>
-                    </div>
-                  </button>
-                </div>
-
-                {releaseMode === 'delivery' && (
-                  <div className="pt-1 animate-in fade-in duration-150">
-                    <ShippingVehiclePicker
-                      compact
-                      label="Assign Dispatch Vehicle"
-                      value={dispatchVehicle || 'motorcycle'}
-                      onChange={(vehicle) => setDispatchVehicle(vehicle)}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Costing in Philippine Pesos (₱) */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs">
-                <div className="flex items-center gap-1.5">
-                  <PesoIcon className="h-3.5 w-3.5 text-emerald-700" />
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
-                    Internal Job Costing (PHP ₱)
+                {/* Release Mode + Dispatch Vehicle */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
+                    Release &amp; Fulfillment Handoff
                   </span>
-                </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReleaseMode('pickup')
+                        if (stageStatus === 'Out_For_Delivery') setStageStatus('Ready')
+                      }}
+                      className={cn(
+                        'flex items-center gap-2.5 rounded-xl border p-3 text-left transition',
+                        releaseMode === 'pickup'
+                          ? 'border-orange-500 bg-orange-50/70 text-orange-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      )}
+                    >
+                      <Store className="h-4 w-4 shrink-0 text-orange-600" />
+                      <div>
+                        <p className="text-xs font-bold">Counter Pickup</p>
+                        <p className="text-[10px] text-slate-500">Skips Out for Delivery</p>
+                      </div>
+                    </button>
 
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-500 block mb-1">
-                      Materials (₱)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={materialCost}
-                      onChange={(e) => setMaterialCost(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setReleaseMode('delivery')}
+                      className={cn(
+                        'flex items-center gap-2.5 rounded-xl border p-3 text-left transition',
+                        releaseMode === 'delivery'
+                          ? 'border-pink-500 bg-pink-50/70 text-pink-900'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      )}
+                    >
+                      <Truck className="h-4 w-4 shrink-0 text-[#D70F64]" />
+                      <div>
+                        <p className="text-xs font-bold">Delivery / Shipping</p>
+                        <p className="text-[10px] text-slate-500">Enables rider transit tracker</p>
+                      </div>
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-500 block mb-1">
-                      Labor / Sewer (₱)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={sewerCost}
-                      onChange={(e) => setSewerCost(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
-                    />
+                  {releaseMode === 'delivery' && (
+                    <div className="pt-1">
+                      <ShippingVehiclePicker
+                        compact
+                        label="Assign Dispatch Vehicle"
+                        value={dispatchVehicle || 'motorcycle'}
+                        onChange={(vehicle) => setDispatchVehicle(vehicle)}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: PHP Costing + Live Summary Card */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="flex items-center gap-1.5">
+                    <PesoIcon className="h-3.5 w-3.5 text-emerald-700" />
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                      Internal Job Costing (PHP ₱)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                        Materials (₱)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={materialCost}
+                        onChange={(e) => setMaterialCost(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                        Labor / Sewer (₱)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={sewerCost}
+                        onChange={(e) => setSewerCost(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 tabular-nums focus:bg-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
 
                   <div>
                     <label className="text-[10px] font-bold text-emerald-700 block mb-1">
-                      Total Est. Value (₱)
+                      Total Est. Job Value (₱)
                     </label>
                     <div className="relative">
-                      <PesoIcon className="h-3.5 w-3.5 text-emerald-700 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <PesoIcon className="h-3.5 w-3.5 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="number"
                         min="0"
@@ -1143,9 +1226,30 @@ export default function JobOrderFormModal({
                           setManualEstCost(true)
                         }}
                         placeholder="0.00"
-                        className="w-full rounded-xl border border-emerald-200 bg-emerald-50/50 pl-7 pr-2.5 py-2 text-xs font-black text-emerald-800 tabular-nums focus:bg-white focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-xl border border-emerald-200 bg-emerald-50/50 pl-8 pr-3 py-2.5 text-sm font-black text-emerald-800 tabular-nums focus:bg-white focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
+                  </div>
+                </div>
+
+                {/* Live Summary Box */}
+                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-2 text-xs">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                    Ticket Ready Check
+                  </p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                    <span className="text-slate-500">Customer:</span>
+                    <span className="font-bold text-slate-900 truncate text-right">{displayClientName}</span>
+                    <span className="text-slate-500">Department:</span>
+                    <span className="font-bold text-slate-900 truncate text-right">{effectiveAreaName}</span>
+                    <span className="text-slate-500">Pipeline:</span>
+                    <span className="font-bold text-indigo-700 text-right">{activePipelineStages.length} Stages</span>
+                    <span className="text-slate-500">Handoff:</span>
+                    <span className="font-bold text-slate-900 text-right">
+                      {releaseMode === 'delivery' ? 'Delivery / Transit' : 'Counter Pickup'}
+                    </span>
+                    <span className="text-slate-500">Due Date:</span>
+                    <span className="font-bold text-slate-900 text-right">{deadline || 'Not Set'}</span>
                   </div>
                 </div>
               </div>
@@ -1153,14 +1257,14 @@ export default function JobOrderFormModal({
           )}
         </div>
 
-        {/* Sticky Footer with Step Controls */}
-        <div className="shrink-0 bg-white border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-2">
+        {/* Sticky Footer */}
+        <div className="shrink-0 bg-white border-t border-slate-200 px-5 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {step > 1 ? (
               <button
                 type="button"
                 onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Back
@@ -1169,7 +1273,7 @@ export default function JobOrderFormModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
               >
                 Cancel
               </button>
@@ -1184,7 +1288,7 @@ export default function JobOrderFormModal({
                     type="button"
                     onClick={handleSave}
                     disabled={isSubmitting}
-                    className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition disabled:opacity-50"
+                    className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition disabled:opacity-50"
                   >
                     Quick Save
                   </button>
@@ -1192,7 +1296,7 @@ export default function JobOrderFormModal({
                 <button
                   type="button"
                   onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2 text-xs font-bold text-white shadow-sm transition"
                 >
                   <span>Next Step</span>
                   <ChevronRight className="h-3.5 w-3.5" />
