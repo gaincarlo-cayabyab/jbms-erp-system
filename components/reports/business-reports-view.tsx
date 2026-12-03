@@ -30,6 +30,7 @@ import AiBusinessTeller from './ai-business-teller'
 import BusinessReportsCharts from './business-reports-charts'
 import TablePagination from '@/components/ui/table-pagination'
 import { createClient } from '@/lib/supabase/client'
+import { fetchPagedQuery } from '@/lib/supabase/paged-query'
 import { getExpenses } from '@/lib/financials/expense-service'
 import type { CashAccount, CashReconciliation, CashTransaction } from '@/types/cash'
 import type { Expense } from '@/types/financials'
@@ -72,32 +73,6 @@ function todayYmdManila(): string {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date())
-}
-
-async function fetchPagedQuery<T>(
-  buildPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; count?: number | null; error: unknown }>,
-  maxRows = 5000
-): Promise<T[]> {
-  const chunk = 1000
-  const first = await buildPage(0, chunk - 1)
-  if (first.error || !first.data || first.data.length === 0) return []
-  const results: T[] = [...(first.data as T[])]
-  if (first.data.length < chunk) return results
-
-  const totalTarget = first.count ? Math.min(first.count, maxRows) : maxRows
-  const ranges: Array<[number, number]> = []
-  for (let from = chunk; from < totalTarget; from += chunk) {
-    ranges.push([from, Math.min(from + chunk - 1, totalTarget - 1)])
-  }
-  if (ranges.length === 0) return results
-
-  const pages = await Promise.all(ranges.map(([f, t]) => buildPage(f, t)))
-  for (const p of pages) {
-    if (!p.error && p.data && p.data.length > 0) {
-      results.push(...(p.data as T[]))
-    }
-  }
-  return results
 }
 
 function DeltaPill({
@@ -166,7 +141,7 @@ export default function BusinessReportsView() {
     anchorDate: todayStr,
     anchorMonth: todayStr.slice(0, 7),
     anchorYear: todayStr.slice(0, 4),
-    compareEnabled: true,
+    compareEnabled: false,
     comparePreset: 'previous_period',
     compareCustomDate: addDaysYmd(todayStr, -1),
     compareCustomMonth: '2026-10',

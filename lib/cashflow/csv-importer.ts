@@ -102,9 +102,18 @@ function parseCSVLine(line: string): string[] {
   return res
 }
 
-function toIsoDateAndTimestamp(ddmmyyyy: string, timeStr: string): { date: string; time: string; isoTimestamp: string } {
-  const [dd, mm, yyyy] = ddmmyyyy.split('/').map((x) => x.padStart(2, '0'))
-  const date = `${yyyy}-${mm}-${dd}`
+function toIsoDateAndTimestamp(datePart: string, timeStr: string): { date: string; time: string; isoTimestamp: string } {
+  const segs = datePart.split('/').map((x) => x.padStart(2, '0'))
+  let date: string
+  if (segs[0]?.length === 4) {
+    // YYYY/MM/DD
+    const [yyyy, mm, dd] = segs
+    date = `${yyyy}-${mm}-${dd}`
+  } else {
+    // DD/MM/YYYY
+    const [dd, mm, yyyy] = segs
+    date = `${yyyy}-${mm}-${dd}`
+  }
   const parts = (timeStr || '08:00:00').split(':')
   const hh = (parts[0] || '08').padStart(2, '0')
   const mi = (parts[1] || '00').padStart(2, '0')
@@ -139,7 +148,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/ENDING|END\s*BAL/.test(n)) {
+  if ((/ENDING|END\s*BAL/.test(n) && amount <= 0) || (/ENDING\s*BALANCE/.test(n) && amount === 0)) {
     return {
       entryKind: 'closing_balance',
       categoryName: 'POS Cash Drawer Float Return',
@@ -149,7 +158,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/^OVER\b|\bOVER\b|\bSHORT\b|SHORTAGE/.test(n)) {
+  if (/^OVER\b|\bOVER\b|\bSHORT\b|SHORTAGE|ENDING\s*GALANCE/.test(n)) {
     return {
       entryKind: 'transaction',
       categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal',
@@ -159,7 +168,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/REVERS/.test(n)) {
+  if (/REVERS|WRONG\s*(INPUT|NAME|NMAE|ENTRY|AMOUNT)|^WRONG/.test(n)) {
     return {
       entryKind: 'transaction',
       categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal',
@@ -179,7 +188,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/WITHDRAW|WITHRAW|DOLLAR|FLOAT|ADD.*CASH|CASH.*ADD/.test(n) && amount > 0) {
+  if (/WITHDRAW|WITHRAW|DOLLAR|FLOAT|ADD.*CASH|CASH.*ADD|CASH\s*FROM/.test(n) && amount > 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Bank / Vault Withdrawal In',
@@ -189,13 +198,16 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/MAM BEL|MAAM BEL|MA\'AM BEL|MAMM BEL|BELINDA|SIR ARNEL|SIR JERWIN|SIR |TUBOS/.test(n) && amount < 0) {
+  // Check sewer / subcontractor & incentives BEFORE executive name checks (e.g., "FULL SALARY SEWER C/O JERWIN DEE")
+  if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
+    const cleaned = n.replace(/FULL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|PAYMENT|SEWER/g, '').trim()
     return {
       entryKind: 'transaction',
-      categoryName: 'Owner / Executive Draw',
-      accountingBucket: 'owner_draw',
+      categoryName: 'Subcontractor / Sewer Payout',
+      accountingBucket: 'operating_outflow',
       flowType: 'outflow',
-      sourceModule: 'manual',
+      extractedStaff: cleaned || null,
+      sourceModule: 'procurement',
     }
   }
 
@@ -211,20 +223,8 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
-    const cleaned = n.replace(/PARTIAL PAYMENT TO|PAYMENT TO|PAYMENT|SEWER/g, '').trim()
-    return {
-      entryKind: 'transaction',
-      categoryName: 'Subcontractor / Sewer Payout',
-      accountingBucket: 'operating_outflow',
-      flowType: 'outflow',
-      extractedStaff: cleaned || null,
-      sourceModule: 'procurement',
-    }
-  }
-
   if (/SALARY|SALARIES|WAGE|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
-    const cleaned = n.replace(/FULL SALARY|PARTIAL SALARY|SALARY|ADVANCE|BUDGET|CA |OT /g, '').trim()
+    const cleaned = n.replace(/FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|SALARY|ADVANCE|BUDGET|CA |OT /g, '').trim()
     return {
       entryKind: 'transaction',
       categoryName: 'Staff Cash Advance / Payroll',
@@ -232,6 +232,16 @@ export function classifyDrawerEntry(notes: string, amount: number): {
       flowType: 'outflow',
       extractedStaff: cleaned || null,
       sourceModule: 'payroll',
+    }
+  }
+
+  if (/MAM BEL|MAAM BEL|MA\'AM BEL|MAMM BEL|BELINDA|SIR ARNEL|SIR JERWIN|SIR PAT|SIR |CASH TO|TUBOS/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Owner / Executive Draw',
+      accountingBucket: 'owner_draw',
+      flowType: 'outflow',
+      sourceModule: 'manual',
     }
   }
 
@@ -284,7 +294,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
 
   return {
     entryKind: 'transaction',
-    categoryName: /TAPE|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER/.test(n)
+    categoryName: /TAPE|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC/.test(n)
       ? 'Store & Office Supplies'
       : 'Other Store Expenses',
     accountingBucket: 'operating_outflow',
@@ -335,7 +345,7 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
       mode = 2
       continue
     }
-    if (!cols[0] || !/^\d{2}\/\d{2}\/\d{4}$/.test(cols[0])) continue
+    if (!cols[0] || !/^(\d{2}\/\d{2}\/\d{4}|\d{4}\/\d{2}\/\d{2})$/.test(cols[0])) continue
 
     if (mode === 1) {
       const { date, time, isoTimestamp } = toIsoDateAndTimestamp(cols[0], cols[1])

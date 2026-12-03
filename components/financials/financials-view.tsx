@@ -9,6 +9,7 @@ import FinancialsSummaryCards from './financials-summary-cards'
 import TablePagination from '@/components/ui/table-pagination'
 import ExpenseFormModal from './expense-form-modal'
 import { createClient } from '@/lib/supabase/client'
+import { fetchPagedQuery } from '@/lib/supabase/paged-query'
 import { getExpenses, removeExpense } from '@/lib/financials/expense-service'
 import { useBranch } from '@/lib/branch-context'
 import { Expense } from '@/types/financials'
@@ -109,28 +110,32 @@ export default function FinancialsView() {
     try {
       const supabase = createClient()
 
-      const [soRes, expRes, txRes, accRes, recRes] = await Promise.all([
-        supabase
-          .from('sales_orders')
-          .select(
-            'id, order_number, customer_id, recipient_name, customer_notes, order_type, order_status, payment_status, fulfillment_type, dispatch_vehicle, branch, total_amount, amount_paid, balance_due, estimated_cost, created_at, customers(id, name, contact_number, branch_id), items:sales_order_items(id, item_name, quantity, unit_price, subtotal)'
-          )
-          .order('created_at', { ascending: false })
-          .limit(1000),
+      const [soList, expRes, txList, accRes, recRes] = await Promise.all([
+        fetchPagedQuery<SalesOrder>((from, to) =>
+          supabase
+            .from('sales_orders')
+            .select(
+              'id, order_number, customer_id, recipient_name, customer_notes, order_type, order_status, payment_status, fulfillment_type, dispatch_vehicle, branch, total_amount, amount_paid, balance_due, estimated_cost, created_at, customers(id, name, contact_number, branch_id), items:sales_order_items(id, item_name, quantity, unit_price, subtotal)',
+              { count: 'exact' }
+            )
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
         getExpenses(),
-        supabase
-          .from('cash_transactions')
-          .select(
-            'id, transaction_no, branch_id, cash_account_id, category_id, flow_type, amount, payment_method, reference_no, source_module, status, payee_or_payer, notes, created_at, accounting_bucket, sales_order_id, staff_name, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)'
-          )
-          .order('created_at', { ascending: false })
-          .limit(1500),
+        fetchPagedQuery<CashTransaction>((from, to) =>
+          supabase
+            .from('cash_transactions')
+            .select(
+              'id, transaction_no, branch_id, cash_account_id, category_id, flow_type, amount, payment_method, reference_no, source_module, status, payee_or_payer, notes, created_at, accounting_bucket, sales_order_id, staff_name, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)',
+              { count: 'exact' }
+            )
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
         supabase.from('cash_accounts').select('id, account_name, branch_id, account_type, current_balance, is_active').eq('is_active', true),
-        supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(100),
+        supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(500),
       ])
 
-      if (soRes.error) console.warn('Sales orders error:', soRes.error.message)
-      const soList = (soRes.data as unknown as SalesOrder[]) || []
       setSalesOrders(soList)
 
       setExpenses(expRes.data)
@@ -138,7 +143,6 @@ export default function FinancialsView() {
         setIsUsingMockNotice(expRes.error)
       }
 
-      const txList = (txRes.data as unknown as CashTransaction[]) || []
       setCashTransactions(txList)
       setCashAccounts((accRes.data as unknown as CashAccount[]) || [])
       setReconciliations((recRes.data as unknown as CashReconciliation[]) || [])

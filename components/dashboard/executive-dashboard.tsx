@@ -30,6 +30,7 @@ import {
 import StatCard from '@/components/stat-card'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
+import { fetchPagedQuery } from '@/lib/supabase/paged-query'
 import { useBranch } from '@/lib/branch-context'
 import { getExpenses } from '@/lib/financials/expense-service'
 import type { SalesOrder } from '@/types/sales'
@@ -121,7 +122,13 @@ export default function ExecutiveDashboard() {
         cashTxRes,
         recsRes,
       ] = await Promise.allSettled([
-        supabase.from('sales_orders').select('*, customers(name), items:sales_order_items(*)').order('created_at', { ascending: false }).limit(1000),
+        fetchPagedQuery<SalesOrder>((from, to) =>
+          supabase
+            .from('sales_orders')
+            .select('*, customers(name), items:sales_order_items(*)', { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
         supabase.from('job_orders').select('*').order('created_at', { ascending: false }),
         supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(0, 999),
         supabase.from('products_and_inventory').select('*').order('sku', { ascending: true }).range(1000, 1999),
@@ -129,16 +136,18 @@ export default function ExecutiveDashboard() {
         supabase.rpc('get_customer_summary', { p_branch_id: activeBranchId || 'all' }),
         getExpenses(),
         supabase.from('cash_accounts').select('*'),
-        supabase
-          .from('cash_transactions')
-          .select('*, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)')
-          .order('created_at', { ascending: false })
-          .limit(1000),
-        supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(100),
+        fetchPagedQuery<CashTransaction>((from, to) =>
+          supabase
+            .from('cash_transactions')
+            .select('*, cash_accounts(id, account_name, branch_id, account_type), cash_categories(id, category_name, flow_type, accounting_bucket)', { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+        supabase.from('cash_reconciliations').select('*').order('created_at', { ascending: false }).limit(500),
       ])
 
-      if (salesRes.status === 'fulfilled' && salesRes.value.data) {
-        let orders = salesRes.value.data as SalesOrder[]
+      if (salesRes.status === 'fulfilled' && salesRes.value) {
+        let orders = salesRes.value
         if (activeBranchId && activeBranchId !== 'all') {
           orders = orders.filter((o) => {
             if (!o.branch) return true
@@ -220,8 +229,8 @@ export default function ExecutiveDashboard() {
         setCashAccounts(cashAccountsRes.value.data as CashAccount[])
       }
 
-      if (cashTxRes.status === 'fulfilled' && cashTxRes.value.data) {
-        const txs = cashTxRes.value.data as CashTransaction[]
+      if (cashTxRes.status === 'fulfilled' && cashTxRes.value) {
+        const txs = cashTxRes.value
         setCashTransactions(txs)
         if (!hasManualMonthSelect && txs.length > 0) {
           const curYm = analyticsFilter.selectedMonth

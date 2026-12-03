@@ -23,6 +23,7 @@ import SafeDropModal from './safe-drop-modal'
 import ReverseTransactionModal from './reverse-transaction-modal'
 import { useConfirm } from '@/components/ui/confirm-dialog'
 import { createClient } from '@/lib/supabase/client'
+import { fetchPagedQuery } from '@/lib/supabase/paged-query'
 import ManagerPinModal from '@/components/ui/manager-pin-modal'
 import DrawerCashInOutModal from './drawer-cash-in-out-modal'
 import PayoutSlipModal from './payout-slip-modal'
@@ -252,22 +253,6 @@ export default function CashManagementView() {
         .select('*')
         .order('category_name', { ascending: true })
 
-      let txQuery = supabase
-        .from('cash_transactions')
-        .select(`
-          id, transaction_no, branch_id, cash_account_id, category_id, flow_type,
-          amount, payment_method, reference_no, source_module, status, payee_or_payer,
-          notes, created_at, accounting_bucket, sales_order_id, staff_name, reversal_reason,
-          cash_accounts (id, account_name, branch_id, account_type),
-          cash_categories (id, category_name, flow_type, accounting_bucket)
-        `)
-        .order('created_at', { ascending: false })
-        .limit(1000)
-
-      if (normalizedBranch) {
-        txQuery = txQuery.eq('branch_id', normalizedBranch)
-      }
-
       let recsQuery = supabase
         .from('cash_reconciliations')
         .select(`
@@ -275,7 +260,7 @@ export default function CashManagementView() {
           cash_accounts (id, account_name, branch_id)
         `)
         .order('created_at', { ascending: false })
-        .limit(100)
+        .limit(500)
 
       if (normalizedBranch) {
         recsQuery = recsQuery.eq('branch_id', normalizedBranch)
@@ -294,16 +279,6 @@ export default function CashManagementView() {
         todayStatsQuery = todayStatsQuery.eq('branch_id', normalizedBranch)
       }
 
-      let salesQuery = supabase
-        .from('sales_orders')
-        .select('id, order_number, total_amount, amount_paid, balance_due, payment_status, order_status, order_type, branch, created_at')
-        .order('created_at', { ascending: false })
-        .limit(500)
-
-      if (normalizedBranch) {
-        salesQuery = salesQuery.eq('branch', normalizedBranch === 'manila_branch' ? 'manila_branch' : 'dagupan_main')
-      }
-
       let expensesQuery = supabase
         .from('expenses')
         .select('*')
@@ -314,27 +289,48 @@ export default function CashManagementView() {
         expensesQuery = expensesQuery.eq('branch', normalizedBranch)
       }
 
-      // Execute parallel PostgREST queries directly against Supabase
-      const [accsRes, catsRes, txsRes, recsRes, todayRes, salesRes, expRes] = await Promise.all([
+      // Execute parallel PostgREST queries directly against Supabase (paginated beyond 1,000 rows)
+      const [accsRes, catsRes, txs, recsRes, todayRes, soList, expRes] = await Promise.all([
         accountsQuery,
         categoriesQuery,
-        txQuery,
+        fetchPagedQuery<CashTransaction>((from, to) => {
+          let q = supabase
+            .from('cash_transactions')
+            .select(`
+              id, transaction_no, branch_id, cash_account_id, category_id, flow_type,
+              amount, payment_method, reference_no, source_module, status, payee_or_payer,
+              notes, created_at, accounting_bucket, sales_order_id, staff_name, reversal_reason,
+              cash_accounts (id, account_name, branch_id, account_type),
+              cash_categories (id, category_name, flow_type, accounting_bucket)
+            `, { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(from, to)
+          if (normalizedBranch) q = q.eq('branch_id', normalizedBranch)
+          return q
+        }),
         recsQuery,
         todayStatsQuery,
-        salesQuery,
+        fetchPagedQuery<SalesOrder>((from, to) => {
+          let q = supabase
+            .from('sales_orders')
+            .select('id, order_number, total_amount, amount_paid, balance_due, payment_status, order_status, order_type, branch, created_at', { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(from, to)
+          if (normalizedBranch) {
+            q = q.eq('branch', normalizedBranch === 'manila_branch' ? 'manila_branch' : 'dagupan_main')
+          }
+          return q
+        }),
         expensesQuery,
       ])
 
       if (accsRes.error) throw accsRes.error
       if (catsRes.error) throw catsRes.error
-      if (txsRes.error) throw txsRes.error
 
       const accs = (accsRes.data || []) as unknown as CashAccount[]
       const cats = (catsRes.data || []) as unknown as CashCategory[]
-      const txs = (txsRes.data || []) as unknown as CashTransaction[]
       const recs = (recsRes.data || []) as unknown as CashReconciliation[]
       const todayTxs = todayRes.data || []
-      const soList = (salesRes.data || []) as unknown as SalesOrder[]
       const expList = (expRes.data || []) as unknown as Expense[]
 
       // Auto-select latest populated month when current month has no records yet

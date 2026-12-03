@@ -286,7 +286,7 @@ export default function ProductionView() {
     return salesOrders.filter((so) => {
       if (linkedIds.has(so.id)) return false
       const ordNo = (so.order_number || '').toUpperCase()
-      if (ordNo.startsWith('CSV-NOV26-') || ordNo.startsWith('XLSX-NOV26-')) return false
+      if (ordNo.startsWith('CSV-OCT26-') || ordNo.startsWith('XLSX-OCT26-') || ordNo.startsWith('CSV-NOV26-') || ordNo.startsWith('XLSX-NOV26-')) return false
       if (
         so.order_type === 'quotation' ||
         so.order_status === 'Cancelled' ||

@@ -9,6 +9,7 @@ import SalesSummaryCards from './sales-summary-cards'
 import OrderFormModal from './order-form-modal'
 import OrderDetailModal, { type LinkedJobSummary } from './order-detail-modal'
 import { createClient } from '@/lib/supabase/client'
+import { fetchPagedQuery } from '@/lib/supabase/paged-query'
 import { Customer } from '@/types/customer'
 import { SalesOrder, OrderStatus, PaymentStatus } from '@/types/sales'
 import {
@@ -92,13 +93,14 @@ export default function SalesView() {
     try {
       const supabase = createClient()
 
-      // Fetch sales_orders with joined customer and line items
-      const { data: ordersData, error: ordersError } = await supabase
-        .from('sales_orders')
-        .select('*, customers(*), items:sales_order_items(*)')
-        .order('created_at', { ascending: false })
-
-      if (ordersError) throw new Error(ordersError.message)
+      // Fetch sales_orders with joined customer and line items (paginated beyond 1,000 rows)
+      const ordersData = await fetchPagedQuery<SalesOrder>((from, to) =>
+        supabase
+          .from('sales_orders')
+          .select('*, customers(*), items:sales_order_items(*)', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      )
 
       // Fetch active & top buyers first so important customers load inside default page limit
       const { data: customersData, error: customersError } = await supabase
