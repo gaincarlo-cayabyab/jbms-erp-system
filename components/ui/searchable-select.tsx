@@ -225,6 +225,7 @@ export default function SearchableSelect({
         createPortal(
           <div
             ref={dropdownRef}
+            onClick={(e) => e.stopPropagation()}
             onKeyDown={handleKeyDown}
             style={{
               position: 'fixed',

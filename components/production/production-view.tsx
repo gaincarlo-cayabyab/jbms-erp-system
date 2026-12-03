@@ -200,8 +200,8 @@ function getInitials(name?: string | null): string {
 export default function ProductionView() {
   const searchParams = useSearchParams()
   const confirm = useConfirm()
-  const boardScrollRef = useRef<HTMLDivElement>(null)
   const laneRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const [highlightedStage, setHighlightedStage] = useState<JobStageStatus | null>(null)
 
   const [jobs, setJobs] = useState<JobOrder[]>([])
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
@@ -576,31 +576,40 @@ export default function ProductionView() {
     })
   }, [jobs])
 
+  const linkedSalesOrderIds = useMemo(
+    () =>
+      jobs
+        .filter((j) => j.stage_status !== 'Cancelled' && j.sales_order_id)
+        .map((j) => j.sales_order_id as string),
+    [jobs]
+  )
+
   const visibleKanbanStages = useMemo(() => {
     if (!hideEmptyCols) return KANBAN_STAGES
     const nonEmpty = KANBAN_STAGES.filter((col) =>
       filteredJobs.some((j) => matchesStageColumn(j.stage_status, col.id))
     )
-    return nonEmpty.length > 0 ? nonEmpty : KANBAN_STAGES.slice(0, 3)
+    return nonEmpty.length > 0 ? nonEmpty : KANBAN_STAGES.slice(0, 4)
   }, [hideEmptyCols, filteredJobs])
-
-  const scrollBoard = (dir: 'left' | 'right') => {
-    if (!boardScrollRef.current) return
-    boardScrollRef.current.scrollBy({
-      left: dir === 'left' ? -330 : 330,
-      behavior: 'smooth',
-    })
-  }
 
   const jumpToStage = (stageId: JobStageStatus) => {
     if (viewMode === 'table') {
       setActiveTabStage(stageId)
       return
     }
-    const el = laneRefs.current[stageId]
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+    if (hideEmptyCols) {
+      setHideEmptyCols(false)
     }
+    setHighlightedStage(stageId)
+    window.setTimeout(() => {
+      const el = laneRefs.current[stageId]
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+      }
+    }, 40)
+    window.setTimeout(() => {
+      setHighlightedStage((prev) => (prev === stageId ? null : prev))
+    }, 1500)
   }
 
   const formatDate = (dateStr: string | null) => {
@@ -701,6 +710,325 @@ export default function ProductionView() {
       default:
         return 'bg-slate-100 text-slate-700 border-slate-300'
     }
+  }
+
+  const renderKanbanColumn = (col: (typeof KANBAN_STAGES)[number]) => {
+    const colJobs = filteredJobs.filter((j) => matchesStageColumn(j.stage_status, col.id))
+    const isDropTarget = dragOverStage === col.id
+    const isHighlighted = highlightedStage === col.id
+
+    return (
+      <div
+        key={col.id}
+        ref={(el) => {
+          laneRefs.current[col.id] = el
+        }}
+        onDragOver={(e) => {
+          e.preventDefault()
+          if (dragOverStage !== col.id) setDragOverStage(col.id)
+        }}
+        onDragLeave={() => {
+          if (dragOverStage === col.id) setDragOverStage(null)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragOverStage(null)
+          if (draggedJobId) {
+            handleUpdateStage(draggedJobId, col.id)
+            setDraggedJobId(null)
+          }
+        }}
+        className={cn(
+          'flex flex-col rounded-2xl border p-3.5 min-h-[240px] shadow-2xs transition-all',
+          col.color,
+          col.topBand,
+          isDropTarget && 'ring-2 ring-indigo-500 bg-indigo-50/70 border-indigo-400',
+          isHighlighted && 'ring-2 ring-indigo-500 ring-offset-2 border-indigo-400 shadow-md'
+        )}
+      >
+        {/* Column Header */}
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm">{col.emoji}</span>
+            <div className="min-w-0">
+              <span className="block text-xs font-black text-slate-900 tracking-tight truncate">
+                {col.title}
+              </span>
+              <span className="block text-[10px] font-semibold text-slate-400">
+                Stage {col.stepNum} of 7
+              </span>
+            </div>
+          </div>
+          <span
+            className={cn(
+              'inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-xs font-black shrink-0 tabular-nums',
+              col.badgeBg
+            )}
+          >
+            {colJobs.length}
+          </span>
+        </div>
+
+        {/* Cards Stack */}
+        <div className="space-y-3 flex-1 overflow-y-auto max-h-[500px] pr-0.5">
+          {colJobs.length > 0 ? (
+            colJobs.map((job) => {
+              const next = getStageNext(job.stage_status)
+              const prev = getStagePrev(job.stage_status)
+              const overdue = isOverdue(job.deadline)
+              const priorityBadge = getPriorityBadge(job.priority)
+              const customer = job.sales_orders?.customers
+              const loyaltyInfo = customer
+                ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
+                : null
+              const isCompletedStage = job.stage_status === 'Done' || job.stage_status === 'Completed'
+              const isDragging = draggedJobId === job.id
+
+              const leftAccent =
+                overdue && !isCompletedStage
+                  ? 'border-l-4 border-l-rose-500'
+                  : job.priority === 'Rush'
+                  ? 'border-l-4 border-l-rose-500'
+                  : job.priority === 'High'
+                  ? 'border-l-4 border-l-amber-500'
+                  : 'border-l-4 border-l-indigo-500'
+
+              return (
+                <div
+                  key={job.id}
+                  draggable
+                  onDragStart={() => setDraggedJobId(job.id)}
+                  onDragEnd={() => {
+                    setDraggedJobId(null)
+                    setDragOverStage(null)
+                  }}
+                  className={cn(
+                    'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
+                    leftAccent,
+                    isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
+                  )}
+                >
+                  {/* Header: Drag Grip + JO# + Priority + Quick Edit/Void/Delete */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <GripVertical className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+                      <span className="font-mono text-xs font-black text-indigo-700 whitespace-nowrap">
+                        {job.job_number}
+                      </span>
+                      {priorityBadge && (
+                        <span
+                          className={cn(
+                            'text-[10px] px-1.5 py-0.5 rounded-md border whitespace-nowrap',
+                            priorityBadge.className
+                          )}
+                        >
+                          {priorityBadge.label}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Direct Edit / Void / Delete Icon Strip */}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(job)}
+                        title="Edit Print Ticket"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 transition"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleVoidJob(job)}
+                        title="Void / Cancel Ticket"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 transition"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRequestDelete(job)}
+                        title="Delete Ticket (PIN Required)"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {overdue && !isCompletedStage && (
+                    <div className="inline-flex items-center gap-1 self-start rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                      <AlertTriangle className="h-3 w-3" />
+                      <span>PAST DEADLINE</span>
+                    </div>
+                  )}
+
+                  {/* Client Name + Linked Sales Order */}
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {customer?.name || job.sales_orders?.recipient_name || 'Walk-in Customer'}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {loyaltyInfo && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-md border',
+                            loyaltyInfo.badgeClass
+                          )}
+                        >
+                          {loyaltyInfo.label}
+                        </span>
+                      )}
+                      {job.sales_orders && (
+                        <Link
+                          href={`/sales?search=${encodeURIComponent(job.sales_orders.order_number)}`}
+                          className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 hover:underline"
+                        >
+                          SO: {job.sales_orders.order_number}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Workstation & 7-Segment Progress Bar */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-slate-700 bg-indigo-50/70 rounded-xl px-2.5 py-1.5 border border-indigo-100 flex items-center justify-between gap-2 font-semibold">
+                      <span className="truncate flex items-center gap-1.5">
+                        <Layers className="h-3 w-3 text-indigo-600 shrink-0" />
+                        <span className="truncate">{job.production_area || 'General Printing'}</span>
+                      </span>
+                      <span className="text-[10px] text-indigo-700 font-black shrink-0">
+                        {col.stepNum}/7
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1">
+                      {[1, 2, 3, 4, 5, 6, 7].map((sIdx) => (
+                        <span
+                          key={sIdx}
+                          className={cn(
+                            'h-1.5 rounded-full transition-colors',
+                            sIdx <= col.stepNum ? col.dotColor : 'bg-slate-200'
+                          )}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Vehicle & Estimated Cost Chips */}
+                  {(job.dispatch_vehicle || (Number(job.estimated_cost) || 0) > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {job.dispatch_vehicle && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-semibold text-blue-700 capitalize">
+                          <Truck className="h-3 w-3" /> {job.dispatch_vehicle}
+                        </span>
+                      )}
+                      {(Number(job.estimated_cost) || 0) > 0 && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-700 tabular-nums">
+                          <DollarSign className="h-3 w-3" /> Est ₱{Number(job.estimated_cost).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Technical Specs */}
+                  {job.specifications && (
+                    <p className="text-[11px] text-slate-600 line-clamp-2 bg-amber-50/50 px-2.5 py-1.5 rounded-xl border border-amber-100 leading-relaxed">
+                      📐 {job.specifications}
+                    </p>
+                  )}
+
+                  {/* Operator Avatar + Deadline + Artwork */}
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100 gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[9px] font-black text-indigo-700">
+                        {getInitials(job.assigned_operator)}
+                      </span>
+                      <span className="truncate font-semibold">
+                        {job.assigned_operator || 'Unassigned'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={cn(
+                          'flex items-center gap-1 font-semibold',
+                          overdue && !isCompletedStage ? 'text-rose-600 font-bold' : 'text-slate-500'
+                        )}
+                      >
+                        <Calendar className="h-3 w-3" />
+                        {formatDate(job.deadline)}
+                      </span>
+                      {job.artwork_url && (
+                        <a
+                          href={job.artwork_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-0.5 font-bold"
+                          title="Open Artwork Proof"
+                        >
+                          Proof <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Clean Non-Clipping Action Footer */}
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedJob(job)
+                          setShowTicketModal(true)
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-200"
+                      >
+                        <FileText className="h-3 w-3" />
+                        <span>Ticket</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {prev && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStage(job.id, prev)}
+                          className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
+                          title={`Move back to ${getStageLabel(prev)}`}
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
+                      {next ? (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStage(job.id, next)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 transition shadow-2xs whitespace-nowrap"
+                          title={`Move to ${getStageLabel(next)}`}
+                        >
+                          <span>{KANBAN_STAGES.find((s) => s.id === next)?.shortTitle || 'Next'}</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                          <Check className="h-3.5 w-3.5" /> Claimed
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })
+          ) : (
+            <div className="h-28 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/50 text-center p-4">
+              <span className="text-xs font-semibold text-slate-400">
+                {isDropTarget ? 'Drop ticket here' : 'Queue empty — drag ticket here'}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -821,7 +1149,7 @@ export default function ProductionView() {
                     Customer Print Orders Waiting for Tickets ({pendingPrintOrders.length} open)
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Click &ldquo;Create Ticket →&rdquo; to launch the 3-Step Ticket Wizard pre-filled with the client&apos;s order items.
+                    Click &ldquo;Create Ticket →&rdquo; to open a pre-filled Print Job Ticket with the client&apos;s order details.
                   </p>
                 </div>
               </div>
@@ -1067,353 +1395,74 @@ export default function ProductionView() {
               )}
             </div>
 
-            {viewMode === 'kanban' && !hideEmptyCols && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => scrollBoard('left')}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 transition"
-                  title="Scroll Board Left"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollBoard('right')}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 transition"
-                  title="Scroll Board Right"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
+            {viewMode === 'kanban' && (
+              <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">
+                4+3 Layout · Drag cards or click any stage pill
+              </span>
             )}
           </div>
         </div>
 
-        {/* View Mode 1: SPACIOUS HORIZONTAL-SCROLL 7-STAGE KANBAN BOARD */}
+        {/* View Mode 1: STRUCTURED 4 + 3 TWO-ROW KANBAN BOARD (No horizontal scroll) */}
         {viewMode === 'kanban' ? (
-          <div
-            ref={boardScrollRef}
-            className="flex items-start gap-4 overflow-x-auto pb-4 snap-x snap-mandatory"
-          >
-            {visibleKanbanStages.map((col) => {
-              const colJobs = filteredJobs.filter((j) => matchesStageColumn(j.stage_status, col.id))
-              const isDropTarget = dragOverStage === col.id
-
-              return (
-                <div
-                  key={col.id}
-                  ref={(el) => {
-                    laneRefs.current[col.id] = el
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    if (dragOverStage !== col.id) setDragOverStage(col.id)
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverStage === col.id) setDragOverStage(null)
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setDragOverStage(null)
-                    if (draggedJobId) {
-                      handleUpdateStage(draggedJobId, col.id)
-                      setDraggedJobId(null)
-                    }
-                  }}
-                  className={cn(
-                    'flex flex-col rounded-2xl border p-3.5 min-h-[520px] shadow-2xs transition-all snap-start',
-                    hideEmptyCols ? 'w-[330px] min-w-[330px] flex-1 max-w-[420px]' : 'w-[305px] min-w-[305px] shrink-0',
-                    col.color,
-                    col.topBand,
-                    isDropTarget && 'ring-2 ring-indigo-500 bg-indigo-50/60 border-indigo-400'
-                  )}
-                >
-                  {/* Sticky Column Header */}
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-sm">{col.emoji}</span>
-                      <div className="min-w-0">
-                        <span className="block text-xs font-black text-slate-900 tracking-tight truncate">
-                          {col.title}
-                        </span>
-                        <span className="block text-[10px] font-semibold text-slate-400">
-                          Stage {col.stepNum} of 7
-                        </span>
-                      </div>
-                    </div>
-                    <span
-                      className={cn(
-                        'inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-xs font-black shrink-0 tabular-nums',
-                        col.badgeBg
-                      )}
-                    >
-                      {colJobs.length}
+          hideEmptyCols ? (
+            <div
+              className={cn(
+                'grid grid-cols-1 md:grid-cols-2 gap-4',
+                visibleKanbanStages.length <= 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4'
+              )}
+            >
+              {visibleKanbanStages.map((col) => renderKanbanColumn(col))}
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Row 1: Stages 1–4 (Intake, Pre-Press, Printing, Sewing/Cut) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[10px] font-black text-white">
+                      1
                     </span>
+                    <h2 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                      Intake &amp; Print Floor · Stages 1–4
+                    </h2>
                   </div>
-
-                  {/* Cards Stack */}
-                  <div className="space-y-3 flex-1 overflow-y-auto max-h-[720px] pr-0.5">
-                    {colJobs.length > 0 ? (
-                      colJobs.map((job) => {
-                        const next = getStageNext(job.stage_status)
-                        const prev = getStagePrev(job.stage_status)
-                        const overdue = isOverdue(job.deadline)
-                        const priorityBadge = getPriorityBadge(job.priority)
-                        const customer = job.sales_orders?.customers
-                        const loyaltyInfo = customer
-                          ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
-                          : null
-                        const isCompletedStage = job.stage_status === 'Done' || job.stage_status === 'Completed'
-                        const isDragging = draggedJobId === job.id
-
-                        const leftAccent =
-                          overdue && !isCompletedStage
-                            ? 'border-l-4 border-l-rose-500'
-                            : job.priority === 'Rush'
-                            ? 'border-l-4 border-l-rose-500'
-                            : job.priority === 'High'
-                            ? 'border-l-4 border-l-amber-500'
-                            : 'border-l-4 border-l-indigo-500'
-
-                        return (
-                          <div
-                            key={job.id}
-                            draggable
-                            onDragStart={() => setDraggedJobId(job.id)}
-                            onDragEnd={() => {
-                              setDraggedJobId(null)
-                              setDragOverStage(null)
-                            }}
-                            className={cn(
-                              'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
-                              leftAccent,
-                              isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
-                            )}
-                          >
-                            {/* Header: Drag Grip + JO# + Priority + Quick Edit/Void/Delete */}
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <GripVertical className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                                <span className="font-mono text-xs font-black text-indigo-700 whitespace-nowrap">
-                                  {job.job_number}
-                                </span>
-                                {priorityBadge && (
-                                  <span
-                                    className={cn(
-                                      'text-[10px] px-1.5 py-0.5 rounded-md border whitespace-nowrap',
-                                      priorityBadge.className
-                                    )}
-                                  >
-                                    {priorityBadge.label}
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Direct Edit / Void / Delete Icon Strip */}
-                              <div className="flex items-center gap-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(job)}
-                                  title="Edit Print Ticket"
-                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 transition"
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleVoidJob(job)}
-                                  title="Void / Cancel Ticket"
-                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 transition"
-                                >
-                                  <Ban className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRequestDelete(job)}
-                                  title="Delete Ticket (PIN Required)"
-                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {overdue && !isCompletedStage && (
-                              <div className="inline-flex items-center gap-1 self-start rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                                <AlertTriangle className="h-3 w-3" />
-                                <span>PAST DEADLINE</span>
-                              </div>
-                            )}
-
-                            {/* Client Name + Linked Sales Order */}
-                            <div>
-                              <p className="text-sm font-bold text-slate-900 truncate">
-                                {customer?.name || job.sales_orders?.recipient_name || 'Walk-in Customer'}
-                              </p>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                {loyaltyInfo && (
-                                  <span
-                                    className={cn(
-                                      'inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-md border',
-                                      loyaltyInfo.badgeClass
-                                    )}
-                                  >
-                                    {loyaltyInfo.label}
-                                  </span>
-                                )}
-                                {job.sales_orders && (
-                                  <Link
-                                    href={`/sales?search=${encodeURIComponent(job.sales_orders.order_number)}`}
-                                    className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 hover:underline"
-                                  >
-                                    SO: {job.sales_orders.order_number}
-                                  </Link>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Workstation & 7-Segment Progress Bar */}
-                            <div className="space-y-1.5">
-                              <div className="text-[11px] text-slate-700 bg-indigo-50/70 rounded-xl px-2.5 py-1.5 border border-indigo-100 flex items-center justify-between gap-2 font-semibold">
-                                <span className="truncate flex items-center gap-1.5">
-                                  <Layers className="h-3 w-3 text-indigo-600 shrink-0" />
-                                  <span className="truncate">{job.production_area || 'General Printing'}</span>
-                                </span>
-                                <span className="text-[10px] text-indigo-700 font-black shrink-0">
-                                  {col.stepNum}/7
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-7 gap-1">
-                                {[1, 2, 3, 4, 5, 6, 7].map((sIdx) => (
-                                  <span
-                                    key={sIdx}
-                                    className={cn(
-                                      'h-1.5 rounded-full transition-colors',
-                                      sIdx <= col.stepNum ? col.dotColor : 'bg-slate-200'
-                                    )}
-                                  />
-                                ))}
-                              </div>
-                            </div>
-
-                            {/* Vehicle & Estimated Cost Chips */}
-                            {(job.dispatch_vehicle || (Number(job.estimated_cost) || 0) > 0) && (
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                {job.dispatch_vehicle && (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-semibold text-blue-700 capitalize">
-                                    <Truck className="h-3 w-3" /> {job.dispatch_vehicle}
-                                  </span>
-                                )}
-                                {(Number(job.estimated_cost) || 0) > 0 && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-700 tabular-nums">
-                                    <DollarSign className="h-3 w-3" /> Est ₱{Number(job.estimated_cost).toLocaleString()}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Technical Specs */}
-                            {job.specifications && (
-                              <p className="text-[11px] text-slate-600 line-clamp-2 bg-amber-50/50 px-2.5 py-1.5 rounded-xl border border-amber-100 leading-relaxed">
-                                📐 {job.specifications}
-                              </p>
-                            )}
-
-                            {/* Operator Avatar + Branch + Deadline + Artwork */}
-                            <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1.5 border-t border-slate-100 gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[9px] font-black text-indigo-700">
-                                  {getInitials(job.assigned_operator)}
-                                </span>
-                                <span className="truncate font-semibold">
-                                  {job.assigned_operator || 'Unassigned'}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span
-                                  className={cn(
-                                    'flex items-center gap-1 font-semibold',
-                                    overdue && !isCompletedStage ? 'text-rose-600 font-bold' : 'text-slate-500'
-                                  )}
-                                >
-                                  <Calendar className="h-3 w-3" />
-                                  {formatDate(job.deadline)}
-                                </span>
-                                {job.artwork_url && (
-                                  <a
-                                    href={job.artwork_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-0.5 font-bold"
-                                    title="Open Artwork Proof"
-                                  >
-                                    Proof <ExternalLink className="h-2.5 w-2.5" />
-                                  </a>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Clean Non-Clipping Action Footer */}
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedJob(job)
-                                    setShowTicketModal(true)
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-200"
-                                >
-                                  <FileText className="h-3 w-3" />
-                                  <span>Ticket</span>
-                                </button>
-                              </div>
-
-                              <div className="flex items-center gap-1.5">
-                                {prev && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateStage(job.id, prev)}
-                                    className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
-                                    title={`Move back to ${getStageLabel(prev)}`}
-                                  >
-                                    <ChevronLeft className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-
-                                {next ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateStage(job.id, next)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 transition shadow-2xs whitespace-nowrap"
-                                    title={`Move to ${getStageLabel(next)}`}
-                                  >
-                                    <span>{KANBAN_STAGES.find((s) => s.id === next)?.shortTitle || 'Next'}</span>
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                  </button>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                                    <Check className="h-3.5 w-3.5" /> Claimed
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        )
-                      })
-                    ) : (
-                      <div className="h-32 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/50 text-center p-4">
-                        <span className="text-xs font-semibold text-slate-400">
-                          {isDropTarget ? 'Drop ticket here' : 'Queue empty — drag ticket here'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 tabular-nums">
+                    {filteredJobs.filter((j) =>
+                      KANBAN_STAGES.slice(0, 4).some((col) => matchesStageColumn(j.stage_status, col.id))
+                    ).length}{' '}
+                    active
+                  </span>
                 </div>
-              )
-            })}
-          </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+                  {KANBAN_STAGES.slice(0, 4).map((col) => renderKanbanColumn(col))}
+                </div>
+              </div>
+
+              {/* Row 2: Stages 5–7 (QC Check, Ready Pickup, Claimed) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-[10px] font-black text-white">
+                      2
+                    </span>
+                    <h2 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                      QC Check, Ready Pickup &amp; Claimed · Stages 5–7
+                    </h2>
+                  </div>
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 tabular-nums">
+                    {filteredJobs.filter((j) =>
+                      KANBAN_STAGES.slice(4).some((col) => matchesStageColumn(j.stage_status, col.id))
+                    ).length}{' '}
+                    in release
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+                  {KANBAN_STAGES.slice(4).map((col) => renderKanbanColumn(col))}
+                </div>
+              </div>
+            </div>
+          )
         ) : (
           /* View Mode 2: TABBED TABLE VIEW (Includes Active + Voided Tickets & Full Actions) */
           <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
@@ -1663,6 +1712,7 @@ export default function ProductionView() {
         defaultBranch={branchFilter !== 'all' ? branchFilter : 'dagupan_main'}
         preselectedOrderId={preselectedOrderId}
         jobToEdit={jobToEdit}
+        linkedOrderIds={linkedSalesOrderIds}
       />
 
       {/* Interactive Printable Job Ticket Modal */}
