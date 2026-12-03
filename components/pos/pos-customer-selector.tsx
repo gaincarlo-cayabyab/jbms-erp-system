@@ -103,7 +103,7 @@ export default function POSCustomerSelector({
       const supabase = createClient()
       let query = supabase
         .from('customers')
-        .select('*')
+        .select('id, name, contact_number, customer_type, loyalty_tier, total_orders, total_spent, balance, credit_limit, created_at')
         .order('name', { ascending: true })
         .limit(20)
 
@@ -446,7 +446,7 @@ export default function POSCustomerSelector({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/45"
             onClick={() => setIsQuickAddOpen(false)}
           >
             <div
