@@ -30,6 +30,9 @@ import {
   Cpu,
   CheckSquare,
   Sparkles,
+  Palette,
+  Users,
+  Receipt,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -64,20 +67,185 @@ interface JobOrderFormModalProps {
   linkedOrderIds?: Set<string> | string[]
 }
 
-const DEPARTMENT_ICON_MAP = {
-  'Sublimation & Apparel': Shirt,
-  'DTF & Heat Press': Flame,
-  'Embroidery & Uniforms': Award,
-  'Silkscreen Printing': Layers,
-  'Large Format Printing': Maximize2,
-  'Sticker & Decal Cutting': Scissors,
-  'Digital Press': BookOpen,
-  'Document & ID Printing': FileBadge,
-  'UV Flatbed & Merch': Coffee,
-  'Signage Fabrication': Lightbulb,
-  'Laser & CNC Routing': Cpu,
-  'Finishing & Lamination': CheckSquare,
-} as const
+const DEPARTMENT_THEMES: Record<
+  string,
+  {
+    icon: typeof Sparkles
+    iconBg: string
+    iconText: string
+    activeBorder: string
+    activeBg: string
+    badgeClass: string
+  }
+> = {
+  'Sublimation & Apparel': {
+    icon: Shirt,
+    iconBg: 'bg-indigo-100',
+    iconText: 'text-indigo-600',
+    activeBorder: 'border-indigo-500 ring-2 ring-indigo-500/15',
+    activeBg: 'bg-indigo-50/80',
+    badgeClass: 'bg-indigo-100 text-indigo-700',
+  },
+  'DTF & Heat Press': {
+    icon: Flame,
+    iconBg: 'bg-orange-100',
+    iconText: 'text-orange-600',
+    activeBorder: 'border-orange-500 ring-2 ring-orange-500/15',
+    activeBg: 'bg-orange-50/80',
+    badgeClass: 'bg-orange-100 text-orange-700',
+  },
+  'Embroidery & Uniforms': {
+    icon: Award,
+    iconBg: 'bg-amber-100',
+    iconText: 'text-amber-600',
+    activeBorder: 'border-amber-500 ring-2 ring-amber-500/15',
+    activeBg: 'bg-amber-50/80',
+    badgeClass: 'bg-amber-100 text-amber-700',
+  },
+  'Silkscreen Printing': {
+    icon: Layers,
+    iconBg: 'bg-violet-100',
+    iconText: 'text-violet-600',
+    activeBorder: 'border-violet-500 ring-2 ring-violet-500/15',
+    activeBg: 'bg-violet-50/80',
+    badgeClass: 'bg-violet-100 text-violet-700',
+  },
+  'Large Format Printing': {
+    icon: Maximize2,
+    iconBg: 'bg-sky-100',
+    iconText: 'text-sky-600',
+    activeBorder: 'border-sky-500 ring-2 ring-sky-500/15',
+    activeBg: 'bg-sky-50/80',
+    badgeClass: 'bg-sky-100 text-sky-700',
+  },
+  'Sticker & Decal Cutting': {
+    icon: Scissors,
+    iconBg: 'bg-pink-100',
+    iconText: 'text-pink-600',
+    activeBorder: 'border-pink-500 ring-2 ring-pink-500/15',
+    activeBg: 'bg-pink-50/80',
+    badgeClass: 'bg-pink-100 text-pink-700',
+  },
+  'Digital Press': {
+    icon: BookOpen,
+    iconBg: 'bg-blue-100',
+    iconText: 'text-blue-600',
+    activeBorder: 'border-blue-500 ring-2 ring-blue-500/15',
+    activeBg: 'bg-blue-50/80',
+    badgeClass: 'bg-blue-100 text-blue-700',
+  },
+  'Document & ID Printing': {
+    icon: FileBadge,
+    iconBg: 'bg-teal-100',
+    iconText: 'text-teal-600',
+    activeBorder: 'border-teal-500 ring-2 ring-teal-500/15',
+    activeBg: 'bg-teal-50/80',
+    badgeClass: 'bg-teal-100 text-teal-700',
+  },
+  'UV Flatbed & Merch': {
+    icon: Coffee,
+    iconBg: 'bg-fuchsia-100',
+    iconText: 'text-fuchsia-600',
+    activeBorder: 'border-fuchsia-500 ring-2 ring-fuchsia-500/15',
+    activeBg: 'bg-fuchsia-50/80',
+    badgeClass: 'bg-fuchsia-100 text-fuchsia-700',
+  },
+  'Signage Fabrication': {
+    icon: Lightbulb,
+    iconBg: 'bg-yellow-100',
+    iconText: 'text-amber-600',
+    activeBorder: 'border-yellow-500 ring-2 ring-yellow-500/20',
+    activeBg: 'bg-yellow-50/80',
+    badgeClass: 'bg-yellow-100 text-amber-800',
+  },
+  'Laser & CNC Routing': {
+    icon: Cpu,
+    iconBg: 'bg-emerald-100',
+    iconText: 'text-emerald-600',
+    activeBorder: 'border-emerald-500 ring-2 ring-emerald-500/15',
+    activeBg: 'bg-emerald-50/80',
+    badgeClass: 'bg-emerald-100 text-emerald-700',
+  },
+  'Finishing & Lamination': {
+    icon: CheckSquare,
+    iconBg: 'bg-rose-100',
+    iconText: 'text-rose-600',
+    activeBorder: 'border-rose-500 ring-2 ring-rose-500/15',
+    activeBg: 'bg-rose-50/80',
+    badgeClass: 'bg-rose-100 text-rose-700',
+  },
+}
+
+const STAGE_STYLE_MAP: Record<
+  JobStageStatus,
+  { pill: string; cardActive: string; checkBg: string }
+> = {
+  Queued: {
+    pill: 'bg-slate-100 text-slate-700 border-slate-200',
+    cardActive: 'border-slate-400 bg-slate-50 text-slate-800',
+    checkBg: 'bg-slate-600 text-white',
+  },
+  Pending: {
+    pill: 'bg-slate-100 text-slate-700 border-slate-200',
+    cardActive: 'border-slate-400 bg-slate-50 text-slate-800',
+    checkBg: 'bg-slate-600 text-white',
+  },
+  Pre_Press: {
+    pill: 'bg-amber-50 text-amber-800 border-amber-200',
+    cardActive: 'border-amber-400 bg-amber-50/80 text-amber-950 ring-1 ring-amber-400/20',
+    checkBg: 'bg-amber-500 text-white',
+  },
+  Printing: {
+    pill: 'bg-blue-50 text-blue-800 border-blue-200',
+    cardActive: 'border-blue-400 bg-blue-50/80 text-blue-950 ring-1 ring-blue-400/20',
+    checkBg: 'bg-blue-600 text-white',
+  },
+  In_Production: {
+    pill: 'bg-blue-50 text-blue-800 border-blue-200',
+    cardActive: 'border-blue-400 bg-blue-50/80 text-blue-950 ring-1 ring-blue-400/20',
+    checkBg: 'bg-blue-600 text-white',
+  },
+  Finishing: {
+    pill: 'bg-purple-50 text-purple-800 border-purple-200',
+    cardActive: 'border-purple-400 bg-purple-50/80 text-purple-950 ring-1 ring-purple-400/20',
+    checkBg: 'bg-purple-600 text-white',
+  },
+  Quality_Check: {
+    pill: 'bg-teal-50 text-teal-800 border-teal-200',
+    cardActive: 'border-teal-400 bg-teal-50/80 text-teal-950 ring-1 ring-teal-400/20',
+    checkBg: 'bg-teal-600 text-white',
+  },
+  Ready: {
+    pill: 'bg-orange-50 text-orange-800 border-orange-200',
+    cardActive: 'border-orange-400 bg-orange-50 text-orange-950',
+    checkBg: 'bg-orange-500 text-white',
+  },
+  Ready_For_Pickup: {
+    pill: 'bg-orange-50 text-orange-800 border-orange-200',
+    cardActive: 'border-orange-400 bg-orange-50 text-orange-950',
+    checkBg: 'bg-orange-500 text-white',
+  },
+  Out_For_Delivery: {
+    pill: 'bg-pink-50 text-[#D70F64] border-pink-200',
+    cardActive: 'border-pink-400 bg-pink-50 text-pink-950',
+    checkBg: 'bg-[#D70F64] text-white',
+  },
+  Done: {
+    pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    cardActive: 'border-emerald-400 bg-emerald-50 text-emerald-950',
+    checkBg: 'bg-emerald-600 text-white',
+  },
+  Completed: {
+    pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    cardActive: 'border-emerald-400 bg-emerald-50 text-emerald-950',
+    checkBg: 'bg-emerald-600 text-white',
+  },
+  Cancelled: {
+    pill: 'bg-rose-50 text-rose-700 border-rose-200',
+    cardActive: 'border-rose-400 bg-rose-50 text-rose-900',
+    checkBg: 'bg-rose-600 text-white',
+  },
+}
 
 const AREA_SPEC_PRESETS: Record<string, string[]> = {
   'Sublimation & Apparel': [
@@ -154,16 +322,16 @@ const OPERATOR_PRESETS = [
 const STAGE_LABELS: Record<JobStageStatus, string> = {
   Queued: 'Queued',
   Pending: 'Queued',
-  Pre_Press: 'Pre-Press / Film',
-  Printing: 'Printing / Press',
-  In_Production: 'Printing / Press',
+  Pre_Press: 'Pre-Press',
+  Printing: 'Printing',
+  In_Production: 'Printing',
   Finishing: 'Sewing / Cut',
   Quality_Check: 'QC Check',
   Ready: 'Ready Pickup',
   Ready_For_Pickup: 'Ready Pickup',
-  Out_For_Delivery: 'Out for Delivery',
-  Done: 'Claimed / Delivered',
-  Completed: 'Claimed / Delivered',
+  Out_For_Delivery: 'Delivery',
+  Done: 'Claimed',
+  Completed: 'Claimed',
   Cancelled: 'Voided',
 }
 
@@ -202,7 +370,16 @@ const DepartmentTile = memo(function DepartmentTile({
   selected: boolean
   onSelect: (id: string) => void
 }) {
-  const Icon = DEPARTMENT_ICON_MAP[id as keyof typeof DEPARTMENT_ICON_MAP] || Sparkles
+  const theme = DEPARTMENT_THEMES[id] || {
+    icon: Sparkles,
+    iconBg: 'bg-indigo-100',
+    iconText: 'text-indigo-600',
+    activeBorder: 'border-indigo-500 ring-2 ring-indigo-500/15',
+    activeBg: 'bg-indigo-50/80',
+    badgeClass: 'bg-indigo-100 text-indigo-700',
+  }
+  const Icon = theme.icon
+
   return (
     <button
       type="button"
@@ -210,16 +387,14 @@ const DepartmentTile = memo(function DepartmentTile({
       className={cn(
         'group relative flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors duration-100',
         selected
-          ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600/20'
-          : 'border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50/80'
+          ? `${theme.activeBorder} ${theme.activeBg}`
+          : 'border-slate-200/90 bg-white hover:border-indigo-200 hover:bg-indigo-50/25'
       )}
     >
       <div
         className={cn(
-          'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-100',
-          selected
-            ? 'border-indigo-200 bg-indigo-600 text-white'
-            : 'border-slate-200 bg-slate-50 text-slate-600 group-hover:text-slate-900'
+          'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-100',
+          selected ? `${theme.iconBg} ${theme.iconText}` : `${theme.iconBg} ${theme.iconText} opacity-85 group-hover:opacity-100`
         )}
       >
         <Icon className="h-3.5 w-3.5" />
@@ -229,17 +404,15 @@ const DepartmentTile = memo(function DepartmentTile({
           <span
             className={cn(
               'text-xs font-semibold truncate',
-              selected ? 'text-indigo-950' : 'text-slate-900'
+              selected ? 'text-slate-900' : 'text-slate-800'
             )}
           >
             {short}
           </span>
           <span
             className={cn(
-              'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
-              selected
-                ? 'bg-indigo-100 text-indigo-700'
-                : 'bg-slate-100 text-slate-500'
+              'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+              selected ? theme.badgeClass : 'bg-slate-100 text-slate-500'
             )}
           >
             {stageCount}s
@@ -321,7 +494,6 @@ function JobOrderModalInner({
       })
   }, [clientMode, salesOrders, linkedOrderSet, jobToEdit?.sales_order_id])
 
-  // Initialize once on mount (since inner component mounts only when modal opens)
   useEffect(() => {
     if (jobToEdit) {
       const area = jobToEdit.production_area || 'Sublimation & Apparel'
@@ -418,7 +590,6 @@ function JobOrderModalInner({
     } else {
       setDeadline(addDaysIso(3))
     }
-    // Intentionally initialize once per modal open
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -609,38 +780,45 @@ function JobOrderModalInner({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl rounded-2xl border border-slate-200 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.25)] flex flex-col max-h-[92vh] overflow-hidden"
+        className="relative w-full max-w-5xl rounded-2xl border border-indigo-200/80 bg-white shadow-[0_24px_60px_-15px_rgba(79,70,229,0.18)] flex flex-col max-h-[92vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Clean Modern Studio Header */}
-        <div className="shrink-0 bg-white border-b border-slate-200 px-5 sm:px-6 py-3.5">
+        {/* Signature CMYK Print Accent Bar */}
+        <div className="h-1 w-full shrink-0 bg-gradient-to-r from-cyan-500 via-fuchsia-500 via-amber-400 to-indigo-600" />
+
+        {/* Lively Soft-Tinted Studio Header */}
+        <div className="shrink-0 bg-gradient-to-r from-indigo-50/80 via-white to-violet-50/80 border-b border-indigo-100 px-5 sm:px-6 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                <Printer className="h-4 w-4" />
+              <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-500/25">
+                <Printer className="h-5 w-5" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
-                    {jobToEdit ? `Edit Job · ${jobToEdit.job_number}` : 'Create Print Job'}
+                    {jobToEdit ? `Edit Print Job · ${jobToEdit.job_number}` : 'New Print Job Ticket'}
                   </h2>
-                  <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                  <span className="rounded-md bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700">
                     {jobNumber || 'NEW'}
                   </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    {activePipelineStages.length} Stages
+                  </span>
                 </div>
-                <p className="text-xs text-slate-500 truncate">
-                  {displayClientName} · {effectiveAreaName} · {activePipelineStages.length} active stages
+                <p className="text-xs text-slate-600 truncate mt-0.5">
+                  <span className="font-semibold text-indigo-700">{displayClientName}</span> · {effectiveAreaName}
                 </p>
               </div>
             </div>
 
-            {/* Clean Segmented 3-Step Switcher */}
+            {/* Vibrant Segmented 3-Step Switcher */}
             <div className="flex items-center gap-2.5 ml-auto">
-              <div className="hidden md:flex items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+              <div className="hidden md:flex items-center gap-1 rounded-xl bg-indigo-50/90 p-1 border border-indigo-100">
                 {STEPS.map((item) => {
                   const active = step === item.id
                   const completed = step > item.id
@@ -652,20 +830,20 @@ function JobOrderModalInner({
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-100 whitespace-nowrap',
                         active
-                          ? 'bg-white text-slate-900 shadow-2xs'
+                          ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
                           : completed
-                          ? 'text-emerald-700 hover:bg-white/60'
-                          : 'text-slate-500 hover:text-slate-800'
+                          ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          : 'text-slate-600 hover:bg-white hover:text-indigo-700'
                       )}
                     >
                       <span
                         className={cn(
                           'inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
                           active
-                            ? 'bg-slate-900 text-white'
+                            ? 'bg-white/25 text-white'
                             : completed
                             ? 'bg-emerald-500 text-white'
-                            : 'bg-slate-200 text-slate-600'
+                            : 'bg-indigo-100 text-indigo-700'
                         )}
                       >
                         {completed ? <Check className="h-2.5 w-2.5" /> : item.id}
@@ -679,7 +857,7 @@ function JobOrderModalInner({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-100"
+                className="rounded-xl p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors duration-100"
                 aria-label="Close modal"
               >
                 <X className="h-5 w-5" />
@@ -700,10 +878,10 @@ function JobOrderModalInner({
                   className={cn(
                     'flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold border transition-colors duration-100',
                     active
-                      ? 'bg-slate-900 text-white border-slate-900'
+                      ? 'bg-indigo-600 text-white border-indigo-600'
                       : completed
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
+                      : 'bg-white text-slate-600 border-indigo-100'
                   )}
                 >
                   {completed && <Check className="h-3 w-3 shrink-0" />}
@@ -715,26 +893,27 @@ function JobOrderModalInner({
         </div>
 
         {/* Landscape Studio Workspace */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 bg-white">
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 bg-slate-50/40">
           {/* ──────────────── STEP 1: CLIENT, TICKET INFO & PRINT DEPARTMENT ──────────────── */}
           {step === 1 && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Panel: Customer / Order + Ticket Metadata */}
-              <div className="lg:col-span-5 space-y-5">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/50 via-white to-sky-50/40 p-4 space-y-3 shadow-2xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-800">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-950">
+                      <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
                       Customer or Order
                     </span>
-                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5">
+                    <div className="inline-flex rounded-lg bg-indigo-100/70 p-0.5">
                       <button
                         type="button"
                         onClick={() => setClientMode('customer')}
                         className={cn(
                           'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors duration-100',
                           clientMode === 'customer'
-                            ? 'bg-white text-slate-900 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? 'bg-white text-indigo-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-indigo-700'
                         )}
                       >
                         <UserCheck className="h-3 w-3" />
@@ -746,8 +925,8 @@ function JobOrderModalInner({
                         className={cn(
                           'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors duration-100',
                           clientMode === 'order'
-                            ? 'bg-white text-slate-900 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? 'bg-white text-indigo-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-indigo-700'
                         )}
                       >
                         <ShoppingBag className="h-3 w-3" />
@@ -763,7 +942,7 @@ function JobOrderModalInner({
                         onSelectCustomer={setSelectedCustomer}
                       />
                       <p className="text-[11px] text-slate-500">
-                        Search CRM clients or click <strong>+ Quick Add</strong> to register a new customer.
+                        Search CRM clients or click <strong className="text-indigo-700">+ Quick Add</strong> to register a new customer.
                       </p>
                     </div>
                   ) : (
@@ -776,7 +955,7 @@ function JobOrderModalInner({
                         searchPlaceholder="Search SO#, customer name, phone..."
                         emptyOptionLabel="No Sales Order (Use Customer)"
                         emptyOptionValue=""
-                        leadingIcon={<ShoppingBag className="h-3.5 w-3.5 text-slate-500" />}
+                        leadingIcon={<ShoppingBag className="h-3.5 w-3.5 text-indigo-600" />}
                         compact
                       />
                       {linkedOrder && (
@@ -802,7 +981,7 @@ function JobOrderModalInner({
                 </div>
 
                 {/* Ticket Code, Branch & Priority */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4 shadow-2xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-semibold text-slate-700 block mb-1.5">
@@ -814,14 +993,14 @@ function JobOrderModalInner({
                           value={jobNumber}
                           onChange={(e) => setJobNumber(e.target.value)}
                           placeholder="JO-2612-1001"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 font-mono text-xs font-semibold text-indigo-900 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                         />
                         {!jobToEdit && (
                           <button
                             type="button"
                             onClick={() => setJobNumber(generateJobNumber())}
                             title="Generate new code"
-                            className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-900 transition-colors duration-100 shrink-0"
+                            className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-2 text-indigo-600 hover:bg-indigo-100 transition-colors duration-100 shrink-0"
                           >
                             <RefreshCw className="h-3.5 w-3.5" />
                           </button>
@@ -835,8 +1014,8 @@ function JobOrderModalInner({
                       </label>
                       <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
                         {[
-                          { id: 'dagupan_main', label: 'Dagupan' },
-                          { id: 'manila_branch', label: 'Manila' },
+                          { id: 'dagupan_main', label: 'Dagupan', activeClass: 'bg-indigo-600 text-white shadow-xs' },
+                          { id: 'manila_branch', label: 'Manila', activeClass: 'bg-sky-600 text-white shadow-xs' },
                         ].map((br) => (
                           <button
                             key={br.id}
@@ -845,8 +1024,8 @@ function JobOrderModalInner({
                             className={cn(
                               'rounded-lg py-1.5 text-xs font-semibold transition-colors duration-100',
                               branchId === br.id
-                                ? 'bg-white text-slate-900 shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                                ? br.activeClass
+                                : 'text-slate-600 hover:text-indigo-700'
                             )}
                           >
                             {br.label}
@@ -863,6 +1042,14 @@ function JobOrderModalInner({
                     <div className="grid grid-cols-4 gap-1.5">
                       {(['Low', 'Normal', 'High', 'Rush'] as JobPriority[]).map((p) => {
                         const active = priority === p
+                        const activeStyle =
+                          p === 'Rush'
+                            ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
+                            : p === 'High'
+                            ? 'border-amber-500 bg-amber-500 text-white shadow-xs'
+                            : p === 'Normal'
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                            : 'border-sky-500 bg-sky-600 text-white shadow-xs'
                         const dotColor =
                           p === 'Rush'
                             ? 'bg-rose-500'
@@ -870,7 +1057,7 @@ function JobOrderModalInner({
                             ? 'bg-amber-500'
                             : p === 'Normal'
                             ? 'bg-indigo-500'
-                            : 'bg-slate-400'
+                            : 'bg-sky-500'
                         return (
                           <button
                             key={p}
@@ -879,18 +1066,14 @@ function JobOrderModalInner({
                             className={cn(
                               'inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition-colors duration-100',
                               active
-                                ? p === 'Rush'
-                                  ? 'border-rose-500 bg-rose-50 text-rose-800'
-                                  : p === 'High'
-                                  ? 'border-amber-500 bg-amber-50 text-amber-900'
-                                  : 'border-slate-900 bg-slate-900 text-white'
-                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                ? activeStyle
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-indigo-50/50 hover:text-indigo-700'
                             )}
                           >
                             <span
                               className={cn(
                                 'h-1.5 w-1.5 rounded-full',
-                                active && (p === 'Normal' || p === 'Low') ? 'bg-white' : dotColor
+                                active ? 'bg-white' : dotColor
                               )}
                             />
                             <span>{p}</span>
@@ -902,17 +1085,25 @@ function JobOrderModalInner({
                 </div>
               </div>
 
-              {/* Right Panel: 12 Print Departments Grid */}
-              <div className="lg:col-span-7 space-y-3">
+              {/* Right Panel: Colorful 12 Print Departments Grid */}
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div>
-                    <h3 className="text-xs font-semibold text-slate-900">
-                      Print Department ({PRINT_WORKSTATIONS.length} Workstations)
-                    </h3>
-                    <p className="text-[11px] text-slate-500">
-                      Workflow stages adjust automatically based on your chosen station.
-                    </p>
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-100 text-violet-600">
+                      <Palette className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h3 className="text-xs font-bold text-slate-900">
+                        Print Department ({PRINT_WORKSTATIONS.length} Workstations)
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Workflow stages automatically adapt to the station you choose.
+                      </p>
+                    </div>
                   </div>
+                  <span className="rounded-full bg-gradient-to-r from-cyan-50 to-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                    Smart Stage Routing
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -929,8 +1120,8 @@ function JobOrderModalInner({
                   ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-                  <label className="text-xs font-medium text-slate-500 shrink-0">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1.5 border-t border-slate-100">
+                  <label className="text-xs font-semibold text-indigo-700 shrink-0">
                     Custom station:
                   </label>
                   <input
@@ -947,14 +1138,14 @@ function JobOrderModalInner({
 
           {/* ──────────────── STEP 2: WORKFLOW STAGES, SPECS & TEAM ──────────────── */}
           {step === 2 && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Panel: Required Workflow Stages + Team */}
-              <div className="lg:col-span-5 space-y-5">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Panel: Color-Coded Floor Stages + Team */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="rounded-2xl border border-violet-100 bg-gradient-to-br from-violet-50/50 via-white to-indigo-50/40 p-4 space-y-3 shadow-2xs">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <Layers className="h-4 w-4 text-slate-700" />
-                      <span className="text-xs font-semibold text-slate-900">
+                      <Layers className="h-4 w-4 text-violet-600" />
+                      <span className="text-xs font-bold text-slate-900">
                         Active Floor Stages
                       </span>
                     </div>
@@ -964,20 +1155,21 @@ function JobOrderModalInner({
                         setHasCustomRoute(false)
                         setMiddleRoute(getDefaultMiddleRouteForArea(productionArea))
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white border border-indigo-200 px-2 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 transition-colors duration-100"
                     >
                       <RotateCcw className="h-3 w-3" />
                       Reset default
                     </button>
                   </div>
 
-                  <p className="text-[11px] text-slate-500">
-                    Customize stages for <strong>{effectiveAreaName}</strong>. Unchecked lanes are skipped on the board.
+                  <p className="text-[11px] text-slate-600">
+                    Toggle stations needed by <strong className="text-indigo-700">{effectiveAreaName}</strong>. Unchecked steps are automatically skipped.
                   </p>
 
                   <div className="grid grid-cols-2 gap-2">
                     {MIDDLE_WORKFLOW_STAGES.map((st) => {
                       const enabled = middleRoute.includes(st.id)
+                      const style = STAGE_STYLE_MAP[st.id]
                       return (
                         <button
                           key={st.id}
@@ -986,15 +1178,15 @@ function JobOrderModalInner({
                           className={cn(
                             'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors duration-100',
                             enabled
-                              ? 'border-indigo-600 bg-white text-slate-900 ring-1 ring-indigo-600/15'
-                              : 'border-dashed border-slate-200 bg-slate-50 text-slate-400 hover:border-slate-300 hover:text-slate-600'
+                              ? style.cardActive
+                              : 'border-dashed border-slate-200 bg-white/70 text-slate-400 hover:border-slate-300 hover:text-slate-600'
                           )}
                         >
                           <span className="truncate">{st.label}</span>
                           <span
                             className={cn(
                               'h-4 w-4 rounded-full flex items-center justify-center text-[10px] shrink-0',
-                              enabled ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                              enabled ? style.checkBg : 'bg-slate-200 text-slate-500'
                             )}
                           >
                             {enabled ? <Check className="h-2.5 w-2.5" /> : '–'}
@@ -1004,24 +1196,35 @@ function JobOrderModalInner({
                     })}
                   </div>
 
-                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap items-center gap-1">
-                    <span className="font-semibold text-slate-800 mr-1">Flow:</span>
-                    {activePipelineStages.map((s, idx) => (
-                      <span key={s} className="inline-flex items-center gap-1">
-                        <span className="font-medium text-indigo-700">
-                          {STAGE_LABELS[s] || s}
+                  {/* Color-Coded Pipeline Chips */}
+                  <div className="rounded-xl bg-white border border-indigo-100 p-2.5 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Live Flow Preview
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {activePipelineStages.map((s, idx) => (
+                        <span key={s} className="inline-flex items-center gap-1">
+                          <span
+                            className={cn(
+                              'rounded-md border px-2 py-0.5 text-[10px] font-bold',
+                              STAGE_STYLE_MAP[s]?.pill || 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            )}
+                          >
+                            {STAGE_LABELS[s] || s}
+                          </span>
+                          {idx < activePipelineStages.length - 1 && (
+                            <span className="text-slate-300 text-xs">→</span>
+                          )}
                         </span>
-                        {idx < activePipelineStages.length - 1 && (
-                          <span className="text-slate-300">→</span>
-                        )}
-                      </span>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 </div>
 
                 {/* Operator / Team */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
-                  <label className="text-xs font-semibold text-slate-800 block">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-2xs">
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5 text-sky-600" />
                     Assigned Team / Operator
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -1031,10 +1234,10 @@ function JobOrderModalInner({
                         type="button"
                         onClick={() => setAssignedOperator(op)}
                         className={cn(
-                          'text-[11px] font-medium rounded-lg border px-2.5 py-1 transition-colors duration-100',
+                          'text-[11px] font-semibold rounded-lg border px-2.5 py-1 transition-colors duration-100',
                           assignedOperator === op
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200'
                         )}
                       >
                         {op}
@@ -1046,22 +1249,24 @@ function JobOrderModalInner({
                     value={assignedOperator}
                     onChange={(e) => setAssignedOperator(e.target.value)}
                     placeholder="Or enter specific staff / press unit..."
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Right Panel: Specs + Proof Link + Notes */}
               <div className="lg:col-span-7 space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <FileText className="h-4 w-4 text-slate-700" />
-                      <span className="text-xs font-semibold text-slate-900">
+                      <FileText className="h-4 w-4 text-blue-600" />
+                      <span className="text-xs font-bold text-slate-900">
                         Job Specifications
                       </span>
                     </div>
-                    <span className="text-[11px] text-slate-400">Quick-fill templates below</span>
+                    <span className="text-[11px] font-medium text-indigo-600">
+                      Click to quick-insert template
+                    </span>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
@@ -1074,7 +1279,7 @@ function JobOrderModalInner({
                             prev.trim() ? `${prev.trim()}\n• ${preset}` : preset
                           )
                         }
-                        className="text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-slate-200 rounded-lg px-2.5 py-1 text-left transition-colors duration-100 line-clamp-1 max-w-full"
+                        className="text-[11px] font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100 border border-indigo-200 rounded-lg px-2.5 py-1 text-left transition-colors duration-100 line-clamp-1 max-w-full"
                       >
                         + {preset.split('(')[0].trim()}
                       </button>
@@ -1086,14 +1291,14 @@ function JobOrderModalInner({
                     value={specifications}
                     onChange={(e) => setSpecifications(e.target.value)}
                     placeholder="Describe print size, substrate/fabric, quantities, player names, layout & finishing..."
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50/50 to-indigo-50/40 p-4">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
-                      <Link2 className="h-3.5 w-3.5 text-slate-400" />
+                      <Link2 className="h-3.5 w-3.5 text-sky-600" />
                       Artwork / Drive Link
                     </label>
                     <input
@@ -1123,20 +1328,20 @@ function JobOrderModalInner({
 
           {/* ──────────────── STEP 3: SCHEDULE, HANDOFF, COST (₱) & REVIEW ──────────────── */}
           {step === 3 && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Panel: Schedule & Fulfillment */}
-              <div className="lg:col-span-7 space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-white p-4">
+              <div className="lg:col-span-7 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-indigo-600" />
                       Due Date
                     </label>
                     <input
                       type="date"
                       value={deadline}
                       onChange={(e) => setDeadline(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                     />
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {[
@@ -1149,7 +1354,7 @@ function JobOrderModalInner({
                           key={q.label}
                           type="button"
                           onClick={() => setDeadline(addDaysIso(q.days))}
-                          className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors duration-100"
+                          className="rounded-lg border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 transition-colors duration-100"
                         >
                           {q.label}
                         </button>
@@ -1158,13 +1363,13 @@ function JobOrderModalInner({
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 block mb-1.5">
                       Initial Stage
                     </label>
                     <select
                       value={stageStatus}
                       onChange={(e) => setStageStatus(e.target.value as JobStageStatus)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs font-semibold text-indigo-900 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
                     >
                       {activePipelineStages.map((s) => (
                         <option key={s} value={s}>
@@ -1173,14 +1378,14 @@ function JobOrderModalInner({
                       ))}
                     </select>
                     <p className="text-[11px] text-slate-500 mt-2">
-                      Showing {activePipelineStages.length} active stages configured for this job.
+                      Showing {activePipelineStages.length} active stages configured for this ticket.
                     </p>
                   </div>
                 </div>
 
                 {/* Fulfillment Method */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
-                  <span className="text-xs font-semibold text-slate-900 block">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <span className="text-xs font-bold text-slate-900 block">
                     Fulfillment Method
                   </span>
                   <div className="grid grid-cols-2 gap-3">
@@ -1193,22 +1398,22 @@ function JobOrderModalInner({
                       className={cn(
                         'flex items-center gap-3 rounded-xl border p-3 text-left transition-colors duration-100',
                         releaseMode === 'pickup'
-                          ? 'border-slate-900 bg-white text-slate-900 ring-1 ring-slate-900/10'
-                          : 'border-slate-200 bg-white/70 text-slate-600 hover:bg-white'
+                          ? 'border-orange-400 bg-orange-50/70 text-orange-950 ring-2 ring-orange-400/20'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-white'
                       )}
                     >
                       <div
                         className={cn(
                           'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
                           releaseMode === 'pickup'
-                            ? 'bg-orange-100 text-orange-700'
-                            : 'bg-slate-100 text-slate-500'
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-orange-100 text-orange-600'
                         )}
                       >
                         <Store className="h-4 w-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-semibold">Counter Pickup</p>
+                        <p className="text-xs font-bold">Counter Pickup</p>
                         <p className="text-[11px] text-slate-500">Skips delivery transit</p>
                       </div>
                     </button>
@@ -1219,22 +1424,22 @@ function JobOrderModalInner({
                       className={cn(
                         'flex items-center gap-3 rounded-xl border p-3 text-left transition-colors duration-100',
                         releaseMode === 'delivery'
-                          ? 'border-pink-600 bg-white text-slate-900 ring-1 ring-pink-600/15'
-                          : 'border-slate-200 bg-white/70 text-slate-600 hover:bg-white'
+                          ? 'border-[#D70F64] bg-pink-50/70 text-pink-950 ring-2 ring-pink-500/20'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-white'
                       )}
                     >
                       <div
                         className={cn(
                           'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
                           releaseMode === 'delivery'
-                            ? 'bg-pink-100 text-[#D70F64]'
-                            : 'bg-slate-100 text-slate-500'
+                            ? 'bg-[#D70F64] text-white'
+                            : 'bg-pink-100 text-[#D70F64]'
                         )}
                       >
                         <Truck className="h-4 w-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-semibold">Courier &amp; Delivery</p>
+                        <p className="text-xs font-bold">Courier &amp; Delivery</p>
                         <p className="text-[11px] text-slate-500">Enables rider tracker</p>
                       </div>
                     </button>
@@ -1253,19 +1458,21 @@ function JobOrderModalInner({
                 </div>
               </div>
 
-              {/* Right Panel: Costing (₱) + Ticket Summary */}
+              {/* Right Panel: Costing (₱) + Colorful Ticket Summary */}
               <div className="lg:col-span-5 space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                  <div className="flex items-center gap-1.5">
-                    <PesoIcon className="h-4 w-4 text-emerald-700" />
-                    <span className="text-xs font-semibold text-slate-900">
+                <div className="rounded-2xl border border-emerald-200/80 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                      <PesoIcon className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="text-xs font-bold text-slate-900">
                       Job Valuation &amp; Costs (PHP)
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                         Materials (₱)
                       </label>
                       <input
@@ -1275,12 +1482,12 @@ function JobOrderModalInner({
                         value={materialCost}
                         onChange={(e) => handleMaterialChange(e.target.value)}
                         placeholder="0.00"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                         Labor / Sewing (₱)
                       </label>
                       <input
@@ -1290,13 +1497,13 @@ function JobOrderModalInner({
                         value={sewerCost}
                         onChange={(e) => handleSewerChange(e.target.value)}
                         placeholder="0.00"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 focus:outline-none"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-emerald-700 block mb-1">
+                    <label className="text-[11px] font-bold text-emerald-700 block mb-1">
                       Total Est. Job Value
                     </label>
                     <div className="relative">
@@ -1311,17 +1518,20 @@ function JobOrderModalInner({
                           setManualEstCost(true)
                         }}
                         placeholder="0.00"
-                        className="w-full rounded-xl border border-emerald-200 bg-emerald-50/40 pl-8 pr-3 py-2.5 text-sm font-bold text-emerald-800 tabular-nums focus:bg-white focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-xl border border-emerald-300 bg-emerald-50/50 pl-8 pr-3 py-2.5 text-sm font-bold text-emerald-800 tabular-nums focus:bg-white focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Clean Summary Receipt */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                    <span className="font-semibold text-slate-900">Ticket Summary</span>
-                    <span className="font-mono text-[11px] font-semibold text-slate-500">
+                {/* Lively Gradient Summary Card */}
+                <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/80 via-white to-emerald-50/70 p-4 space-y-2.5 text-xs shadow-2xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-indigo-100">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950">
+                      <Receipt className="h-3.5 w-3.5 text-indigo-600" />
+                      Ticket Summary
+                    </span>
+                    <span className="rounded-md bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700">
                       {jobNumber || 'NEW'}
                     </span>
                   </div>
@@ -1332,17 +1542,24 @@ function JobOrderModalInner({
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-500">Department</span>
-                      <span className="font-semibold text-slate-900 truncate">{effectiveAreaName}</span>
+                      <span className="font-semibold text-indigo-700 truncate">{effectiveAreaName}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Route</span>
-                      <span className="font-semibold text-indigo-700">
+                      <span className="text-slate-500">Workflow Route</span>
+                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">
                         {activePipelineStages.length} Stages
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-500">Fulfillment</span>
-                      <span className="font-semibold text-slate-900">
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[11px] font-bold',
+                          releaseMode === 'delivery'
+                            ? 'bg-pink-100 text-[#D70F64]'
+                            : 'bg-orange-100 text-orange-800'
+                        )}
+                      >
                         {releaseMode === 'delivery' ? 'Courier / Delivery' : 'Counter Pickup'}
                       </span>
                     </div>
@@ -1357,14 +1574,14 @@ function JobOrderModalInner({
           )}
         </div>
 
-        {/* Clean Modern Footer */}
-        <div className="shrink-0 bg-slate-50/80 border-t border-slate-200 px-5 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+        {/* Lively Colored Footer (Zero Black) */}
+        <div className="shrink-0 bg-gradient-to-r from-indigo-50/50 via-white to-violet-50/50 border-t border-indigo-100 px-5 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {step > 1 ? (
               <button
                 type="button"
                 onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors duration-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition-colors duration-100"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Back
@@ -1373,12 +1590,12 @@ function JobOrderModalInner({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors duration-100"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors duration-100"
               >
                 Cancel
               </button>
             )}
-            <span className="hidden sm:inline text-[11px] font-medium text-slate-400">
+            <span className="hidden sm:inline rounded-full bg-indigo-100/70 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
               Step {step} of 3
             </span>
           </div>
@@ -1391,7 +1608,7 @@ function JobOrderModalInner({
                     type="button"
                     onClick={handleSave}
                     disabled={isSubmitting}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors duration-100 disabled:opacity-50"
+                    className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors duration-100 disabled:opacity-50"
                   >
                     Save Changes
                   </button>
@@ -1399,7 +1616,7 @@ function JobOrderModalInner({
                 <button
                   type="button"
                   onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2 text-xs font-semibold text-white shadow-xs transition-colors duration-100"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 px-5 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition-colors duration-100"
                 >
                   <span>Continue</span>
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -1410,7 +1627,7 @@ function JobOrderModalInner({
                 type="button"
                 onClick={handleSave}
                 disabled={isSubmitting}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2 text-xs font-semibold text-white shadow-xs transition-colors duration-100 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-emerald-600 hover:opacity-95 px-5 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-500/25 transition-opacity duration-100 disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <>
