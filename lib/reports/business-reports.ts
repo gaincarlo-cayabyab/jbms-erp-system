@@ -96,7 +96,7 @@ export interface WaterfallStep {
   displayValue: number
   offset: number
   barSize: number
-  fill: string
+  stepColor: string
   isSummary?: boolean
 }
 
@@ -318,7 +318,7 @@ export interface BusinessReportResult {
     compareAmount: number
     diff: number
     pctShare: number
-    fill: string
+    catColor: string
   }>
   paymentComparison: Array<{
     channel: string
@@ -1057,44 +1057,46 @@ function computeWindowSnapshot(params: {
   const totalQuotesPlusOrders = ordersCount + periodQuotes.length
   const quoteConversionPct = totalQuotesPlusOrders > 0 ? (ordersCount / totalQuotesPlusOrders) * 100 : 0
 
-  // Waterfall Bridge Steps
+  // Waterfall Bridge Steps (note: `stepColor` avoids Recharts `entry.fill` hijack on the transparent offset bar)
   const suppliesOps = Math.max(0, storeCosts - sewerAndVendorCosts - staffAdvances - shippingAndErrands)
-  const waterfallRaw: Array<{ name: string; delta: number; isSummary?: boolean; fill: string }> = [
-    { name: 'Opening', delta: openingCash, isSummary: true, fill: '#64748B' },
-    { name: '+ POS Sales', delta: posSales + extraOrderRev, fill: '#10B981' },
-    ...(arCollections + otherOperatingIn > 0
-      ? [{ name: '+ Collections', delta: arCollections + otherOperatingIn, fill: '#14B8A6' }]
+  const otherSales = arCollections + otherOperatingIn + extraOrderRev
+  const waterfallRaw: Array<{ name: string; delta: number; isSummary?: boolean; stepColor: string }> = [
+    { name: '+ POS Sales', delta: posSales, stepColor: '#10B981' },
+    ...(otherSales >= 1 ? [{ name: '+ Other In', delta: otherSales, stepColor: '#14B8A6' }] : []),
+    ...(sewerAndVendorCosts >= 1 ? [{ name: '- Sewers / PO', delta: -sewerAndVendorCosts, stepColor: '#F97316' }] : []),
+    ...(staffAdvances >= 1 ? [{ name: '- Payroll / Adv', delta: -staffAdvances, stepColor: '#E11D48' }] : []),
+    ...(shippingAndErrands >= 1 ? [{ name: '- Shipping', delta: -shippingAndErrands, stepColor: '#F59E0B' }] : []),
+    ...(suppliesOps >= 1 ? [{ name: '- Bills / Supp', delta: -suppliesOps, stepColor: '#EC4899' }] : []),
+    { name: '= Store Profit', delta: 0, isSummary: true, stepColor: '#4F46E5' },
+    ...(Math.abs(netBankTransfer) >= 100
+      ? [{ name: netBankTransfer > 0 ? '- Net to BDO' : '+ From BDO', delta: -netBankTransfer, stepColor: '#2563EB' }]
       : []),
-    ...(sewerAndVendorCosts > 0 ? [{ name: '- Sewers / PO', delta: -sewerAndVendorCosts, fill: '#F97316' }] : []),
-    ...(shippingAndErrands > 0 ? [{ name: '- Shipping', delta: -shippingAndErrands, fill: '#F59E0B' }] : []),
-    ...(staffAdvances > 0 ? [{ name: '- Staff Adv', delta: -staffAdvances, fill: '#F43F5E' }] : []),
-    ...(suppliesOps > 0 ? [{ name: '- Bills/Supplies', delta: -suppliesOps, fill: '#EC4899' }] : []),
-    { name: '= Store Profit', delta: 0, isSummary: true, fill: '#4F46E5' },
-    ...(netBankTransfer !== 0
-      ? [{ name: netBankTransfer > 0 ? '- BDO Deposit' : '+ From BDO', delta: -netBankTransfer, fill: '#3B82F6' }]
-      : []),
-    ...(ownerDraws > 0 ? [{ name: '- Owner Draw', delta: -ownerDraws, fill: '#8B5CF6' }] : []),
-    { name: 'Closing Cash', delta: 0, isSummary: true, fill: '#0F172A' },
+    ...(ownerDraws >= 1 ? [{ name: '- Owner Draw', delta: -ownerDraws, stepColor: '#8B5CF6' }] : []),
+    { name: '= Retained Net', delta: 0, isSummary: true, stepColor: '#0F172A' },
   ]
   let wfCursor = 0
-  const waterfallSteps: WaterfallStep[] = waterfallRaw.map((step, i) => {
+  const waterfallSteps: WaterfallStep[] = waterfallRaw.map((step) => {
     if (step.isSummary) {
-      if (i === 0) {
-        wfCursor = step.delta
-        return { name: step.name, amount: step.delta, displayValue: step.delta, offset: 0, barSize: Math.max(0, step.delta), fill: step.fill, isSummary: true }
+      return {
+        name: step.name,
+        amount: Number(wfCursor.toFixed(2)),
+        displayValue: Number(wfCursor.toFixed(2)),
+        offset: 0,
+        barSize: Math.max(0, Number(wfCursor.toFixed(2))),
+        stepColor: step.stepColor,
+        isSummary: true,
       }
-      return { name: step.name, amount: wfCursor, displayValue: wfCursor, offset: 0, barSize: Math.max(0, wfCursor), fill: step.fill, isSummary: true }
     }
     const prev = wfCursor
     const next = prev + step.delta
     wfCursor = next
     return {
       name: step.name,
-      amount: step.delta,
-      displayValue: next,
-      offset: Math.max(0, Math.min(prev, next)),
-      barSize: Math.abs(step.delta),
-      fill: step.fill,
+      amount: Number(step.delta.toFixed(2)),
+      displayValue: Number(next.toFixed(2)),
+      offset: Number(Math.max(0, Math.min(prev, next)).toFixed(2)),
+      barSize: Number(Math.abs(step.delta).toFixed(2)),
+      stepColor: step.stepColor,
       isSummary: false,
     }
   })
@@ -1888,7 +1890,7 @@ export function buildBusinessReport(params: {
         compareAmount,
         diff: Number((primaryAmount - compareAmount).toFixed(2)),
         pctShare: p?.pct || 0,
-        fill: p?.fill || CHART_COLORS[idx % CHART_COLORS.length],
+        catColor: p?.fill || CHART_COLORS[idx % CHART_COLORS.length],
       }
     })
     .sort((a, b) => b.primaryAmount + b.compareAmount - (a.primaryAmount + a.compareAmount))

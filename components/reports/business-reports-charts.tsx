@@ -18,6 +18,7 @@ import {
   CartesianGrid,
   Tooltip,
   ReferenceLine,
+  LabelList,
 } from 'recharts'
 import {
   TrendingUp,
@@ -34,6 +35,7 @@ import {
   AlertCircle,
   BarChart2,
   Activity,
+  CheckCircle2,
 } from 'lucide-react'
 import type { BusinessReportResult, ComparisonOverlayPoint } from '@/lib/reports/business-reports'
 import { cn } from '@/lib/utils'
@@ -243,10 +245,14 @@ function CompareLegendStrip({
 
 type ChartCategoryGroup = 'all' | 'cash_profit' | 'trends_peak' | 'sales_mix' | 'costs_risk'
 type TimelineMetric = 'cashflow' | 'costs' | 'profit' | 'orders'
+type WaterfallMode = 'compare' | 'a' | 'b'
+type ZReadMode = 'closing' | 'variance'
 
 export default function BusinessReportsCharts({ report }: { report: BusinessReportResult }) {
   const [trendMetric, setTrendMetric] = useState<TimelineMetric>('cashflow')
   const [compareTimelineStyle, setCompareTimelineStyle] = useState<'bars' | 'lines'>('bars')
+  const [waterfallMode, setWaterfallMode] = useState<WaterfallMode>('compare')
+  const [zReadMode, setZReadMode] = useState<ZReadMode>('closing')
   const [groupFilter, setGroupFilter] = useState<ChartCategoryGroup>('all')
 
   const {
@@ -271,6 +277,53 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
   ].filter((row) => row.primary > 0 || row.compare > 0)
 
   const topCategories = categoryComparison.slice(0, 8)
+  const topCostMovers = [...categoryComparison]
+    .filter((c) => Math.abs(c.diff) >= 1)
+    .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))
+    .slice(0, 4)
+
+  const effectiveWfMode: WaterfallMode = !compare ? 'a' : waterfallMode
+  const activeWaterfallSteps =
+    effectiveWfMode === 'b' && compare ? compare.waterfallSteps : primary.waterfallSteps
+
+  const wfCompareSteps = compare
+    ? [
+        { step: 'Money In', primary: primary.moneyIn, compare: compare.moneyIn },
+        { step: 'Sewers / PO', primary: primary.sewerAndVendorCosts, compare: compare.sewerAndVendorCosts },
+        { step: 'Payroll / Adv', primary: primary.staffAdvances, compare: compare.staffAdvances },
+        {
+          step: 'Shipping & Bills',
+          primary: primary.shippingAndErrands + primary.utilitiesRentSupplies,
+          compare: compare.shippingAndErrands + compare.utilitiesRentSupplies,
+        },
+        { step: 'Store Profit', primary: Math.max(0, primary.netProfit), compare: Math.max(0, compare.netProfit) },
+        { step: 'Owner Draws', primary: primary.ownerDraws, compare: compare.ownerDraws },
+      ].filter((r) => r.primary > 0 || r.compare > 0)
+    : []
+
+  // Aligned Z-Read series across Period A and Period B
+  const primaryNonZeroVars = primary.shiftVarianceRows.filter((r) => Math.abs(r.variance) >= 1).length
+  const compareNonZeroVars = compare ? compare.shiftVarianceRows.filter((r) => Math.abs(r.variance) >= 1).length : 0
+  const maxZLen = Math.max(primary.dailyZReadRows.length, compare?.dailyZReadRows.length || 0)
+  const zReadSeries = Array.from({ length: maxZLen }, (_, idx) => {
+    const aRow = primary.dailyZReadRows[idx]
+    const bRow = compare?.dailyZReadRows[idx]
+    const fmtShort = (d?: string) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '')
+    return {
+      slotLabel: fmtShort(aRow?.date) || fmtShort(bRow?.date) || `Shift ${idx + 1}`,
+      subLabel: aRow?.date,
+      compareSubLabel: bRow?.date,
+      aClosing: aRow?.closing ?? 0,
+      bClosing: bRow?.closing ?? 0,
+      aVariance: aRow?.variance ?? 0,
+      bVariance: bRow?.variance ?? 0,
+    }
+  })
+  const hasAnyZVariance =
+    primaryNonZeroVars > 0 ||
+    compareNonZeroVars > 0 ||
+    Math.abs(primary.shiftVarianceTotal) >= 1 ||
+    (compare ? Math.abs(compare.shiftVarianceTotal) >= 1 : false)
   const top8Items = primary.topItems.slice(0, 8).map((it) => ({
     name: it.itemName.length > 26 ? `${it.itemName.slice(0, 26)}…` : it.itemName,
     revenue: it.revenue,
@@ -326,49 +379,123 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Graph 1: Cashflow Waterfall Bridge */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-start justify-between gap-3 mb-3">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
               <div>
                 <div className="flex items-center gap-2">
                   <Scale className="h-4 w-4 text-indigo-600" />
                   <h3 className="text-sm font-black text-slate-900">Cashflow Waterfall Bridge</h3>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Where money came from, true store costs, BDO transfers &amp; owner draws
+                  {effectiveWfMode === 'compare' && compare
+                    ? `Step-by-step cash bridge: [A] ${primary.shortLabel} vs [B] ${compare.shortLabel}`
+                    : 'Floating step-down from Sales → Store Costs → Profit → Draws & Retained Cash'}
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
-                  Margin {primary.profitMarginPct}%
-                </span>
-                {compare && (
-                  <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    vs [B] {compare.profitMarginPct}%
+
+              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+                {compare ? (
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                    {[
+                      { id: 'compare', label: 'A vs B Steps' },
+                      { id: 'a', label: `[A] ${primary.shortLabel}` },
+                      { id: 'b', label: `[B] ${compare.shortLabel}` },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setWaterfallMode(m.id as WaterfallMode)}
+                        className={cn(
+                          'rounded-lg px-2 py-1 text-[11px] font-bold transition',
+                          effectiveWfMode === m.id
+                            ? 'bg-white text-indigo-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        )}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                    Margin {primary.profitMarginPct}%
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="h-80">
+            {effectiveWfMode === 'compare' && compare ? (
+              <CompareLegendStrip
+                labelA={primary.shortLabel}
+                valA={primary.netProfit}
+                labelB={compare.shortLabel}
+                valB={compare.netProfit}
+              />
+            ) : (
+              <div className="mb-2 flex flex-wrap items-center gap-3 text-[10px] font-bold text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+                  Income (+)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
+                  Costs &amp; Draws (−)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
+                  Checkpoints (=)
+                </span>
+              </div>
+            )}
+
+            <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={primary.waterfallSteps} margin={{ top: 12, right: 10, left: 0, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 10, fill: '#475569' }}
-                    interval={0}
-                    angle={-18}
-                    textAnchor="end"
-                    height={52}
-                  />
-                  <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={58} />
-                  <Tooltip content={<WaterfallTooltip />} />
-                  <Bar dataKey="offset" stackId="wf" fill="transparent" />
-                  <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 0, 0]}>
-                    {primary.waterfallSteps.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.fill} />
-                    ))}
-                  </Bar>
-                </BarChart>
+                {effectiveWfMode === 'compare' && compare ? (
+                  <BarChart data={wfCompareSteps} margin={{ top: 18, right: 12, left: 0, bottom: 18 }} barGap={4}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="step"
+                      tick={{ fontSize: 10, fill: '#475569' }}
+                      interval={0}
+                      angle={-14}
+                      textAnchor="end"
+                      height={44}
+                    />
+                    <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={58} />
+                    <Tooltip content={<ReportTooltip />} />
+                    <Bar dataKey="primary" name={`[A] ${primary.shortLabel}`} fill={PERIOD_A_COLOR} radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="compare" name={`[B] ${compare.shortLabel}`} fill={PERIOD_B_COLOR} radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                ) : (
+                  <BarChart data={activeWaterfallSteps} margin={{ top: 22, right: 10, left: 0, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 10, fill: '#475569' }}
+                      interval={0}
+                      angle={-18}
+                      textAnchor="end"
+                      height={52}
+                    />
+                    <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={58} />
+                    <Tooltip content={<WaterfallTooltip />} />
+                    <Bar dataKey="offset" stackId="wf" fill="rgba(0,0,0,0)" isAnimationActive={false} />
+                    <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 6, 6]}>
+                      {activeWaterfallSteps.map((entry, idx) => (
+                        <Cell key={idx} fill={entry.stepColor} />
+                      ))}
+                      <LabelList
+                        dataKey="amount"
+                        position="top"
+                        formatter={(v: unknown) => {
+                          const num = Number(v) || 0
+                          if (Math.abs(num) < 100) return ''
+                          return shortPeso(Math.round(num))
+                        }}
+                        style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                      />
+                    </Bar>
+                  </BarChart>
+                )}
               </ResponsiveContainer>
             </div>
           </div>
@@ -1277,119 +1404,314 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
       )}
 
       {/* ════════════════════════════════════════════════════════════════════ */}
-      {/* SECTION D: EXPENSE BREAKDOWN · AR AGING · SHIFT Z-READ VARIANCE     */}
+      {/* SECTION D: EXPENSE BREAKDOWN · AR AGING · SHIFT Z-READ ACCURACY     */}
       {/* ════════════════════════════════════════════════════════════════════ */}
       {showSection('costs_risk') && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          {/* Graph 10: Expense Categories Comparison ([A] Rose vs [B] Amber) */}
-          <div className="xl:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center gap-2 mb-1">
-              <PieIcon className="h-4 w-4 text-rose-600" />
-              <h3 className="text-sm font-black text-slate-900">Where the Store Money Went (Costs Breakdown)</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-2">
-              {compare
-                ? `Store cost categories compared: [A] ${primary.shortLabel} vs [B] ${compare.shortLabel}`
-                : 'True store expenses (excludes BDO bank deposits & owner draws)'}
-            </p>
-
-            {compare && (
-              <CompareLegendStrip
-                labelA={primary.shortLabel}
-                valA={primary.storeCosts}
-                labelB={compare.shortLabel}
-                valB={compare.storeCosts}
-                colorA={COST_A_COLOR}
-                favorableWhenUp={false}
-              />
-            )}
-
-            {topCategories.length === 0 ? (
-              <div className="h-72 flex items-center justify-center text-xs text-slate-400">
-                No store expenses recorded in this period.
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            {/* Graph 10: Expense Categories Comparison (7 cols) */}
+            <div className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <PieIcon className="h-4 w-4 text-rose-600" />
+                    <h3 className="text-sm font-black text-slate-900">Where the Store Money Went (Costs Breakdown)</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {compare
+                      ? `Strict 2-color comparison: [A] Crimson (${primary.shortLabel}) on top vs [B] Amber (${compare.shortLabel}) below`
+                      : 'True store expenses (excludes BDO bank deposits & owner draws)'}
+                  </p>
+                </div>
+                {!compare && topCategories[0] && (
+                  <span className="rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-bold text-rose-800">
+                    Top: {topCategories[0].category} ({topCategories[0].pctShare}%)
+                  </span>
+                )}
               </div>
-            ) : (
-              <div className="h-72">
+
+              {compare && (
+                <CompareLegendStrip
+                  labelA={primary.shortLabel}
+                  valA={primary.storeCosts}
+                  labelB={compare.shortLabel}
+                  valB={compare.storeCosts}
+                  colorA={COST_A_COLOR}
+                  favorableWhenUp={false}
+                />
+              )}
+
+              {topCategories.length === 0 ? (
+                <div className="h-72 flex items-center justify-center text-xs text-slate-400">
+                  No store expenses recorded in this period.
+                </div>
+              ) : (
+                <>
+                  <div className="h-80">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={topCategories}
+                        layout="vertical"
+                        margin={{ top: 4, right: compare ? 56 : 86, left: 6, bottom: 4 }}
+                        barGap={4}
+                        barCategoryGap="24%"
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                        <XAxis type="number" tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
+                        <YAxis type="category" dataKey="category" width={160} tick={{ fontSize: 10.5, fill: '#334155', fontWeight: 600 }} />
+                        <Tooltip content={<ReportTooltip favorableWhenUp={false} />} />
+                        <Bar
+                          dataKey="primaryAmount"
+                          name={`[A] ${primary.shortLabel}`}
+                          fill={COST_A_COLOR}
+                          radius={[0, 6, 6, 0]}
+                          barSize={compare ? 10 : 18}
+                        >
+                          {!compare &&
+                            topCategories.map((entry, idx) => (
+                              <Cell key={idx} fill={entry.catColor} />
+                            ))}
+                          <LabelList
+                            dataKey="primaryAmount"
+                            position="right"
+                            formatter={(v: unknown) => {
+                              const amt = Number(v) || 0
+                              if (amt <= 0) return ''
+                              if (compare) return shortPeso(Math.round(amt))
+                              const pct = primary.storeCosts > 0 ? Math.round((amt / primary.storeCosts) * 100) : 0
+                              return `${shortPeso(Math.round(amt))} (${pct}%)`
+                            }}
+                            style={{ fontSize: compare ? 9.5 : 10, fontWeight: 700, fill: compare ? COST_A_COLOR : '#334155' }}
+                          />
+                        </Bar>
+                        {compare && (
+                          <Bar
+                            dataKey="compareAmount"
+                            name={`[B] ${compare.shortLabel}`}
+                            fill={PERIOD_B_COLOR}
+                            radius={[0, 6, 6, 0]}
+                            barSize={10}
+                          >
+                            <LabelList
+                              dataKey="compareAmount"
+                              position="right"
+                              formatter={(v: unknown) => {
+                                const amt = Number(v) || 0
+                                return amt > 0 ? shortPeso(Math.round(amt)) : ''
+                              }}
+                              style={{ fontSize: 9.5, fontWeight: 700, fill: PERIOD_B_STROKE }}
+                            />
+                          </Bar>
+                        )}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* Top Category Shifts Summary in Compare Mode */}
+                  {compare && topCostMovers.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {topCostMovers.map((c) => {
+                        const saved = c.diff <= 0
+                        return (
+                          <div key={c.category} className="rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+                            <p className="text-[10px] font-bold text-slate-500 truncate" title={c.category}>
+                              {c.category}
+                            </p>
+                            <p className={cn('text-xs font-black tabular-nums mt-0.5', saved ? 'text-emerald-700' : 'text-rose-700')}>
+                              {c.diff >= 0 ? '▲ +' : '▼ -'}
+                              {shortPeso(Math.abs(Math.round(c.diff)))}
+                            </p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Graph 11: Unpaid Customer Balances (AR Aging) (5 cols) */}
+            <div className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col justify-between">
+              <div>
+                <div className="flex items-start justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 text-amber-600" />
+                    <h3 className="text-sm font-black text-slate-900">Unpaid Balances Age (Open AR)</h3>
+                  </div>
+                  <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 tabular-nums">
+                    {cashPosition.openArCount} open invoices
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mb-3">
+                  Collectible balances across store accounts: <strong>{PHP(cashPosition.openArTotal)}</strong>
+                </p>
+              </div>
+
+              <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topCategories} layout="vertical" margin={{ top: 4, right: 16, left: 10, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
-                    <XAxis type="number" tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis type="category" dataKey="category" width={155} tick={{ fontSize: 10, fill: '#334155' }} />
-                    <Tooltip content={<ReportTooltip favorableWhenUp={false} />} />
-                    <Bar
-                      dataKey="primaryAmount"
-                      name={`[A] ${primary.shortLabel}`}
-                      fill={COST_A_COLOR}
-                      radius={[0, 6, 6, 0]}
-                    />
-                    {compare && (
-                      <Bar
-                        dataKey="compareAmount"
-                        name={`[B] ${compare.shortLabel}`}
-                        fill={PERIOD_B_COLOR}
-                        radius={[0, 6, 6, 0]}
+                  <BarChart data={cashPosition.arAgingBuckets} margin={{ top: 18, right: 8, left: 0, bottom: 16 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="bucket" tick={{ fontSize: 10.5, fill: '#475569' }} interval={0} />
+                    <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={52} />
+                    <Tooltip content={<ReportTooltip />} />
+                    <Bar dataKey="amount" name="Unpaid AR" radius={[6, 6, 0, 0]} barSize={38}>
+                      {cashPosition.arAgingBuckets.map((entry, idx) => (
+                        <Cell key={idx} fill={entry.fill} />
+                      ))}
+                      <LabelList
+                        dataKey="amount"
+                        position="top"
+                        formatter={(v: unknown) => {
+                          const amt = Number(v) || 0
+                          return amt > 0 ? shortPeso(Math.round(amt)) : ''
+                        }}
+                        style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
                       />
-                    )}
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+
+              <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-4 gap-1.5 text-center">
+                {cashPosition.arAgingBuckets.map((b) => (
+                  <div key={b.bucket} className="rounded-lg bg-slate-50 px-2 py-1">
+                    <p className="text-[9px] font-bold text-slate-500 truncate">{b.bucket}</p>
+                    <p className="text-[11px] font-black text-slate-900 tabular-nums">{b.count} inv</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Graph 12: Shift Drawer Closing Cash & Over/Short Accuracy (Full Width) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Scale className="h-4 w-4 text-teal-600" />
+                  <h3 className="text-sm font-black text-slate-900">Shift Drawer Closing Cash &amp; Over / Short (Z-Read)</h3>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {zReadMode === 'closing'
+                    ? compare
+                      ? `End-of-shift physical till cash compared across all shifts: [A] ${primary.shortLabel} vs [B] ${compare.shortLabel}`
+                      : `Daily end-of-shift verified physical cash kept inside register drawer (${primary.shiftCount} shifts)`
+                    : 'Daily register count Over / Short variance vs expected Z-Read balance'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold',
+                    !hasAnyZVariance
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-800'
+                  )}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {!hasAnyZVariance
+                    ? `100% Balanced · ${primary.shiftCount}/${primary.shiftCount} Shifts Exact (₱0.00)`
+                    : `${primary.shiftCount} shifts · Net ${PHP_DEC(primary.shiftVarianceTotal)}`}
+                </span>
+
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  {[
+                    { id: 'closing', label: 'Daily Closing Cash' },
+                    { id: 'variance', label: 'Over / Short Diff' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setZReadMode(m.id as ZReadMode)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1 text-xs font-bold transition',
+                        zReadMode === m.id
+                          ? 'bg-white text-indigo-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {compare && (
+              <CompareLegendStrip
+                labelA={`${primary.shortLabel} ${zReadMode === 'closing' ? 'Period-End Till' : 'Net Diff'}`}
+                valA={zReadMode === 'closing' ? primary.closingCash : primary.shiftVarianceTotal}
+                labelB={`${compare.shortLabel} ${zReadMode === 'closing' ? 'Period-End Till' : 'Net Diff'}`}
+                valB={zReadMode === 'closing' ? compare.closingCash : compare.shiftVarianceTotal}
+              />
             )}
-          </div>
 
-          {/* Graph 11: Unpaid Customer Balances (AR Aging) (3 cols) */}
-          <div className="xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center gap-2 mb-1">
-              <AlertCircle className="h-4 w-4 text-amber-600" />
-              <h3 className="text-sm font-black text-slate-900">Unpaid Balances Age</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-3">
-              Open collectibles: <strong>{PHP(cashPosition.openArTotal)}</strong>
-            </p>
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={cashPosition.arAgingBuckets} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 9.5, fill: '#475569' }} interval={0} angle={-15} textAnchor="end" height={42} />
-                  <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={50} />
-                  <Tooltip content={<ReportTooltip />} />
-                  <Bar dataKey="amount" name="Unpaid AR" radius={[6, 6, 0, 0]}>
-                    {cashPosition.arAgingBuckets.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.fill} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Graph 12: Shift Drawer Closing Accuracy (Variance) (3 cols) */}
-          <div className="xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center gap-2 mb-1">
-              <Scale className="h-4 w-4 text-teal-600" />
-              <h3 className="text-sm font-black text-slate-900">Shift Drawer Over / Short</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-3">
-              {primary.shiftCount} drawer counts (Net {PHP_DEC(primary.shiftVarianceTotal)})
-            </p>
-            {primary.shiftVarianceRows.length === 0 ? (
-              <div className="h-72 flex items-center justify-center text-xs text-slate-400 text-center px-3">
+            {zReadSeries.length === 0 ? (
+              <div className="h-60 flex items-center justify-center text-xs text-slate-400 text-center px-3">
                 No shift Z-Read closings recorded inside this period.
               </div>
             ) : (
-              <div className="h-72">
+              <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={primary.shiftVarianceRows.slice(-15)} margin={{ top: 8, right: 8, left: 0, bottom: 16 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} />
-                    <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={46} />
-                    <ReferenceLine y={0} stroke="#64748B" />
-                    <Tooltip content={<ReportTooltip />} />
-                    <Bar dataKey="variance" name="Variance" radius={[4, 4, 0, 0]}>
-                      {primary.shiftVarianceRows.slice(-15).map((entry, idx) => (
-                        <Cell key={idx} fill={entry.variance >= 0 ? '#10B981' : '#E11D48'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
+                  {zReadMode === 'closing' ? (
+                    <BarChart data={zReadSeries} margin={{ top: 10, right: 12, left: 0, bottom: 8 }} barGap={3}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="slotLabel" tick={{ fontSize: 10, fill: '#475569' }} />
+                      <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={56} />
+                      <Tooltip content={<ReportTooltip />} />
+                      <Bar
+                        dataKey="aClosing"
+                        name={`[A] ${primary.shortLabel} Closing Cash`}
+                        fill={PERIOD_A_COLOR}
+                        radius={[5, 5, 0, 0]}
+                        barSize={compare ? 10 : 18}
+                      />
+                      {compare && (
+                        <Bar
+                          dataKey="bClosing"
+                          name={`[B] ${compare.shortLabel} Closing Cash`}
+                          fill={PERIOD_B_COLOR}
+                          radius={[5, 5, 0, 0]}
+                          barSize={10}
+                        />
+                      )}
+                    </BarChart>
+                  ) : (
+                    <BarChart data={zReadSeries} margin={{ top: 10, right: 12, left: 0, bottom: 8 }} barGap={3}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                      <XAxis dataKey="slotLabel" tick={{ fontSize: 10, fill: '#475569' }} />
+                      <YAxis
+                        tickFormatter={shortPeso}
+                        tick={{ fontSize: 10, fill: '#64748B' }}
+                        width={56}
+                        domain={hasAnyZVariance ? ['auto', 'auto'] : [-100, 100]}
+                      />
+                      <ReferenceLine y={0} stroke="#64748B" strokeWidth={1.5} />
+                      <Tooltip content={<ReportTooltip />} />
+                      <Bar
+                        dataKey="aVariance"
+                        name={`[A] ${primary.shortLabel} Over/Short`}
+                        fill={PERIOD_A_COLOR}
+                        radius={[4, 4, 0, 0]}
+                        barSize={compare ? 10 : 16}
+                      >
+                        {!compare &&
+                          zReadSeries.map((entry, idx) => (
+                            <Cell key={idx} fill={entry.aVariance >= 0 ? '#10B981' : '#E11D48'} />
+                          ))}
+                      </Bar>
+                      {compare && (
+                        <Bar
+                          dataKey="bVariance"
+                          name={`[B] ${compare.shortLabel} Over/Short`}
+                          fill={PERIOD_B_COLOR}
+                          radius={[4, 4, 0, 0]}
+                          barSize={10}
+                        />
+                      )}
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
               </div>
             )}
