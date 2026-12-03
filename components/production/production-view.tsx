@@ -286,6 +286,10 @@ export default function ProductionView() {
   const [pendingDeleteJob, setPendingDeleteJob] = useState<JobOrder | null>(null)
 
   const [isPending, startTransition] = useTransition()
+  const jobsRef = useRef<JobOrder[]>(jobs)
+  jobsRef.current = jobs
+  const jobSaveQueueRef = useRef<Map<string, Promise<void>>>(new Map())
+  const lastLocalMutationRef = useRef<number>(0)
 
   // URL query params: /production?new=true&orderId=..., ?search=...
   useEffect(() => {
@@ -305,8 +309,8 @@ export default function ProductionView() {
   }, [searchParams])
 
   // Load Job Orders & Paginated Sales Orders from Supabase
-  const loadData = async () => {
-    setIsLoading(true)
+  const loadData = async (silent = false) => {
+    if (!silent) setIsLoading(true)
     setFetchError(null)
     try {
       const supabase = createClient()
@@ -333,7 +337,23 @@ export default function ProductionView() {
       const msg = err instanceof Error ? err.message : 'Failed to fetch production data.'
       setFetchError(msg)
     } finally {
-      setIsLoading(false)
+      if (!silent) setIsLoading(false)
+    }
+  }
+
+  // Fast silent refresh of only job_orders (never flashes skeletons or re-downloads all sales orders)
+  const refreshJobsSilently = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from('job_orders')
+        .select('*, sales_orders(*, customers(*))')
+        .order('created_at', { ascending: false })
+      if (!error && data) {
+        setJobs(data as JobOrder[])
+      }
+    } catch {
+      // Ignore transient background refresh errors
     }
   }
 
@@ -341,22 +361,29 @@ export default function ProductionView() {
     loadData()
   }, [])
 
-  // Supabase Realtime Subscription for automatic multi-device sync
+  // Supabase Realtime Subscription for multi-device sync (skips self-echoes & avoids skeleton flash)
   useEffect(() => {
     const supabase = createClient()
+    let debounceTimer: number | null = null
     const channel = supabase
       .channel('production_realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'job_orders' }, () => {
-        loadData()
+        if (Date.now() - lastLocalMutationRef.current < 2000) return
+        if (debounceTimer) window.clearTimeout(debounceTimer)
+        debounceTimer = window.setTimeout(() => {
+          refreshJobsSilently()
+        }, 350)
       })
       .subscribe()
 
     return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer)
       supabase.removeChannel(channel)
     }
   }, [])
 
   const handleJobSaved = (savedJob: JobOrder, isEdit?: boolean) => {
+    lastLocalMutationRef.current = Date.now()
     const savedCanonical = resolveCanonicalJobStage(savedJob)
     if (savedCanonical === 'Done') {
       setClaimedMap(recordJobClaimedTimestamp(savedJob.id))
@@ -376,7 +403,6 @@ export default function ProductionView() {
       soundEffects.success()
       toast.success(`Job Ticket "${savedJob.job_number}" created and queued.`)
     }
-    loadData()
   }
 
   // Archive a completed ticket early (or wait 5 min auto-archive)
@@ -386,88 +412,98 @@ export default function ProductionView() {
     toast.success(`${job.job_number} moved to Completed Archive.`)
   }
 
-  // Update job order stage directly (buttons, dropdown, modal, drag-and-drop, or rider dispatch)
+  // Update job order stage directly (instant optimistic move + serialized per-ticket queue to stop glitches/races)
   const handleUpdateStage = async (
     jobId: string,
     nextStage: JobStageStatus,
     dispatchUpdate?: TransitDispatchUpdate
   ) => {
-    const targetJob = jobs.find((j) => j.id === jobId)
+    const targetJob = jobsRef.current.find((j) => j.id === jobId)
     if (!targetJob) return
     const currentCanonical = resolveCanonicalJobStage(targetJob)
     if (currentCanonical === nextStage && !dispatchUpdate) return
 
-    try {
-      setIsUpdatingTransit(true)
-      const isTransit = nextStage === 'Out_For_Delivery'
-      const nextNotes = withTransitMarker(targetJob.notes, isTransit)
-      const nextDbStage: JobStageStatus = isTransit ? 'Ready' : nextStage
+    lastLocalMutationRef.current = Date.now()
+    if (dispatchUpdate) setIsUpdatingTransit(true)
 
-      if (nextStage === 'Done' || nextStage === 'Completed') {
-        setClaimedMap(recordJobClaimedTimestamp(jobId))
-      } else {
-        setClaimedMap(clearJobClaimedTimestamp(jobId))
-      }
+    const isTransit = nextStage === 'Out_For_Delivery'
+    const nextNotes = withTransitMarker(targetJob.notes, isTransit)
+    const nextDbStage: JobStageStatus = isTransit ? 'Ready' : nextStage
 
-      setJobs((prev) =>
-        prev.map((j) => {
-          if (j.id !== jobId) return j
-          const updatedSO = j.sales_orders
-            ? {
-                ...j.sales_orders,
-                dispatch_vehicle: dispatchUpdate?.dispatchVehicle || j.sales_orders.dispatch_vehicle,
-                courier_name:
-                  dispatchUpdate?.courierName !== undefined
-                    ? dispatchUpdate.courierName
-                    : j.sales_orders.courier_name,
-                tracking_number:
-                  dispatchUpdate?.trackingNumber !== undefined
-                    ? dispatchUpdate.trackingNumber
-                    : j.sales_orders.tracking_number,
-                fulfillment_status:
-                  nextStage === 'Out_For_Delivery'
-                    ? ('out_for_delivery' as const)
-                    : nextStage === 'Done'
-                    ? isJobDeliveryOrder(j)
-                      ? ('delivered' as const)
-                      : ('handed_over' as const)
-                    : j.sales_orders.fulfillment_status,
-              }
-            : j.sales_orders
-
-          return {
-            ...j,
-            stage_status: nextDbStage,
-            notes: nextNotes,
-            dispatch_vehicle: dispatchUpdate?.dispatchVehicle || j.dispatch_vehicle,
-            sales_orders: updatedSO,
-          }
-        })
-      )
-
-      if (selectedJob && selectedJob.id === jobId) {
-        setSelectedJob((prev) =>
-          prev ? { ...prev, stage_status: nextDbStage, notes: nextNotes } : null
-        )
-      }
-
-      await persistJobAndOrderStage({ job: targetJob, nextStage, dispatchUpdate })
-
-      if (nextStage === 'Done') {
-        toast.success(
-          `${targetJob.job_number} marked Claimed · Auto-archives in 5 minutes.`
-        )
-      } else {
-        toast.success(`Moved ${targetJob.job_number} to ${getStageLabel(nextStage)}.`)
-      }
-      soundEffects.success()
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update stage'
-      toast.error(`Error updating stage: ${msg}`)
-      loadData()
-    } finally {
-      setIsUpdatingTransit(false)
+    if (nextStage === 'Done' || nextStage === 'Completed') {
+      setClaimedMap(recordJobClaimedTimestamp(jobId))
+    } else {
+      setClaimedMap(clearJobClaimedTimestamp(jobId))
     }
+
+    const updatedJobSnapshot: JobOrder = {
+      ...targetJob,
+      stage_status: nextDbStage,
+      notes: nextNotes,
+      dispatch_vehicle: dispatchUpdate?.dispatchVehicle || targetJob.dispatch_vehicle,
+      sales_orders: targetJob.sales_orders
+        ? {
+            ...targetJob.sales_orders,
+            dispatch_vehicle: dispatchUpdate?.dispatchVehicle || targetJob.sales_orders.dispatch_vehicle,
+            courier_name:
+              dispatchUpdate?.courierName !== undefined
+                ? dispatchUpdate.courierName
+                : targetJob.sales_orders.courier_name,
+            tracking_number:
+              dispatchUpdate?.trackingNumber !== undefined
+                ? dispatchUpdate.trackingNumber
+                : targetJob.sales_orders.tracking_number,
+            fulfillment_status:
+              nextStage === 'Out_For_Delivery'
+                ? ('out_for_delivery' as const)
+                : nextStage === 'Done'
+                ? isJobDeliveryOrder(targetJob)
+                  ? ('delivered' as const)
+                  : ('handed_over' as const)
+                : targetJob.sales_orders.fulfillment_status,
+          }
+        : targetJob.sales_orders,
+    }
+
+    jobsRef.current = jobsRef.current.map((j) => (j.id === jobId ? updatedJobSnapshot : j))
+    setJobs((prev) => prev.map((j) => (j.id === jobId ? updatedJobSnapshot : j)))
+
+    if (selectedJob && selectedJob.id === jobId) {
+      setSelectedJob((prev) =>
+        prev ? { ...prev, stage_status: nextDbStage, notes: nextNotes } : null
+      )
+    }
+
+    soundEffects.success()
+    if (nextStage === 'Done') {
+      toast.success(
+        `${targetJob.job_number} marked Claimed · Auto-archives in 5 minutes.`
+      )
+    } else {
+      toast.success(`Moved ${targetJob.job_number} to ${getStageLabel(nextStage)}.`)
+    }
+
+    const prevTask = jobSaveQueueRef.current.get(jobId) || Promise.resolve()
+    const nextTask = prevTask
+      .catch(() => {})
+      .then(async () => {
+        lastLocalMutationRef.current = Date.now()
+        await persistJobAndOrderStage({ job: targetJob, nextStage, dispatchUpdate })
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : 'Failed to update stage'
+        toast.error(`Error updating stage: ${msg}`)
+        refreshJobsSilently()
+      })
+      .finally(() => {
+        if (jobSaveQueueRef.current.get(jobId) === nextTask) {
+          jobSaveQueueRef.current.delete(jobId)
+        }
+        if (dispatchUpdate) setIsUpdatingTransit(false)
+      })
+
+    jobSaveQueueRef.current.set(jobId, nextTask)
+    await nextTask
   }
 
   // Update direct POS/Sales delivery order transit status (even without a JO ticket)
@@ -495,7 +531,7 @@ export default function ProductionView() {
       soundEffects.success()
       toast.success(`Order ${order.order_number} dispatched — Out for Delivery!`)
       setTransitTarget(null)
-      await loadData()
+      await loadData(true)
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to update transit status')
     } finally {
@@ -520,7 +556,7 @@ export default function ProductionView() {
       soundEffects.success()
       toast.success(`Order ${order.order_number} marked as Delivered!`)
       setTransitTarget(null)
-      await loadData()
+      await loadData(true)
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to complete delivery')
     } finally {
@@ -547,6 +583,7 @@ export default function ProductionView() {
     if (!confirmed) return
 
     try {
+      lastLocalMutationRef.current = Date.now()
       const stamp = new Date().toLocaleDateString('en-PH')
       const voidNote = `${job.notes ? `${job.notes}\n` : ''}[VOIDED ${stamp}] Cancelled from shop floor`
       setJobs((prev) =>
@@ -577,7 +614,7 @@ export default function ProductionView() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to void ticket'
       toast.error(`Unable to void ticket: ${msg}`)
-      loadData()
+      refreshJobsSilently()
     }
   }
 
@@ -590,6 +627,7 @@ export default function ProductionView() {
   const handleAuthorizedDelete = async ({ authorizedBy, role }: { authorizedBy: string; role: string; reason: string }) => {
     if (!pendingDeleteJob) return
     try {
+      lastLocalMutationRef.current = Date.now()
       const supabase = createClient()
       const { error } = await supabase
         .from('job_orders')
@@ -992,7 +1030,7 @@ export default function ProductionView() {
           }
         }}
         className={cn(
-          'flex flex-col rounded-2xl border p-3.5 min-h-[250px] shadow-2xs transition-all',
+          'flex flex-col rounded-2xl border p-3.5 min-h-[250px] shadow-2xs transition-shadow duration-150',
           col.color,
           col.topBand,
           isDropTarget && 'ring-2 ring-indigo-500 bg-indigo-50/70 border-indigo-400',
@@ -1073,7 +1111,7 @@ export default function ProductionView() {
                   setDragOverStage(null)
                 }}
                 className={cn(
-                  'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
+                  'rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:shadow-md transition-shadow duration-150 flex flex-col gap-2.5 cursor-grab active:cursor-grabbing',
                   leftAccent,
                   isDragging && 'opacity-50 scale-98 ring-2 ring-indigo-300'
                 )}
@@ -1217,8 +1255,9 @@ export default function ProductionView() {
                       {progressSteps.map((sVal, idx) => (
                         <span
                           key={sVal}
+                          title={getStageLabel(sVal)}
                           className={cn(
-                            'h-1.5 flex-1 rounded-full transition-colors',
+                            'h-1.5 flex-1 rounded-full transition-colors duration-100',
                             idx <= (currentStageIdx >= 0 ? currentStageIdx : 0)
                               ? col.dotColor
                               : 'bg-slate-200'

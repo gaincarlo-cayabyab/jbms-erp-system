@@ -415,7 +415,7 @@ const DepartmentTile = memo(function DepartmentTile({
               selected ? theme.badgeClass : 'bg-slate-100 text-slate-500'
             )}
           >
-            {stageCount}s
+            {stageCount + 3} bars
           </span>
         </div>
         <p className="mt-0.5 text-[11px] text-slate-500 truncate">{specialty}</p>
@@ -612,8 +612,14 @@ function JobOrderModalInner({
   const handleAreaSelect = (nextArea: string) => {
     setProductionArea(nextArea)
     setCustomAreaInput('')
+    setHasCustomRoute(false)
+    setMiddleRoute(getDefaultMiddleRouteForArea(nextArea))
+  }
+
+  const handleCustomAreaChange = (val: string) => {
+    setCustomAreaInput(val)
     if (!hasCustomRoute) {
-      setMiddleRoute(getDefaultMiddleRouteForArea(nextArea))
+      setMiddleRoute(getDefaultMiddleRouteForArea(val.trim() || productionArea))
     }
   }
 
@@ -1127,7 +1133,7 @@ function JobOrderModalInner({
                   <input
                     type="text"
                     value={customAreaInput}
-                    onChange={(e) => setCustomAreaInput(e.target.value)}
+                    onChange={(e) => handleCustomAreaChange(e.target.value)}
                     placeholder="Optional override (e.g. UV DTF, Tarpaulin Welding, Offset Forms)"
                     className="flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none"
                   />

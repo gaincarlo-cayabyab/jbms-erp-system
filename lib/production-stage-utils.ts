@@ -37,7 +37,7 @@ export const PRINT_WORKSTATIONS: PrintWorkstationDef[] = [
     id: 'DTF & Heat Press',
     short: 'DTF & Heat Press',
     specialty: 'Custom Tees · Totes · Hoodies',
-    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+    defaultRoute: ['Printing', 'Finishing', 'Quality_Check'],
   },
   {
     id: 'Embroidery & Uniforms',
@@ -55,13 +55,13 @@ export const PRINT_WORKSTATIONS: PrintWorkstationDef[] = [
     id: 'Large Format Printing',
     short: 'Large Format',
     specialty: 'Tarpaulin · Panaflex · Canvas',
-    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+    defaultRoute: ['Pre_Press', 'Printing', 'Quality_Check'],
   },
   {
     id: 'Sticker & Decal Cutting',
     short: 'Sticker & Decal',
     specialty: 'Die-Cut Vinyl · Labels · Sintra',
-    defaultRoute: ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+    defaultRoute: ['Printing', 'Finishing', 'Quality_Check'],
   },
   {
     id: 'Digital Press',
@@ -91,13 +91,13 @@ export const PRINT_WORKSTATIONS: PrintWorkstationDef[] = [
     id: 'Laser & CNC Routing',
     short: 'Laser & CNC',
     specialty: 'Acrylic Awards · Wood · Stamps',
-    defaultRoute: ['Pre_Press', 'Finishing', 'Quality_Check'],
+    defaultRoute: ['Finishing', 'Quality_Check'],
   },
   {
     id: 'Finishing & Lamination',
     short: 'Finishing Only',
     specialty: 'Sewing · Binding · Lamination',
-    defaultRoute: ['Finishing', 'Quality_Check'],
+    defaultRoute: ['Finishing'],
   },
 ]
 
@@ -107,7 +107,54 @@ export const WORKSTATION_DEFAULT_ROUTES: Record<string, JobStageStatus[]> = Obje
 
 export function getDefaultMiddleRouteForArea(area?: string | null): JobStageStatus[] {
   if (!area) return WORKSTATION_DEFAULT_ROUTES['Sublimation & Apparel']
-  return WORKSTATION_DEFAULT_ROUTES[area] || WORKSTATION_DEFAULT_ROUTES['Sublimation & Apparel']
+  if (WORKSTATION_DEFAULT_ROUTES[area]) return WORKSTATION_DEFAULT_ROUTES[area]
+
+  const lower = area.toLowerCase()
+  if (
+    lower.includes('mug') ||
+    lower.includes('tumbler') ||
+    lower.includes('merch') ||
+    lower.includes('uv') ||
+    lower.includes('pvc') ||
+    lower.includes('doc') ||
+    lower.includes('digital') ||
+    lower.includes('card') ||
+    lower.includes('flyer')
+  ) {
+    return ['Printing', 'Quality_Check']
+  }
+  if (
+    lower.includes('laser') ||
+    lower.includes('cnc') ||
+    lower.includes('engrav') ||
+    lower.includes('lamina') ||
+    lower.includes('bind') ||
+    lower.includes('sew')
+  ) {
+    return ['Finishing', 'Quality_Check']
+  }
+  if (
+    lower.includes('embroid') ||
+    lower.includes('sign') ||
+    lower.includes('acrylic') ||
+    lower.includes('led')
+  ) {
+    return ['Pre_Press', 'Finishing', 'Quality_Check']
+  }
+  if (
+    lower.includes('tarp') ||
+    lower.includes('large') ||
+    lower.includes('banner') ||
+    lower.includes('panaflex') ||
+    lower.includes('silk') ||
+    lower.includes('screen')
+  ) {
+    return ['Pre_Press', 'Printing', 'Quality_Check']
+  }
+  if (lower.includes('dtf') || lower.includes('heat') || lower.includes('sticker') || lower.includes('decal') || lower.includes('vinyl')) {
+    return ['Printing', 'Finishing', 'Quality_Check']
+  }
+  return ['Printing', 'Quality_Check']
 }
 
 export function stripSystemMarkers(notes?: string | null): string {
