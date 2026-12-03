@@ -17,6 +17,7 @@ import {
   Tooltip,
   Legend,
   ReferenceLine,
+  LabelList,
 } from 'recharts'
 import {
   TrendingUp,
@@ -286,6 +287,10 @@ export default function CashflowChartsSuite({
                 <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full">
                   Store Surplus = Revenue - Operating Costs (not distorted by Bank Deposits or Owner Draws)
                 </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-700">
+                  <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-indigo-300 bg-indigo-500/10" />
+                  Base Cushion = Remaining Cash Floor
+                </span>
                 <span>
                   BDO Deposited: <strong>{PHP_DEC(kpis.bankDepositsOut)}</strong> · Bank Withdrawn:{' '}
                   <strong>{PHP_DEC(kpis.bankWithdrawalsIn)}</strong> · Owner Draws:{' '}
@@ -296,16 +301,36 @@ export default function CashflowChartsSuite({
           >
             <div className="h-[290px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={waterfallData} margin={{ top: 14, right: 16, left: 6, bottom: 12 }}>
+                <BarChart data={waterfallData} margin={{ top: 26, right: 16, left: 6, bottom: 12 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }} interval={0} angle={-12} textAnchor="end" height={46} />
+                  <ReferenceLine y={0} stroke="#CBD5E1" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }} interval={0} angle={-12} textAnchor="end" height={48} />
                   <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
                   <Tooltip content={<WaterfallTooltip />} />
-                  <Bar dataKey="offset" stackId="wf" fill="transparent" isAnimationActive={false} />
-                  <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 0, 0]}>
+                  <Bar dataKey="offset" stackId="wf" radius={[4, 4, 0, 0]} isAnimationActive={false}>
                     {waterfallData.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.fill} />
+                      <Cell
+                        key={`wf-base-${idx}`}
+                        fill={!entry.isSummary && entry.offset > 0 ? 'rgba(99, 102, 241, 0.08)' : 'transparent'}
+                        stroke={!entry.isSummary && entry.offset > 0 ? '#C7D2FE' : 'none'}
+                        strokeDasharray={!entry.isSummary && entry.offset > 0 ? '3 3' : undefined}
+                      />
                     ))}
+                  </Bar>
+                  <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 6, 6]} minPointSize={5}>
+                    {waterfallData.map((entry, idx) => (
+                      <Cell key={`wf-step-${idx}`} fill={entry.stepColor} />
+                    ))}
+                    <LabelList
+                      dataKey="amount"
+                      position="top"
+                      formatter={(v: unknown) => {
+                        const num = Number(v) || 0
+                        if (Math.abs(num) < 100) return ''
+                        return shortPeso(Math.round(num))
+                      }}
+                      style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                    />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -375,7 +400,7 @@ export default function CashflowChartsSuite({
             icon={PieIcon}
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 h-full items-center">
-              <div className="h-[230px] w-full">
+              <div className="relative h-[230px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -393,6 +418,12 @@ export default function CashflowChartsSuite({
                     <Tooltip content={<PesoTooltip />} />
                   </PieChart>
                 </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Expenses</span>
+                  <span className="text-sm font-black text-slate-900 tabular-nums">
+                    {shortPeso(Math.round(expenseBreakdown.reduce((s, e) => s + e.amount, 0)))}
+                  </span>
+                </div>
               </div>
               <div className="space-y-2 max-h-[245px] overflow-y-auto pr-1">
                 {expenseBreakdown.length === 0 ? (
@@ -433,15 +464,27 @@ export default function CashflowChartsSuite({
           >
             <div className="h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={salesMixData} layout="vertical" margin={{ top: 6, right: 20, left: 20, bottom: 6 }}>
+                <BarChart data={salesMixData} layout="vertical" margin={{ top: 6, right: 88, left: 10, bottom: 6 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                   <XAxis type="number" tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <YAxis type="category" dataKey="name" width={130} tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }} />
+                  <YAxis type="category" dataKey="name" width={132} tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }} />
                   <Tooltip content={<PesoTooltip />} />
-                  <Bar dataKey="amount" name="Sales Volume" radius={[0, 6, 6, 0]}>
+                  <Bar
+                    dataKey="amount"
+                    name="Sales Volume"
+                    barSize={18}
+                    radius={[0, 6, 6, 0]}
+                    background={{ fill: '#F8FAFC', radius: 6 }}
+                  >
                     {salesMixData.map((entry, idx) => (
                       <Cell key={idx} fill={entry.fill} />
                     ))}
+                    <LabelList
+                      dataKey="amount"
+                      position="right"
+                      formatter={(v: unknown) => shortPeso(Math.round(Number(v) || 0))}
+                      style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                    />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -482,12 +525,18 @@ export default function CashflowChartsSuite({
                 <p className="text-[10px] font-bold uppercase text-slate-400 mb-1">By Day of Week</p>
                 <div className="h-[230px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={weekdayData} margin={{ top: 5, right: 8, left: -12, bottom: 0 }}>
+                    <BarChart data={weekdayData} margin={{ top: 18, right: 8, left: -12, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                       <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#475569', fontWeight: 600 }} />
                       <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} />
                       <Tooltip content={<PesoTooltip />} />
-                      <Bar dataKey="amount" name="Weekday Sales" fill="#0D9488" radius={[5, 5, 0, 0]} />
+                      <Bar
+                        dataKey="amount"
+                        name="Weekday Sales"
+                        fill="#0D9488"
+                        radius={[5, 5, 0, 0]}
+                        background={{ fill: '#F8FAFC', radius: 5 }}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -530,15 +579,30 @@ export default function CashflowChartsSuite({
           >
             <div className="h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={arAgingData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
+                <BarChart data={arAgingData} margin={{ top: 24, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }} />
                   <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
                   <Tooltip content={<PesoTooltip />} />
-                  <Bar dataKey="amount" name="Balance Due" radius={[6, 6, 0, 0]}>
+                  <Bar
+                    dataKey="amount"
+                    name="Balance Due"
+                    barSize={38}
+                    radius={[6, 6, 0, 0]}
+                    background={{ fill: '#F8FAFC', radius: 6 }}
+                  >
                     {arAgingData.map((entry, idx) => (
                       <Cell key={idx} fill={entry.fill} />
                     ))}
+                    <LabelList
+                      dataKey="amount"
+                      position="top"
+                      formatter={(v: unknown) => {
+                        const amt = Number(v) || 0
+                        return amt > 0 ? shortPeso(Math.round(amt)) : ''
+                      }}
+                      style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                    />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -581,7 +645,7 @@ export default function CashflowChartsSuite({
             icon={CreditCard}
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 h-[260px] items-center">
-              <div className="h-[220px] w-full">
+              <div className="relative h-[220px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -599,6 +663,12 @@ export default function CashflowChartsSuite({
                     <Tooltip content={<PesoTooltip />} />
                   </PieChart>
                 </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Collected</span>
+                  <span className="text-sm font-black text-slate-900 tabular-nums">
+                    {shortPeso(Math.round(paymentChannelData.reduce((s, c) => s + c.amount, 0)))}
+                  </span>
+                </div>
               </div>
               <div className="space-y-2.5 pr-2">
                 {paymentChannelData.length === 0 ? (

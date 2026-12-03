@@ -260,6 +260,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
   const [trendMetric, setTrendMetric] = useState<TimelineMetric>('cashflow')
   const [compareTimelineStyle, setCompareTimelineStyle] = useState<'bars' | 'lines'>('bars')
   const [waterfallMode, setWaterfallMode] = useState<WaterfallMode>('compare')
+  const [waterfallGrounded, setWaterfallGrounded] = useState(true)
   const [zReadMode, setZReadMode] = useState<ZReadMode>('closing')
   const [groupFilter, setGroupFilter] = useState<ChartCategoryGroup>('all')
 
@@ -396,6 +397,8 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                 <p className="text-xs text-slate-500 mt-0.5">
                   {effectiveWfMode === 'compare' && compare
                     ? `Step-by-step cash bridge: [A] ${primary.shortLabel} vs [B] ${compare.shortLabel}`
+                    : waterfallGrounded
+                    ? 'Grounded bridge from Sales → Store Costs → Profit → Draws & Retained Cash'
                     : 'Floating step-down from Sales → Store Costs → Profit → Draws & Retained Cash'}
                 </p>
               </div>
@@ -439,27 +442,55 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                 valB={compare.netProfit}
               />
             ) : (
-              <div className="mb-2 flex flex-wrap items-center gap-3 text-[10px] font-bold text-slate-600">
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
-                  Income (+)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
-                  Store Costs (−)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
-                  Store Profit (=)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-violet-500" />
-                  BDO &amp; Draws (−)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-sky-600" />
-                  Retained Net (=)
-                </span>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-slate-600">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+                    Income (+)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
+                    Store Costs (−)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
+                    Store Profit (=)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-violet-500" />
+                    BDO &amp; Draws (−)
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-sky-600" />
+                    Retained Net (=)
+                  </span>
+                  {waterfallGrounded && (
+                    <span className="inline-flex items-center gap-1 text-indigo-700">
+                      <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-indigo-300 bg-indigo-500/10" />
+                      Base Cushion
+                    </span>
+                  )}
+                </div>
+                <div className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setWaterfallGrounded(true)}
+                    className={`rounded px-1.5 py-0.5 transition ${
+                      waterfallGrounded ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Grounded
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWaterfallGrounded(false)}
+                    className={`rounded px-1.5 py-0.5 transition ${
+                      !waterfallGrounded ? 'bg-white text-slate-800 shadow-2xs' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Classic
+                  </button>
+                </div>
               </div>
             )}
 
@@ -495,7 +526,19 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                     />
                     <YAxis tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} width={58} />
                     <Tooltip content={<WaterfallTooltip />} />
-                    <Bar dataKey="offset" stackId="wf" fill="rgba(0,0,0,0)" isAnimationActive={false} />
+                    <Bar dataKey="offset" stackId="wf" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                      {activeWaterfallSteps.map((entry, idx) => {
+                        const showCushion = waterfallGrounded && !entry.isSummary && entry.offset > 0
+                        return (
+                          <Cell
+                            key={`wf-base-${idx}`}
+                            fill={showCushion ? 'rgba(99, 102, 241, 0.09)' : 'rgba(0,0,0,0)'}
+                            stroke={showCushion ? '#C7D2FE' : 'none'}
+                            strokeDasharray={showCushion ? '3 3' : undefined}
+                          />
+                        )
+                      })}
+                    </Bar>
                     <Bar dataKey="barSize" stackId="wf" radius={[6, 6, 6, 6]} minPointSize={5}>
                       {activeWaterfallSteps.map((entry, idx) => (
                         <Cell key={idx} fill={entry.stepColor} />
@@ -555,6 +598,10 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                       <stop offset="5%" stopColor={PERIOD_A_COLOR} stopOpacity={0.28} />
                       <stop offset="95%" stopColor={PERIOD_A_COLOR} stopOpacity={0.02} />
                     </linearGradient>
+                    <linearGradient id="cumCompareGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={PERIOD_B_COLOR} stopOpacity={0.18} />
+                      <stop offset="95%" stopColor={PERIOD_B_COLOR} stopOpacity={0.02} />
+                    </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="slotLabel" tick={{ fontSize: 10, fill: '#64748B' }} />
@@ -577,7 +624,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                       stroke={PERIOD_B_STROKE}
                       strokeWidth={2.6}
                       strokeDasharray="6 3"
-                      fill="transparent"
+                      fill="url(#cumCompareGrad)"
                       activeDot={{ r: 5, fill: PERIOD_B_COLOR, stroke: '#fff', strokeWidth: 2 }}
                     />
                   )}
@@ -1109,14 +1156,14 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="h-44">
+                  <div className="relative h-44">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
                           data={primary.paymentChannels}
                           dataKey="amount"
                           nameKey="channel"
-                          innerRadius={44}
+                          innerRadius={46}
                           outerRadius={68}
                           paddingAngle={3}
                         >
@@ -1127,6 +1174,12 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                         <Tooltip content={<ReportTooltip />} />
                       </PieChart>
                     </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Collected</span>
+                      <span className="text-sm font-black text-slate-900 tabular-nums">
+                        {shortPeso(Math.round(primary.paymentChannels.reduce((s, c) => s + c.amount, 0)))}
+                      </span>
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {primary.paymentChannels.map((c) => (
@@ -1183,7 +1236,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                       [B] {compare.shortLabel}
                     </span>
                   </div>
-                  {salesMixComparison.slice(0, 5).map((m) => (
+                  {salesMixComparison.map((m) => (
                     <div key={m.category} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs gap-2">
                         <span className="font-bold text-slate-800 truncate">{m.category}</span>
@@ -1222,14 +1275,14 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="h-44">
+                  <div className="relative h-44">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
                           data={primary.salesMix}
                           dataKey="amount"
                           nameKey="category"
-                          innerRadius={44}
+                          innerRadius={46}
                           outerRadius={68}
                           paddingAngle={3}
                         >
@@ -1240,9 +1293,15 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                         <Tooltip content={<ReportTooltip />} />
                       </PieChart>
                     </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Sales Mix</span>
+                      <span className="text-sm font-black text-slate-900 tabular-nums">
+                        {shortPeso(Math.round(primary.salesMix.reduce((s, m) => s + m.amount, 0)))}
+                      </span>
+                    </div>
                   </div>
                   <div className="space-y-2">
-                    {primary.salesMix.slice(0, 5).map((m) => (
+                    {primary.salesMix.map((m) => (
                       <div key={m.category} className="space-y-1">
                         <div className="flex items-center justify-between text-xs">
                           <span className="flex items-center gap-2 font-semibold text-slate-700 truncate pr-2">
@@ -1406,12 +1465,29 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
             ) : (
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={top8Items} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
+                  <BarChart data={top8Items} layout="vertical" margin={{ top: 4, right: 76, left: 10, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                     <XAxis type="number" tickFormatter={shortPeso} tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis type="category" dataKey="name" width={175} tick={{ fontSize: 11, fill: '#334155' }} />
+                    <YAxis type="category" dataKey="name" width={175} tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }} />
                     <Tooltip content={<ReportTooltip />} />
-                    <Bar dataKey="revenue" name="Revenue" fill={PERIOD_A_COLOR} radius={[0, 6, 6, 0]} />
+                    <Bar
+                      dataKey="revenue"
+                      name="Revenue"
+                      fill={PERIOD_A_COLOR}
+                      barSize={18}
+                      radius={[0, 6, 6, 0]}
+                      background={{ fill: '#F8FAFC', radius: 6 }}
+                    >
+                      <LabelList
+                        dataKey="revenue"
+                        position="right"
+                        formatter={(v: unknown) => {
+                          const amt = Number(v) || 0
+                          return amt > 0 ? shortPeso(Math.round(amt)) : ''
+                        }}
+                        style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                      />
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1469,7 +1545,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                       <BarChart
                         data={topCategories}
                         layout="vertical"
-                        margin={{ top: 4, right: compare ? 56 : 86, left: 6, bottom: 4 }}
+                        margin={{ top: 4, right: compare ? 74 : 104, left: 6, bottom: 4 }}
                         barGap={4}
                         barCategoryGap="24%"
                       >
@@ -1483,6 +1559,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                           fill={COST_A_COLOR}
                           radius={[0, 6, 6, 0]}
                           barSize={compare ? 10 : 18}
+                          background={{ fill: '#F8FAFC', radius: 6 }}
                         >
                           {!compare &&
                             topCategories.map((entry, idx) => (
@@ -1566,12 +1643,18 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
 
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={cashPosition.arAgingBuckets} margin={{ top: 18, right: 8, left: 0, bottom: 16 }}>
+                  <BarChart data={cashPosition.arAgingBuckets} margin={{ top: 26, right: 8, left: 0, bottom: 16 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis dataKey="bucket" tick={{ fontSize: 10.5, fill: '#475569' }} interval={0} />
                     <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={52} />
                     <Tooltip content={<ReportTooltip />} />
-                    <Bar dataKey="amount" name="Unpaid AR" radius={[6, 6, 0, 0]} barSize={38}>
+                    <Bar
+                      dataKey="amount"
+                      name="Unpaid AR"
+                      radius={[6, 6, 0, 0]}
+                      barSize={38}
+                      background={{ fill: '#F8FAFC', radius: 6 }}
+                    >
                       {cashPosition.arAgingBuckets.map((entry, idx) => (
                         <Cell key={idx} fill={entry.fill} />
                       ))}
@@ -1672,7 +1755,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   {zReadMode === 'closing' ? (
-                    <BarChart data={zReadSeries} margin={{ top: 10, right: 12, left: 0, bottom: 8 }} barGap={3}>
+                    <BarChart data={zReadSeries} margin={{ top: 26, right: 12, left: 0, bottom: 8 }} barGap={3}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                       <XAxis dataKey="slotLabel" tick={{ fontSize: 10, fill: '#475569' }} />
                       <YAxis tickFormatter={shortPeso} tick={{ fontSize: 10, fill: '#64748B' }} width={56} />
@@ -1683,7 +1766,20 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                         fill={PERIOD_A_COLOR}
                         radius={[5, 5, 0, 0]}
                         barSize={compare ? 10 : 18}
-                      />
+                        background={!compare ? { fill: '#F8FAFC', radius: 5 } : undefined}
+                      >
+                        {!compare && zReadSeries.length <= 14 && (
+                          <LabelList
+                            dataKey="aClosing"
+                            position="top"
+                            formatter={(v: unknown) => {
+                              const amt = Number(v) || 0
+                              return amt > 0 ? shortPeso(Math.round(amt)) : ''
+                            }}
+                            style={{ fontSize: 9.5, fontWeight: 700, fill: '#334155' }}
+                          />
+                        )}
+                      </Bar>
                       {compare && (
                         <Bar
                           dataKey="bClosing"
@@ -1695,7 +1791,7 @@ export default function BusinessReportsCharts({ report }: { report: BusinessRepo
                       )}
                     </BarChart>
                   ) : (
-                    <BarChart data={zReadSeries} margin={{ top: 10, right: 12, left: 0, bottom: 8 }} barGap={3}>
+                    <BarChart data={zReadSeries} margin={{ top: 18, right: 12, left: 0, bottom: 8 }} barGap={3}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                       <XAxis dataKey="slotLabel" tick={{ fontSize: 10, fill: '#475569' }} />
                       <YAxis

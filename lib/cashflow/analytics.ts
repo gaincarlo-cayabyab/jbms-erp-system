@@ -42,7 +42,7 @@ export interface MonthlyCashflowAnalytics {
     displayValue: number
     offset: number
     barSize: number
-    fill: string
+    stepColor: string
     isSummary?: boolean
   }>
   dailySeries: Array<{
@@ -521,21 +521,21 @@ export function buildMonthlyCashflowAnalytics(params: {
     trueOperatingOutflows - payrollGroup - sewerVendorGroup - shippingTransportGroup
   )
 
-  const waterfallRaw: Array<{ name: string; delta: number; isSummary?: boolean; fill: string }> = [
-    { name: 'Opening', delta: openingCash, isSummary: true, fill: '#64748B' },
-    { name: '+ POS Sales', delta: posCashRevenue + extraOrderRev, fill: '#10B981' },
+  const waterfallRaw: Array<{ name: string; delta: number; isSummary?: boolean; stepColor: string }> = [
+    { name: 'Opening', delta: openingCash, isSummary: true, stepColor: '#64748B' },
+    { name: '+ POS Sales', delta: posCashRevenue + extraOrderRev, stepColor: '#10B981' },
     ...(arCollections + otherOperatingIn > 0
-      ? [{ name: '+ AR / Other In', delta: arCollections + otherOperatingIn, fill: '#14B8A6' }]
+      ? [{ name: '+ AR / Other In', delta: arCollections + otherOperatingIn, stepColor: '#14B8A6' }]
       : []),
-    { name: '- Payroll & Inc.', delta: -payrollGroup, fill: '#F43F5E' },
-    ...(sewerVendorGroup > 0 ? [{ name: '- Sewers / PO', delta: -sewerVendorGroup, fill: '#F97316' }] : []),
-    ...(shippingTransportGroup > 0 ? [{ name: '- Shipping / SF', delta: -shippingTransportGroup, fill: '#F59E0B' }] : []),
-    ...(suppliesOpsGroup > 0 ? [{ name: '- Supplies / Ops', delta: -suppliesOpsGroup, fill: '#EC4899' }] : []),
-    { name: '= Store Surplus', delta: 0, isSummary: true, fill: '#4F46E5' },
-    ...(bankNetOut !== 0 ? [{ name: bankNetOut > 0 ? '- Net to BDO' : '+ From BDO', delta: -bankNetOut, fill: '#3B82F6' }] : []),
-    ...(ownerDraws > 0 ? [{ name: '- Owner Draws', delta: -ownerDraws, fill: '#8B5CF6' }] : []),
-    ...(reversalsVarianceNet !== 0 ? [{ name: 'Sync / Var', delta: reversalsVarianceNet, fill: '#94A3B8' }] : []),
-    { name: 'Closing Cash', delta: 0, isSummary: true, fill: '#0F172A' },
+    { name: '- Payroll & Inc.', delta: -payrollGroup, stepColor: '#F43F5E' },
+    ...(sewerVendorGroup > 0 ? [{ name: '- Sewers / PO', delta: -sewerVendorGroup, stepColor: '#F97316' }] : []),
+    ...(shippingTransportGroup > 0 ? [{ name: '- Shipping / SF', delta: -shippingTransportGroup, stepColor: '#F59E0B' }] : []),
+    ...(suppliesOpsGroup > 0 ? [{ name: '- Supplies / Ops', delta: -suppliesOpsGroup, stepColor: '#EC4899' }] : []),
+    { name: '= Store Surplus', delta: 0, isSummary: true, stepColor: '#4F46E5' },
+    ...(bankNetOut !== 0 ? [{ name: bankNetOut > 0 ? '- Net to BDO' : '+ From BDO', delta: -bankNetOut, stepColor: '#3B82F6' }] : []),
+    ...(ownerDraws > 0 ? [{ name: '- Owner Draws', delta: -ownerDraws, stepColor: '#8B5CF6' }] : []),
+    ...(reversalsVarianceNet !== 0 ? [{ name: 'Sync / Var', delta: reversalsVarianceNet, stepColor: '#94A3B8' }] : []),
+    { name: 'Closing Cash', delta: 0, isSummary: true, stepColor: '#0284C7' },
   ]
 
   let wfCursor = 0
@@ -543,22 +543,30 @@ export function buildMonthlyCashflowAnalytics(params: {
     if (step.isSummary) {
       if (i === 0) {
         wfCursor = step.delta
-        return { name: step.name, amount: step.delta, displayValue: step.delta, offset: 0, barSize: Math.max(0, step.delta), fill: step.fill, isSummary: true }
+        return {
+          name: step.name,
+          amount: step.delta,
+          displayValue: step.delta,
+          offset: step.delta >= 0 ? 0 : step.delta,
+          barSize: Math.abs(step.delta),
+          stepColor: step.stepColor,
+          isSummary: true,
+        }
       }
       return {
         name: step.name,
         amount: wfCursor,
         displayValue: wfCursor,
-        offset: 0,
-        barSize: Math.max(0, wfCursor),
-        fill: step.fill,
+        offset: wfCursor >= 0 ? 0 : wfCursor,
+        barSize: Math.abs(wfCursor),
+        stepColor: step.stepColor,
         isSummary: true,
       }
     }
     const prev = wfCursor
     const next = prev + step.delta
     wfCursor = next
-    const offset = Math.max(0, Math.min(prev, next))
+    const offset = Math.min(prev, next)
     const barSize = Math.abs(step.delta)
     return {
       name: step.name,
@@ -566,7 +574,7 @@ export function buildMonthlyCashflowAnalytics(params: {
       displayValue: next,
       offset,
       barSize,
-      fill: step.fill,
+      stepColor: step.stepColor,
       isSummary: false,
     }
   })
