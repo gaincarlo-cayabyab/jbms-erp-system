@@ -31,9 +31,11 @@ import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import DeliveryTransitTracker from '@/components/ui/delivery-transit-tracker'
 import {
   resolveCanonicalJobStage,
-  stripTransitMarker,
+  stripSystemMarkers,
   jobToDeliveryTransitData,
   isJobDeliveryOrder,
+  resolveJobCustomer,
+  getJobPipelineStages,
 } from '@/lib/production-stage-utils'
 
 interface Props {
@@ -74,13 +76,21 @@ export default function JobTicketModal({
 
   if (!isOpen || !job) return null
 
+  const resolvedCustomer = resolveJobCustomer(job)
   const customer = job.sales_orders?.customers
   const salesOrder = job.sales_orders
   const overdue = job.deadline ? new Date(job.deadline) < new Date(new Date().setHours(0, 0, 0, 0)) : false
-  const loyaltyInfo = customer ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type) : null
+  const loyaltyInfo =
+    resolvedCustomer.loyalty_tier || resolvedCustomer.customer_type
+      ? getLoyaltyBadge(
+          resolvedCustomer.loyalty_tier as any,
+          resolvedCustomer.customer_type as any
+        )
+      : null
   const canonicalStage = resolveCanonicalJobStage(job)
-  const cleanNotes = stripTransitMarker(job.notes)
+  const cleanNotes = stripSystemMarkers(job.notes)
   const isDelivery = isJobDeliveryOrder(job)
+  const pipelineStages = getJobPipelineStages(job)
   const showTransitBanner = canonicalStage === 'Out_For_Delivery' || isDelivery
 
   const handlePrint = () => {
@@ -175,6 +185,7 @@ export default function JobTicketModal({
               {MODAL_STAGES.map((st) => {
                 const isActive = canonicalStage === st.id
                 const isTransitSkippedForPickup = st.id === 'Out_For_Delivery' && !isDelivery
+                const isSkippedStage = !pipelineStages.includes(st.id)
                 return (
                   <button
                     key={st.id}
@@ -183,6 +194,8 @@ export default function JobTicketModal({
                     title={
                       isTransitSkippedForPickup
                         ? 'Pickup orders skip Stage 7 straight to Claimed (click to switch to Delivery)'
+                        : isSkippedStage
+                        ? `Skipped by default for ${job.production_area || 'this workstation'} (click to force stage)`
                         : undefined
                     }
                     className={cn(
@@ -191,8 +204,8 @@ export default function JobTicketModal({
                         ? st.id === 'Out_For_Delivery'
                           ? 'bg-[#D70F64] text-white border-[#D70F64] shadow-2xs'
                           : 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                        : isTransitSkippedForPickup
-                        ? 'bg-slate-50/70 text-slate-400 border-dashed border-slate-200 line-through hover:border-pink-300 hover:text-pink-600 hover:no-underline'
+                        : isSkippedStage
+                        ? 'bg-slate-50/70 text-slate-400 border-dashed border-slate-200 line-through hover:border-indigo-300 hover:text-indigo-600 hover:no-underline'
                         : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700'
                     )}
                   >
@@ -226,12 +239,12 @@ export default function JobTicketModal({
               <div>
                 <span className="text-slate-500 text-[11px] block">Customer / Account:</span>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                  {customer?.name || salesOrder?.recipient_name ? (
+                  {resolvedCustomer.name !== 'Walk-in Customer' ? (
                     <Link
-                      href={`/customers?search=${encodeURIComponent(customer?.name || salesOrder?.recipient_name || '')}`}
+                      href={`/customers?search=${encodeURIComponent(resolvedCustomer.name)}`}
                       className="font-bold text-indigo-700 hover:underline text-sm inline-flex items-center gap-1"
                     >
-                      <span>{customer?.name || salesOrder?.recipient_name}</span>
+                      <span>{resolvedCustomer.name}</span>
                       <ExternalLink className="h-3 w-3 shrink-0" />
                     </Link>
                   ) : (
@@ -248,9 +261,9 @@ export default function JobTicketModal({
                     </span>
                   )}
                 </div>
-                {(customer?.contact_number || salesOrder?.recipient_phone) && (
+                {resolvedCustomer.phone && (
                   <p className="font-mono text-slate-600 mt-0.5">
-                    📞 {customer?.contact_number || salesOrder?.recipient_phone}
+                    📞 {resolvedCustomer.phone}
                   </p>
                 )}
               </div>

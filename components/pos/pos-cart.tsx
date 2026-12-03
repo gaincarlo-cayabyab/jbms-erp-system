@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Trash2, Plus, Minus, Edit2, Tag, ShoppingCart, X, Percent, DollarSign, User } from 'lucide-react'
+import { Trash2, Plus, Minus, Edit2, Tag, ShoppingCart, X, Percent, User } from 'lucide-react'
+import { PesoIcon } from '@/components/ui/peso-icon'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useConfirm } from '@/components/ui/confirm-dialog'
@@ -136,7 +137,7 @@ export default function POSCart({
             <div className="flex gap-2 mb-3">
               {([
                 { type: 'percentage' as DiscountType, icon: Percent, label: 'Percentage' },
-                { type: 'fixed' as DiscountType, icon: DollarSign, label: 'Fixed ₱' },
+                { type: 'fixed' as DiscountType, icon: PesoIcon, label: 'Fixed ₱' },
                 { type: 'senior_pwd' as DiscountType, icon: User, label: 'Senior/PWD' },
               ]).map(({ type, icon: Icon, label }) => (
                 <button
@@ -416,7 +417,7 @@ export default function POSCart({
           <div className="flex gap-2 mb-3">
             {([
               { type: 'percentage' as DiscountType, icon: Percent, label: 'Percentage' },
-              { type: 'fixed' as DiscountType, icon: DollarSign, label: 'Fixed ₱' },
+              { type: 'fixed' as DiscountType, icon: PesoIcon, label: 'Fixed ₱' },
               { type: 'senior_pwd' as DiscountType, icon: User, label: 'Senior/PWD' },
             ]).map(({ type, icon: Icon, label }) => (
               <button

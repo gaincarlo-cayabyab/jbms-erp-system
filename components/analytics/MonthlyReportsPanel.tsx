@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { FileSpreadsheet, Printer, CheckCircle2, AlertTriangle, Users, DollarSign } from 'lucide-react'
+import { FileSpreadsheet, Printer, CheckCircle2, AlertTriangle, Users } from 'lucide-react'
+import { PesoIcon } from '@/components/ui/peso-icon'
 import type { MonthlyCashflowAnalytics } from '@/lib/cashflow/analytics'
 import type { SalesOrder } from '@/types/sales'
 import TablePagination from '@/components/ui/table-pagination'
@@ -302,7 +303,7 @@ export default function MonthlyReportsPanel({
 
           <div>
             <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
-              <DollarSign className="h-3.5 w-3.5 text-rose-600" />
+              <PesoIcon className="h-3.5 w-3.5 text-rose-600" />
               All Expense Categories ({expenseBreakdown.length})
             </h5>
             <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">

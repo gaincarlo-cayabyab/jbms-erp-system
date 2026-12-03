@@ -8,7 +8,6 @@ import {
   Package,
   ShoppingCart,
   Wallet,
-  DollarSign,
   Layers,
   ArrowLeftRight,
   Users,
@@ -31,6 +30,7 @@ import {
   ArrowRight,
   ListChecks,
 } from 'lucide-react'
+import { PesoIcon } from '@/components/ui/peso-icon'
 import { DISPATCH_VEHICLES, VehicleSvgIcon } from '@/components/ui/shipping-vehicle-picker'
 import { useAuth } from '@/lib/auth-context'
 import { cn } from '@/lib/utils'
@@ -377,7 +377,7 @@ const helpSections: HelpSection[] = [
     id: 'financials',
     title: 'Income & Expenses',
     description: 'Inspect itemized sales income orders, log store bills, and review monthly charts (Admin).',
-    icon: DollarSign,
+    icon: PesoIcon,
     color: 'teal',
     items: [
       {

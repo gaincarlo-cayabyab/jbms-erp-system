@@ -1,24 +1,122 @@
 import { createClient } from '@/lib/supabase/client'
 import type { JobOrder, JobStageStatus } from '@/types/production'
 import type { SalesOrder } from '@/types/sales'
+import type { Customer, CustomerType, LoyaltyTier } from '@/types/customer'
 import type { DeliveryTransitData, TransitDispatchUpdate } from '@/components/ui/delivery-transit-tracker'
 
 export const CLAIMED_AUTO_ARCHIVE_MS = 5 * 60 * 1000
 export const TRANSIT_MARKER = '[TRANSIT_ACTIVE]'
 const CLAIMED_STORAGE_KEY = 'jbms_job_claimed_at_v1'
 
-export function stripTransitMarker(notes?: string | null): string {
+export const MIDDLE_WORKFLOW_STAGES: Array<{
+  id: JobStageStatus
+  label: string
+  shortLabel: string
+}> = [
+  { id: 'Pre_Press', label: 'Pre-Press / Film', shortLabel: 'Pre-Press' },
+  { id: 'Printing', label: 'Printing / Press', shortLabel: 'Printing' },
+  { id: 'Finishing', label: 'Sewing / Cut', shortLabel: 'Sewing' },
+  { id: 'Quality_Check', label: 'QC Check', shortLabel: 'QC' },
+]
+
+export const WORKSTATION_DEFAULT_ROUTES: Record<string, JobStageStatus[]> = {
+  'Sublimation & Apparel': ['Pre_Press', 'Printing', 'Finishing', 'Quality_Check'],
+  'Large Format Printing': ['Pre_Press', 'Printing', 'Quality_Check'],
+  'Digital Press': ['Printing', 'Quality_Check'],
+  'Signage Fabrication': ['Pre_Press', 'Finishing', 'Quality_Check'],
+  'Finishing & Lamination': ['Finishing', 'Quality_Check'],
+}
+
+export function getDefaultMiddleRouteForArea(area?: string | null): JobStageStatus[] {
+  if (!area) return WORKSTATION_DEFAULT_ROUTES['Sublimation & Apparel']
+  return WORKSTATION_DEFAULT_ROUTES[area] || WORKSTATION_DEFAULT_ROUTES['Sublimation & Apparel']
+}
+
+export function stripSystemMarkers(notes?: string | null): string {
   if (!notes) return ''
   return notes
     .replace(/\[TRANSIT_ACTIVE\]/g, '')
+    .replace(/\[ROUTE:[^\]]*\]/g, '')
+    .replace(/\[CUST:[^\]]*\]/g, '')
     .replace(/\n{2,}/g, '\n')
     .trim()
 }
 
+// Backwards-compatible alias kept for existing callers
+export const stripTransitMarker = stripSystemMarkers
+
 export function withTransitMarker(notes: string | null | undefined, active: boolean): string | null {
-  const cleaned = stripTransitMarker(notes)
-  if (!active) return cleaned || null
-  return cleaned ? `${cleaned}\n${TRANSIT_MARKER}` : TRANSIT_MARKER
+  const withoutTransit = (notes || '')
+    .replace(/\[TRANSIT_ACTIVE\]/g, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim()
+  if (!active) return withoutTransit || null
+  return withoutTransit ? `${withoutTransit}\n${TRANSIT_MARKER}` : TRANSIT_MARKER
+}
+
+export interface JobCustomerMeta {
+  id?: string | null
+  name: string
+  phone?: string | null
+}
+
+export function serializeJobNotesWithMeta(params: {
+  cleanNotes?: string | null
+  isTransit?: boolean
+  middleRoute?: JobStageStatus[] | null
+  customer?: JobCustomerMeta | null
+}): string | null {
+  const parts: string[] = []
+  const text = stripSystemMarkers(params.cleanNotes)
+  if (text) parts.push(text)
+
+  if (params.customer && params.customer.name.trim()) {
+    const safeId = (params.customer.id || '').replace(/[|\]]/g, '')
+    const safeName = params.customer.name.trim().replace(/[|\]]/g, '')
+    const safePhone = (params.customer.phone || '').trim().replace(/[|\]]/g, '')
+    parts.push(`[CUST:${safeId}|${safeName}|${safePhone}]`)
+  }
+
+  if (params.middleRoute) {
+    const validIds = MIDDLE_WORKFLOW_STAGES.map((s) => s.id).filter((id) =>
+      params.middleRoute?.includes(id)
+    )
+    parts.push(`[ROUTE:${validIds.length > 0 ? validIds.join(',') : 'NONE'}]`)
+  }
+
+  if (params.isTransit) {
+    parts.push(TRANSIT_MARKER)
+  }
+
+  return parts.length > 0 ? parts.join('\n') : null
+}
+
+export function extractJobCustomerMeta(notes?: string | null): JobCustomerMeta | null {
+  if (!notes) return null
+  const match = notes.match(/\[CUST:([^|\]]*)\|([^|\]]*)\|([^\]]*)\]/)
+  if (!match) return null
+  const name = (match[2] || '').trim()
+  if (!name) return null
+  return {
+    id: match[1]?.trim() || null,
+    name,
+    phone: match[3]?.trim() || null,
+  }
+}
+
+export function extractJobMiddleRoute(job: JobOrder): JobStageStatus[] {
+  const notes = job.notes || ''
+  const match = notes.match(/\[ROUTE:([^\]]*)\]/)
+  if (match) {
+    const raw = (match[1] || '').trim()
+    if (raw === 'NONE' || raw === '') return []
+    const parsed = raw
+      .split(',')
+      .map((s) => s.trim() as JobStageStatus)
+      .filter((s) => MIDDLE_WORKFLOW_STAGES.some((m) => m.id === s))
+    return parsed
+  }
+  return getDefaultMiddleRouteForArea(job.production_area)
 }
 
 export function isJobDeliveryOrder(job: JobOrder): boolean {
@@ -48,6 +146,84 @@ export function resolveCanonicalJobStage(job: JobOrder): JobStageStatus {
   if (s === 'In_Production') return 'Printing'
   if (s === 'Pending') return 'Queued'
   return s
+}
+
+export function getJobPipelineStages(job: JobOrder): JobStageStatus[] {
+  const activeMiddle = new Set(extractJobMiddleRoute(job))
+  const current = resolveCanonicalJobStage(job)
+  const delivery = isJobDeliveryOrder(job)
+
+  const list: JobStageStatus[] = ['Queued']
+  for (const m of MIDDLE_WORKFLOW_STAGES) {
+    if (activeMiddle.has(m.id) || current === m.id) {
+      list.push(m.id)
+    }
+  }
+  list.push('Ready')
+  if (delivery || current === 'Out_For_Delivery') {
+    list.push('Out_For_Delivery')
+  }
+  list.push('Done')
+  return list
+}
+
+export function getJobNextStage(job: JobOrder): JobStageStatus | null {
+  const current = resolveCanonicalJobStage(job)
+  const route = getJobPipelineStages(job)
+  const idx = route.indexOf(current)
+  if (idx === -1 || idx >= route.length - 1) return null
+  return route[idx + 1]
+}
+
+export function getJobPrevStage(job: JobOrder): JobStageStatus | null {
+  const current = resolveCanonicalJobStage(job)
+  const route = getJobPipelineStages(job)
+  const idx = route.indexOf(current)
+  if (idx <= 0) return null
+  return route[idx - 1]
+}
+
+export interface ResolvedJobCustomer {
+  id?: string | null
+  name: string
+  phone?: string | null
+  loyalty_tier?: LoyaltyTier | string
+  customer_type?: CustomerType | string
+}
+
+export function resolveJobCustomer(
+  job: JobOrder,
+  customersById?: Record<string, Customer>
+): ResolvedJobCustomer {
+  const soCust = job.sales_orders?.customers
+  if (soCust) {
+    return {
+      id: soCust.id,
+      name: soCust.name,
+      phone: soCust.contact_number,
+      loyalty_tier: soCust.loyalty_tier,
+      customer_type: soCust.customer_type,
+    }
+  }
+  if (job.sales_orders?.recipient_name) {
+    return {
+      id: job.sales_orders.customer_id,
+      name: job.sales_orders.recipient_name,
+      phone: job.sales_orders.recipient_phone,
+    }
+  }
+  const meta = extractJobCustomerMeta(job.notes)
+  if (meta) {
+    const matched = meta.id && customersById ? customersById[meta.id] : undefined
+    return {
+      id: matched?.id || meta.id || null,
+      name: matched?.name || meta.name,
+      phone: matched?.contact_number || meta.phone || null,
+      loyalty_tier: matched?.loyalty_tier,
+      customer_type: matched?.customer_type,
+    }
+  }
+  return { name: 'Walk-in Customer' }
 }
 
 export function getClaimedTimestampMap(): Record<string, number> {
@@ -130,9 +306,13 @@ export function formatArchiveCountdown(
   return `${mins}m ${String(secs).padStart(2, '0')}s`
 }
 
-export function jobToDeliveryTransitData(job: JobOrder): DeliveryTransitData {
+export function jobToDeliveryTransitData(
+  job: JobOrder,
+  customersById?: Record<string, Customer>
+): DeliveryTransitData {
   const canonical = resolveCanonicalJobStage(job)
   const so = job.sales_orders
+  const resolvedCustomer = resolveJobCustomer(job, customersById)
   const phase =
     canonical === 'Done'
       ? 'delivered'
@@ -144,8 +324,11 @@ export function jobToDeliveryTransitData(job: JobOrder): DeliveryTransitData {
     id: job.id,
     orderNumber: so?.order_number || null,
     jobNumber: job.job_number,
-    customerName: so?.customers?.name || so?.recipient_name || 'Customer Delivery',
-    phone: so?.customers?.contact_number || so?.recipient_phone || null,
+    customerName:
+      resolvedCustomer.name !== 'Walk-in Customer'
+        ? resolvedCustomer.name
+        : 'Customer Delivery',
+    phone: resolvedCustomer.phone || null,
     address: so?.shipping_address || so?.customers?.address || null,
     branchLabel: job.branch_id === 'manila_branch' ? 'JAPA Manila Hub' : 'JAPA Dagupan',
     dispatchVehicle: job.dispatch_vehicle || so?.dispatch_vehicle || 'motorcycle',
@@ -196,7 +379,7 @@ export async function persistJobAndOrderStage(params: {
   const { job, nextStage, dispatchUpdate } = params
   const supabase = createClient()
 
-  // Persist 'Out_For_Delivery' via 'Ready' + [TRANSIT_ACTIVE] marker so existing Migration 22/23 DB constraints stay 100% safe
+  // Persist 'Out_For_Delivery' via 'Ready' + [TRANSIT_ACTIVE] marker while preserving [CUST:...] & [ROUTE:...] tags
   const isTransit = nextStage === 'Out_For_Delivery'
   const dbStage: JobStageStatus = isTransit ? 'Ready' : nextStage
   const nextNotes = withTransitMarker(job.notes, isTransit)

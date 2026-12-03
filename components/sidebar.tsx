@@ -10,7 +10,6 @@ import {
   ShoppingCart,
   Layers,
   Package,
-  DollarSign,
   ChevronRight,
   LogOut,
   Lock,
@@ -22,6 +21,7 @@ import {
   ShoppingBag,
   FileBarChart2,
 } from 'lucide-react'
+import { PesoIcon } from '@/components/ui/peso-icon'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { useConfirm } from '@/components/ui/confirm-dialog'
@@ -155,7 +155,7 @@ const navItems: NavItem[] = [
   {
     label: 'Profit & Monthly Summary',
     href: '/financials',
-    icon: DollarSign,
+    icon: PesoIcon,
     group: 'money',
     restricted: true,
     iconBoxClass: 'bg-teal-100 text-teal-700 group-hover:bg-teal-200/80',

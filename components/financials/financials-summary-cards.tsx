@@ -1,6 +1,7 @@
 'use client'
 
-import { TrendingUp, TrendingDown, DollarSign, Receipt, AlertCircle } from 'lucide-react'
+import { TrendingUp, TrendingDown, Receipt, AlertCircle } from 'lucide-react'
+import { PesoIcon } from '@/components/ui/peso-icon'
 
 interface FinancialsSummaryCardsProps {
   grossRevenue: number
@@ -65,7 +66,7 @@ export default function FinancialsSummaryCards({
       subtitle: isProfitable
         ? `${profitMargin}% clean store operating margin`
         : 'Operating expenses exceeded inflows',
-      icon: isProfitable ? DollarSign : TrendingDown,
+      icon: isProfitable ? PesoIcon : TrendingDown,
       color: isProfitable ? 'bg-indigo-600' : 'bg-red-600',
       borderTint: 'border-indigo-200/80 bg-gradient-to-br from-indigo-50/50 via-white to-white',
       highlightProfit: true,

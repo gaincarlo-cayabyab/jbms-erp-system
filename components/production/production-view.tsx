@@ -23,6 +23,7 @@ import {
   default as DeliveryTransitTracker,
   type TransitDispatchUpdate,
 } from '@/components/ui/delivery-transit-tracker'
+import { PesoIcon } from '@/components/ui/peso-icon'
 import {
   resolveCanonicalJobStage,
   withTransitMarker,
@@ -36,6 +37,10 @@ import {
   orderToDeliveryTransitData,
   isJobDeliveryOrder,
   persistJobAndOrderStage,
+  getJobPipelineStages,
+  getJobNextStage,
+  getJobPrevStage,
+  resolveJobCustomer,
 } from '@/lib/production-stage-utils'
 import { soundEffects } from '@/lib/sound-effects'
 import { cn } from '@/lib/utils'
@@ -71,7 +76,6 @@ import {
   Sparkles,
   Truck,
   ArrowRight,
-  DollarSign,
   Edit2,
   Ban,
   Trash2,
@@ -666,9 +670,11 @@ export default function ProductionView() {
       const q = searchQuery.toLowerCase().trim()
       if (!q) return true
 
+      const resolvedCust = resolveJobCustomer(job)
       const jobNum = job.job_number.toLowerCase()
       const orderNum = job.sales_orders?.order_number?.toLowerCase() || ''
-      const custName = job.sales_orders?.customers?.name?.toLowerCase() || ''
+      const custName = resolvedCust.name.toLowerCase()
+      const custPhone = (resolvedCust.phone || '').toLowerCase()
       const area = job.production_area?.toLowerCase() || ''
       const operator = job.assigned_operator?.toLowerCase() || ''
       const specs = job.specifications?.toLowerCase() || ''
@@ -677,6 +683,7 @@ export default function ProductionView() {
         jobNum.includes(q) ||
         orderNum.includes(q) ||
         custName.includes(q) ||
+        custPhone.includes(q) ||
         area.includes(q) ||
         operator.includes(q) ||
         specs.includes(q)
@@ -883,47 +890,9 @@ export default function ProductionView() {
     return new Date(deadline) < new Date(new Date().setHours(0, 0, 0, 0))
   }
 
-  const getStageNext = (job: JobOrder): JobStageStatus | null => {
-    switch (resolveCanonicalJobStage(job)) {
-      case 'Queued':
-        return 'Pre_Press'
-      case 'Pre_Press':
-        return 'Printing'
-      case 'Printing':
-        return 'Finishing'
-      case 'Finishing':
-        return 'Quality_Check'
-      case 'Quality_Check':
-        return 'Ready'
-      case 'Ready':
-        return isJobDeliveryOrder(job) ? 'Out_For_Delivery' : 'Done'
-      case 'Out_For_Delivery':
-        return 'Done'
-      default:
-        return null
-    }
-  }
+  const getStageNext = (job: JobOrder): JobStageStatus | null => getJobNextStage(job)
 
-  const getStagePrev = (job: JobOrder): JobStageStatus | null => {
-    switch (resolveCanonicalJobStage(job)) {
-      case 'Pre_Press':
-        return 'Queued'
-      case 'Printing':
-        return 'Pre_Press'
-      case 'Finishing':
-        return 'Printing'
-      case 'Quality_Check':
-        return 'Finishing'
-      case 'Ready':
-        return 'Quality_Check'
-      case 'Out_For_Delivery':
-        return 'Ready'
-      case 'Done':
-        return isJobDeliveryOrder(job) ? 'Out_For_Delivery' : 'Ready'
-      default:
-        return null
-    }
-  }
+  const getStagePrev = (job: JobOrder): JobStageStatus | null => getJobPrevStage(job)
 
   const getPriorityBadge = (priority?: JobPriority | string) => {
     switch (priority) {
@@ -1063,10 +1032,15 @@ export default function ProductionView() {
             const prev = getStagePrev(job)
             const overdue = isOverdue(job.deadline)
             const priorityBadge = getPriorityBadge(job.priority)
+            const resolvedCustomer = resolveJobCustomer(job)
             const customer = job.sales_orders?.customers
-            const loyaltyInfo = customer
-              ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
-              : null
+            const loyaltyInfo =
+              resolvedCustomer.loyalty_tier || resolvedCustomer.customer_type
+                ? getLoyaltyBadge(
+                    resolvedCustomer.loyalty_tier as any,
+                    resolvedCustomer.customer_type as any
+                  )
+                : null
             const canonicalStage = resolveCanonicalJobStage(job)
             const isCompletedStage = canonicalStage === 'Done'
             const isTransitStage = canonicalStage === 'Out_For_Delivery'
@@ -1074,14 +1048,9 @@ export default function ProductionView() {
             const deliveryMode = isJobDeliveryOrder(job)
             const vehicleId = job.dispatch_vehicle || job.sales_orders?.dispatch_vehicle
 
-            const progressSteps = deliveryMode
-              ? [1, 2, 3, 4, 5, 6, 7, 8]
-              : [1, 2, 3, 4, 5, 6, 8]
-            const currentProgressCount = deliveryMode
-              ? col.stepNum
-              : canonicalStage === 'Done'
-              ? 7
-              : Math.min(col.stepNum, 6)
+            const progressSteps = getJobPipelineStages(job)
+            const currentStageIdx = progressSteps.indexOf(canonicalStage)
+            const currentProgressCount = currentStageIdx >= 0 ? currentStageIdx + 1 : 1
 
             const leftAccent = isTransitStage
               ? 'border-l-4 border-l-[#D70F64]'
@@ -1198,7 +1167,7 @@ export default function ProductionView() {
                 {/* Client Name + Linked Sales Order */}
                 <div>
                   <p className="text-sm font-bold text-slate-900 truncate">
-                    {customer?.name || job.sales_orders?.recipient_name || 'Walk-in Customer'}
+                    {resolvedCustomer.name}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     {loyaltyInfo && (
@@ -1243,18 +1212,15 @@ export default function ProductionView() {
                         {currentProgressCount}/{progressSteps.length}
                       </span>
                     </div>
-                    <div
-                      className={cn(
-                        'grid gap-1',
-                        progressSteps.length === 8 ? 'grid-cols-8' : 'grid-cols-7'
-                      )}
-                    >
-                      {progressSteps.map((sVal) => (
+                    <div className="flex items-center gap-1">
+                      {progressSteps.map((sVal, idx) => (
                         <span
                           key={sVal}
                           className={cn(
-                            'h-1.5 rounded-full transition-colors',
-                            sVal <= col.stepNum ? col.dotColor : 'bg-slate-200'
+                            'h-1.5 flex-1 rounded-full transition-colors',
+                            idx <= (currentStageIdx >= 0 ? currentStageIdx : 0)
+                              ? col.dotColor
+                              : 'bg-slate-200'
                           )}
                         />
                       ))}
@@ -1274,7 +1240,7 @@ export default function ProductionView() {
                     )}
                     {(Number(job.estimated_cost) || 0) > 0 && (
                       <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-700 tabular-nums">
-                        <DollarSign className="h-3 w-3" /> Est ₱{Number(job.estimated_cost).toLocaleString()}
+                        <PesoIcon className="h-3 w-3 shrink-0" /> Est {Number(job.estimated_cost).toLocaleString()}
                       </span>
                     )}
                   </div>
@@ -2111,10 +2077,14 @@ export default function ProductionView() {
                     pagedJobs.map((job) => {
                       const overdue = isOverdue(job.deadline)
                       const priorityBadge = getPriorityBadge(job.priority)
-                      const customer = job.sales_orders?.customers
-                      const loyaltyInfo = customer
-                        ? getLoyaltyBadge(customer.loyalty_tier, customer.customer_type)
-                        : null
+                      const resolvedCustomer = resolveJobCustomer(job)
+                      const loyaltyInfo =
+                        resolvedCustomer.loyalty_tier || resolvedCustomer.customer_type
+                          ? getLoyaltyBadge(
+                              resolvedCustomer.loyalty_tier as any,
+                              resolvedCustomer.customer_type as any
+                            )
+                          : null
                       const canonical = resolveCanonicalJobStage(job)
                       const isCompletedStage = canonical === 'Done'
                       const isVoided = canonical === 'Cancelled'
@@ -2145,7 +2115,7 @@ export default function ProductionView() {
                           </td>
                           <td className="px-5 py-4">
                             <p className="font-bold text-slate-900 truncate max-w-[200px]">
-                              {customer?.name || job.sales_orders?.recipient_name || 'Walk-in Customer'}
+                              {resolvedCustomer.name}
                             </p>
                             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                               {loyaltyInfo && (
@@ -2352,7 +2322,7 @@ export default function ProductionView() {
         description="Permanently delete this job ticket from the Shop Floor queue. Linked sales orders will automatically return to pending pickup staging."
         itemDetails={[
           { label: 'Ticket #', value: pendingDeleteJob?.job_number || '—' },
-          { label: 'Customer', value: pendingDeleteJob?.sales_orders?.customers?.name || pendingDeleteJob?.sales_orders?.recipient_name || 'Walk-in Customer' },
+          { label: 'Customer', value: pendingDeleteJob ? resolveJobCustomer(pendingDeleteJob).name : 'Walk-in Customer' },
           { label: 'Workstation', value: pendingDeleteJob?.production_area || 'General Printing' },
           { label: 'Stage', value: pendingDeleteJob ? getStageLabel(pendingDeleteJob.stage_status) : '—' },
         ]}
