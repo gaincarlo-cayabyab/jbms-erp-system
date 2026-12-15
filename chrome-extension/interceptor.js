@@ -163,26 +163,169 @@
     return params
   }
 
+  function decodeBodyToString(body) {
+    if (!body) return null
+    if (typeof body === 'string') return body
+    try {
+      if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+        return body.toString()
+      }
+      if (typeof ArrayBuffer !== 'undefined' && (body instanceof ArrayBuffer || ArrayBuffer.isView(body))) {
+        return new TextDecoder().decode(body)
+      }
+      if (typeof FormData !== 'undefined' && body instanceof FormData) {
+        const pairs = []
+        body.forEach((v, k) => pairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`))
+        return pairs.join('&')
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
   function safeParseRequestBody(body) {
     if (!body) return null
-    if (typeof body !== 'string') {
+    const str = decodeBodyToString(body)
+    if (str === null) {
       return `[Non-string body: ${Object.prototype.toString.call(body)}]`
     }
-    if (body.length > 20_000) {
-      return `[Large body len=${body.length}]`
+    if (str.length > 50_000) {
+      return `[Large body len=${str.length}]`
     }
     try {
-      const json = JSON.parse(body)
+      const json = JSON.parse(str)
       return {
         format: 'json',
         schema: extractTypeSchema(json, 0),
         sample: buildBoundedSample(json, 0, ''),
       }
     } catch {
+      // Check URL-form encoded payload (including Firestore WebChannel req0___data__ queries)
+      if (str.includes('=') && (str.includes('req0___data__') || str.includes('&') || str.includes('%'))) {
+        try {
+          const sp = new URLSearchParams(str)
+          const params = {}
+          const decodedTargets = []
+          sp.forEach((v, k) => {
+            if (/^req\d+___data__$/.test(k)) {
+              try {
+                const parsedTarget = JSON.parse(v)
+                decodedTargets.push(buildBoundedSample(parsedTarget, 0, ''))
+                params[k] = '[parsed into decodedTargets]'
+                return
+              } catch {
+                // fall through
+              }
+            }
+            params[k] = SENSITIVE_KEY_RE.test(k) ? `[REDACTED len=${v.length}]` : v.slice(0, 600)
+          })
+          return {
+            format: 'form-urlencoded',
+            params,
+            decodedTargets: decodedTargets.length > 0 ? decodedTargets.slice(0, 10) : undefined,
+          }
+        } catch {
+          // ignore
+        }
+      }
       return {
         format: 'text',
-        preview: redactStringPreview('body', body),
+        preview: redactStringPreview('body', str),
       }
+    }
+  }
+
+  function extractWebChannelEvents(rawText) {
+    if (!rawText || typeof rawText !== 'string') return null
+    const parsedFrames = []
+    const documents = []
+    const collections = new Set()
+
+    // Strip Google anti-XSSI prefix if present & scan top-level JSON blocks / WebChannel length-prefixed arrays
+    const text = rawText.replace(/^\)\]\}'\s*\n?/, '')
+    let idx = 0
+    while (idx < text.length && parsedFrames.length < 40) {
+      const arrStart = text.indexOf('[', idx)
+      if (arrStart === -1) break
+      // Balance brackets accounting for strings
+      let depth = 0
+      let inStr = false
+      let esc = false
+      let endPos = -1
+      for (let i = arrStart; i < text.length; i++) {
+        const ch = text[i]
+        if (esc) {
+          esc = false
+          continue
+        }
+        if (ch === '\\' && inStr) {
+          esc = true
+          continue
+        }
+        if (ch === '"') {
+          inStr = !inStr
+          continue
+        }
+        if (inStr) continue
+        if (ch === '[' || ch === '{') depth++
+        else if (ch === ']' || ch === '}') {
+          depth--
+          if (depth === 0) {
+            endPos = i
+            break
+          }
+        }
+      }
+      if (endPos === -1) break
+      const candidate = text.slice(arrStart, endPos + 1)
+      try {
+        const parsed = JSON.parse(candidate)
+        parsedFrames.push(parsed)
+      } catch {
+        // ignore incomplete partial trailing chunk
+      }
+      idx = endPos + 1
+    }
+
+    function walkFrames(node) {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const el of node) walkFrames(el)
+        return
+      }
+      if (node.documentChange?.document?.name || node.document?.name) {
+        const doc = node.documentChange?.document || node.document
+        const docName = String(doc.name || '')
+        const relPath = docName.split('/documents/')[1] || docName
+        const segs = relPath.split('/').filter(Boolean)
+        const collectionPath = segs.filter((_, i) => i % 2 === 0).join('/') || relPath
+        if (collectionPath) collections.add(collectionPath)
+        if (documents.length < 12) {
+          documents.push({
+            path: relPath,
+            collection: collectionPath,
+            fieldsSchema: doc.fields ? extractTypeSchema(doc.fields, 0) : null,
+            fieldsSample: doc.fields ? buildBoundedSample(doc.fields, 0, '') : null,
+          })
+        }
+        return
+      }
+      for (const v of Object.values(node)) {
+        if (v && typeof v === 'object') walkFrames(v)
+      }
+    }
+
+    walkFrames(parsedFrames)
+
+    if (documents.length === 0 && parsedFrames.length === 0) return null
+    return {
+      format: 'firestore-webchannel',
+      collections: Array.from(collections),
+      documentCountCaptured: documents.length,
+      documents,
+      frameCount: parsedFrames.length,
+      rawPreview: documents.length === 0 ? text.slice(0, 2500) : undefined,
     }
   }
 
@@ -201,11 +344,12 @@
     }
   }
 
-  function buildAndEmit(meta, status, contentType, rawResponseData) {
+  function buildAndEmit(meta, status, contentType, rawResponseData, extraHeaders = {}) {
     try {
       const parsedUrl = new URL(meta.url, window.location.origin)
       let parsedJson = null
       let textPreview = null
+      const isWebChannel = /\/google\.firestore\.v1\.Firestore\/Listen/i.test(parsedUrl.pathname)
 
       if (rawResponseData !== undefined && rawResponseData !== null) {
         if (typeof rawResponseData === 'object') {
@@ -213,14 +357,23 @@
         } else if (typeof rawResponseData === 'string') {
           const trimmed = rawResponseData.trim()
           if (trimmed.length > 0 && trimmed.length <= MAX_TEXT_LENGTH) {
-            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            if (isWebChannel) {
+              const wc = extractWebChannelEvents(trimmed)
+              if (wc) {
+                parsedJson = wc
+              } else {
+                textPreview = trimmed.slice(0, 6000)
+              }
+            } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
               try {
                 parsedJson = JSON.parse(trimmed)
               } catch {
                 textPreview = trimmed.slice(0, 6000)
               }
+            } else if (/csv/i.test(contentType || '') || /export|download|csv/i.test(parsedUrl.pathname)) {
+              // Preserve sample rows of official CSV exports if Qashier returns CSV over fetch/XHR
+              textPreview = trimmed.slice(0, 12_000)
             } else if (/firestore|googleapis\.com|qashier\.com/i.test(parsedUrl.hostname)) {
-              // Capture Google Firestore Listen/channel or length-prefixed framing preview
               textPreview = trimmed.slice(0, 8000)
             }
           } else if (trimmed.length > MAX_TEXT_LENGTH) {
@@ -229,11 +382,12 @@
         }
       }
 
-      // Skip HTML pages or non-JSON asset fetches unless status >= 400 or API path
-      const looksLikeApiPath = /\/(api|v\d+|graphql|cash|sale|order|transact|report|customer|store|branch|auth|pos|documents|listen)/i.test(
-        parsedUrl.pathname
-      )
-      const isJson = Boolean(parsedJson) || /json/i.test(contentType || '')
+      // Skip HTML pages or non-JSON asset fetches unless status >= 400 or API/Export path
+      const looksLikeApiPath =
+        /\/(api|v\d+|graphql|cash|sale|order|transact|report|customer|store|branch|auth|pos|documents|listen|export|download|csv|xlsx|sheet|summary|statement)/i.test(
+          parsedUrl.pathname
+        )
+      const isJson = Boolean(parsedJson) || /json|csv|spreadsheetml|excel/i.test(contentType || '')
       if (!isJson && !looksLikeApiPath && status < 400) return
 
       emitCapture({
@@ -250,11 +404,54 @@
         requestBody: meta.requestBodySummary,
         status: Number(status) || 0,
         contentType: contentType || '',
+        contentDisposition: extraHeaders.contentDisposition || '',
         responseSchema: parsedJson ? extractTypeSchema(parsedJson, 0) : null,
         responseSample: parsedJson ? buildBoundedSample(parsedJson, 0, '') : textPreview,
       })
     } catch {
       // Passive failure safety
+    }
+  }
+
+  function pumpStreamingFetch(meta, response, contentType) {
+    try {
+      const clone = response.clone()
+      if (!clone.body || typeof clone.body.getReader !== 'function') return false
+      const reader = clone.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let emissions = 0
+      let lastEmitAt = 0
+
+      function flush(force) {
+        const now = Date.now()
+        if (!force && now - lastEmitAt < 900) return
+        if (!buffer.trim() || emissions >= 5) return
+        lastEmitAt = now
+        emissions++
+        buildAndEmit(meta, response.status, contentType, buffer)
+      }
+
+      ;(async () => {
+        try {
+          while (emissions < 5 && buffer.length < 350_000) {
+            const { value, done } = await reader.read()
+            if (value) {
+              buffer += decoder.decode(value, { stream: !done })
+              if (buffer.includes('documentChange') || buffer.includes('targetChange') || buffer.length > 500) {
+                flush(false)
+              }
+            }
+            if (done) break
+          }
+          flush(true)
+        } catch {
+          flush(true)
+        }
+      })()
+      return true
+    } catch {
+      return false
     }
   }
 
@@ -292,19 +489,26 @@
       if (meta && response) {
         try {
           const contentType = response.headers.get('content-type') || ''
-          const shouldReadBody =
-            response.status !== 204 &&
-            (!contentType || /json|text|javascript/i.test(contentType)) &&
-            !/excel|spreadsheetml|octet-stream|pdf|zip/i.test(contentType)
+          const contentDisposition = response.headers.get('content-disposition') || ''
+          const isWebChannel = /\/google\.firestore\.v1\.Firestore\/Listen/i.test(meta.url)
 
-          if (shouldReadBody) {
-            const clone = response.clone()
-            clone
-              .text()
-              .then((text) => buildAndEmit(meta, response.status, contentType, text))
-              .catch(() => buildAndEmit(meta, response.status, contentType, null))
+          if (isWebChannel && response.body) {
+            pumpStreamingFetch(meta, response, contentType)
           } else {
-            buildAndEmit(meta, response.status, contentType, null)
+            const shouldReadBody =
+              response.status !== 204 &&
+              (!contentType || /json|text|csv|javascript/i.test(contentType)) &&
+              !/excel|spreadsheetml|octet-stream|pdf|zip/i.test(contentType)
+
+            if (shouldReadBody) {
+              const clone = response.clone()
+              clone
+                .text()
+                .then((text) => buildAndEmit(meta, response.status, contentType, text, { contentDisposition }))
+                .catch(() => buildAndEmit(meta, response.status, contentType, null, { contentDisposition }))
+            } else {
+              buildAndEmit(meta, response.status, contentType, null, { contentDisposition })
+            }
           }
         } catch {
           // Never interfere with host fetch resolution
@@ -356,9 +560,33 @@
           requestBodySummary: safeParseRequestBody(body),
         }
 
+        const isWebChannel = /\/google\.firestore\.v1\.Firestore\/Listen/i.test(rawMeta.url)
+        let lastStreamEmit = 0
+        let streamCount = 0
+
+        if (isWebChannel) {
+          this.addEventListener('progress', function onStreamProgress() {
+            try {
+              if (streamCount >= 5) return
+              const now = Date.now()
+              if (now - lastStreamEmit < 850) return
+              if (this.responseType !== '' && this.responseType !== 'text') return
+              const text = this.responseText || ''
+              if (!text || (!text.includes('documentChange') && !text.includes('targetChange') && text.length < 200)) return
+              lastStreamEmit = now
+              streamCount++
+              const contentType = this.getResponseHeader('content-type') || ''
+              buildAndEmit(meta, this.status || 200, contentType, text.slice(0, 350_000))
+            } catch {
+              // ignore
+            }
+          })
+        }
+
         this.addEventListener('loadend', function onLoadEnd() {
           try {
             const contentType = this.getResponseHeader('content-type') || ''
+            const contentDisposition = this.getResponseHeader('content-disposition') || ''
             let payloadData = null
             if (this.responseType === 'json') {
               payloadData = this.response
@@ -367,7 +595,7 @@
                 payloadData = this.responseText
               }
             }
-            buildAndEmit(meta, this.status, contentType, payloadData)
+            buildAndEmit(meta, this.status, contentType, payloadData, { contentDisposition })
           } catch {
             // ignore
           }

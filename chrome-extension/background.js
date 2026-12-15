@@ -32,6 +32,22 @@ function extractQueryHint(record) {
         if (parts[1]) return `fs:${parts[1].split('/').slice(0, 2).join('/')}`
       }
     }
+    const decodedTargets = record.requestBody?.decodedTargets
+    if (Array.isArray(decodedTargets) && decodedTargets.length > 0) {
+      const cols = decodedTargets
+        .map((t) => {
+          const sq = t?.addTarget?.query?.structuredQuery
+          if (sq?.from?.[0]?.collectionId) return sq.from[0].collectionId
+          const doc = t?.addTarget?.documents?.documents?.[0]
+          if (doc) return String(doc).split('/documents/')[1] || doc
+          return null
+        })
+        .filter(Boolean)
+      if (cols.length > 0) return `fs-sub:${cols.slice(0, 3).join(',')}`
+    }
+    if (record.responseSample?.format === 'firestore-webchannel' && Array.isArray(record.responseSample.collections) && record.responseSample.collections.length > 0) {
+      return `fs-doc:${record.responseSample.collections.slice(0, 3).join(',')}`
+    }
     const route = String(record.pageRoute || '').split('?')[0].replace(/^\//, '')
     if (/firestore\.googleapis\.com/i.test(record.origin || '')) {
       return `fs-route:${route || 'root'}`
@@ -164,12 +180,26 @@ async function recordCapture(payload) {
     const signatureKey = buildSignatureKey(payload, storeHint)
 
     const existingIdx = state.captures.findIndex((c) => c.signatureKey === signatureKey)
+    const prevEntry = existingIdx >= 0 ? state.captures[existingIdx] : null
+
+    // Keep rich decoded sample instead of letting an empty final WebChannel ping overwrite captured documents
+    let resolvedSample = payload.responseSample
+    let resolvedSchema = payload.responseSchema
+    if (
+      prevEntry?.responseSample?.format === 'firestore-webchannel' &&
+      (prevEntry.responseSample.documents?.length || 0) > 0 &&
+      (!resolvedSample || (resolvedSample.format === 'firestore-webchannel' && (resolvedSample.documents?.length || 0) === 0))
+    ) {
+      resolvedSample = prevEntry.responseSample
+      resolvedSchema = prevEntry.responseSchema
+    }
+
     const entry = {
       signatureKey,
       category,
       storeHint,
-      hitCount: existingIdx >= 0 ? state.captures[existingIdx].hitCount + 1 : 1,
-      firstCapturedAt: existingIdx >= 0 ? state.captures[existingIdx].firstCapturedAt : payload.capturedAt,
+      hitCount: prevEntry ? prevEntry.hitCount + 1 : 1,
+      firstCapturedAt: prevEntry ? prevEntry.firstCapturedAt : payload.capturedAt,
       lastCapturedAt: payload.capturedAt,
       pageRoute: payload.pageRoute,
       method: payload.method,
@@ -183,8 +213,9 @@ async function recordCapture(payload) {
       requestBody: payload.requestBody,
       status: payload.status,
       contentType: payload.contentType,
-      responseSchema: payload.responseSchema,
-      responseSample: payload.responseSample,
+      contentDisposition: payload.contentDisposition || '',
+      responseSchema: resolvedSchema,
+      responseSample: resolvedSample,
     }
 
     if (existingIdx >= 0) {
