@@ -21,20 +21,55 @@ function emptyState() {
   }
 }
 
+function extractQueryHint(record) {
+  try {
+    const sample = record.requestBody?.sample
+    if (sample && typeof sample === 'object') {
+      const col = sample?.structuredQuery?.from?.[0]?.collectionId
+      if (col) return `fs:${col}`
+      if (Array.isArray(sample?.documents) && sample.documents[0]) {
+        const parts = String(sample.documents[0]).split('/documents/')
+        if (parts[1]) return `fs:${parts[1].split('/').slice(0, 2).join('/')}`
+      }
+    }
+    const route = String(record.pageRoute || '').split('?')[0].replace(/^\//, '')
+    if (/firestore\.googleapis\.com/i.test(record.origin || '')) {
+      return `fs-route:${route || 'root'}`
+    }
+  } catch {
+    // ignore
+  }
+  return null
+}
+
 function classifyDatasetCategory(record) {
-  const haystack = `${record.pathname} ${record.pageRoute} ${JSON.stringify(record.queryParams || {})}`.toLowerCase()
-  if (/(cash[_-]?manage|drawer|tally|float|reconcil|payout|cash[_-]?(in|out)|shift)/i.test(haystack)) {
+  const path = String(record.pathname || '').toLowerCase()
+  const queryHint = String(extractQueryHint(record) || '').toLowerCase()
+  const sampleStr = `${path} ${queryHint} ${JSON.stringify(record.queryParams || {})}`.toLowerCase()
+
+  // Do not mislabel generic auth/flags/analytics/chat chrome endpoints as Cash Management
+  if (/(\/flags|\/events|accounts:lookup|effective-banners|gn-mail|chat\/hq|rbac\/check|loan\/facility|getentitlements)/i.test(path)) {
+    return 'AUTH_OR_UI'
+  }
+  if (/(cash[_-]?manage|drawer|tally|float|reconcil|payout|cash[_-]?(in|out)|shift)/i.test(sampleStr)) {
     return 'CASH_MANAGEMENT'
   }
-  if (/(customer|member|client|loyalty|crm)/i.test(haystack)) {
+  if (/(customer|member|client|loyalty|crm)/i.test(sampleStr)) {
     return 'CUSTOMERS'
   }
-  if (/(sale|order|receipt|transact|report|payment|invoice|full[_-]?report)/i.test(haystack)) {
+  if (/(sale|order|receipt|transact|report|payment|invoice|full[_-]?report)/i.test(sampleStr)) {
     return 'SALES_TRANSACTIONS'
   }
-  if (/(store|branch|outlet|merchant|shop|location)/i.test(haystack)) {
+  if (/(store|branch|outlet|merchant|shop|location)/i.test(sampleStr)) {
     return 'STORES'
   }
+  // Fallback to active page route for Firestore/generic data queries
+  const page = String(record.pageRoute || '').toLowerCase()
+  if (/cash-management/i.test(page) && /firestore|api|v\d/i.test(`${record.origin} ${path}`)) {
+    return 'CASH_MANAGEMENT'
+  }
+  if (/(transaction|report|sale|order)/i.test(page)) return 'SALES_TRANSACTIONS'
+  if (/customer/i.test(page)) return 'CUSTOMERS'
   return 'OTHER'
 }
 
@@ -42,21 +77,37 @@ function extractStoreHints(record, targetMap) {
   const qp = record.queryParams || {}
   const storeIdParam = qp.storeId || qp.store_id || qp.outletId || qp.outlet_id || qp.branchId || qp.merchantId || null
 
+  function unwrapFs(v) {
+    if (v && typeof v === 'object' && 'stringValue' in v) return v.stringValue
+    return v
+  }
+
   function scanObject(obj, depth) {
-    if (!obj || typeof obj !== 'object' || depth > 4) return
+    if (!obj || typeof obj !== 'object' || depth > 8) return
     if (Array.isArray(obj)) {
       for (const item of obj.slice(0, 15)) {
         scanObject(item, depth + 1)
       }
       return
     }
-    const candidateId = obj.storeId || obj.store_id || obj.outletId || obj.branchId || (obj.storeName || obj.branchName ? obj.id : null)
-    const candidateName = obj.storeName || obj.store_name || obj.branchName || obj.outletName || obj.shopName || obj.name
-    if (candidateId && typeof candidateName === 'string' && /(dagupan|manila|japa|branch|store|hub|main)/i.test(candidateName)) {
-      const key = String(candidateId)
+    const rawId =
+      unwrapFs(obj.storeId) ||
+      unwrapFs(obj.store_id) ||
+      unwrapFs(obj.outletId) ||
+      unwrapFs(obj.branchId) ||
+      (obj.storeName || obj.branchName ? unwrapFs(obj.id) : null)
+    const rawName =
+      unwrapFs(obj.storeName) ||
+      unwrapFs(obj.store_name) ||
+      unwrapFs(obj.branchName) ||
+      unwrapFs(obj.outletName) ||
+      unwrapFs(obj.shopName) ||
+      unwrapFs(obj.name)
+    if (rawId && typeof rawName === 'string' && /(dagupan|manila|japa|branch|store|hub|main)/i.test(rawName)) {
+      const key = String(rawId)
       targetMap[key] = {
         storeId: key,
-        name: candidateName,
+        name: rawName,
         sourcePath: record.pathname,
         lastSeenAt: record.capturedAt,
       }
@@ -90,7 +141,8 @@ function buildSignatureKey(record, storeHint) {
       return 'unknown-host'
     }
   })()
-  return `${record.method}:${host}${record.pathname}:${storeHint || 'all'}`
+  const queryHint = extractQueryHint(record)
+  return `${record.method}:${host}${record.pathname}:${queryHint || 'plain'}:${storeHint || 'all'}`
 }
 
 async function updateBadge(count) {

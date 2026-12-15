@@ -3,9 +3,9 @@
   window.__JBMS_QASHIER_INSPECTOR_INSTALLED__ = true
 
   const MESSAGE_SOURCE = 'JBMS_QASHIER_INSPECTOR'
-  const MAX_TEXT_LENGTH = 300_000
+  const MAX_TEXT_LENGTH = 5_000_000
   const MAX_ARRAY_SAMPLE = 8
-  const MAX_DEPTH = 6
+  const MAX_DEPTH = 12
 
   const IGNORED_EXTENSIONS = /\.(js|mjs|css|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot)(\?|$)/i
   const IGNORED_HOSTS = [
@@ -212,25 +212,25 @@
           parsedJson = rawResponseData
         } else if (typeof rawResponseData === 'string') {
           const trimmed = rawResponseData.trim()
-          if (trimmed.length > 0 && trimmed.length <= MAX_TEXT_LENGTH && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
-            try {
-              parsedJson = JSON.parse(trimmed)
-            } catch {
-              textPreview = trimmed.slice(0, 300)
+          if (trimmed.length > 0 && trimmed.length <= MAX_TEXT_LENGTH) {
+            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+              try {
+                parsedJson = JSON.parse(trimmed)
+              } catch {
+                textPreview = trimmed.slice(0, 6000)
+              }
+            } else if (/firestore|googleapis\.com|qashier\.com/i.test(parsedUrl.hostname)) {
+              // Capture Google Firestore Listen/channel or length-prefixed framing preview
+              textPreview = trimmed.slice(0, 8000)
             }
-          } else if (trimmed.length > MAX_TEXT_LENGTH && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
-            // Best effort parse even for large JSON arrays
-            try {
-              parsedJson = JSON.parse(rawResponseData)
-            } catch {
-              textPreview = `[Large response len=${rawResponseData.length}]`
-            }
+          } else if (trimmed.length > MAX_TEXT_LENGTH) {
+            textPreview = `[Large response len=${rawResponseData.length}]`
           }
         }
       }
 
       // Skip HTML pages or non-JSON asset fetches unless status >= 400 or API path
-      const looksLikeApiPath = /\/(api|v\d+|graphql|cash|sale|order|transact|report|customer|store|branch|auth|pos)/i.test(
+      const looksLikeApiPath = /\/(api|v\d+|graphql|cash|sale|order|transact|report|customer|store|branch|auth|pos|documents|listen)/i.test(
         parsedUrl.pathname
       )
       const isJson = Boolean(parsedJson) || /json/i.test(contentType || '')
