@@ -420,21 +420,29 @@
       const reader = clone.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
-      let emissions = 0
+      let docEmissions = 0
+      let metaEmissions = 0
       let lastEmitAt = 0
 
       function flush(force) {
         const now = Date.now()
         if (!force && now - lastEmitAt < 900) return
-        if (!buffer.trim() || emissions >= 5) return
+        if (!buffer.trim()) return
+        const hasDocs = buffer.includes('documentChange')
+        if (hasDocs) {
+          if (docEmissions >= 25) return
+          docEmissions++
+        } else {
+          if (!force && metaEmissions >= 3) return
+          metaEmissions++
+        }
         lastEmitAt = now
-        emissions++
         buildAndEmit(meta, response.status, contentType, buffer)
       }
 
       ;(async () => {
         try {
-          while (emissions < 5 && buffer.length < 350_000) {
+          while (docEmissions < 25 && buffer.length < 2_000_000) {
             const { value, done } = await reader.read()
             if (value) {
               buffer += decoder.decode(value, { stream: !done })
@@ -464,6 +472,7 @@
       const inspect = shouldInspectUrl(rawUrl)
 
       let meta = null
+      let reqBodyPromise = null
       if (inspect) {
         try {
           const mergedHeaders = new Headers(resource instanceof Request ? resource.headers : undefined)
@@ -472,12 +481,22 @@
           }
           const method = (init?.method || (resource instanceof Request ? resource.method : 'GET') || 'GET').toUpperCase()
           const credentials = init?.credentials || (resource instanceof Request ? resource.credentials : 'same-origin')
+          let reqSummary = safeParseRequestBody(init?.body)
+          if (!reqSummary && resource instanceof Request && resource.body && !resource.bodyUsed && method !== 'GET' && method !== 'HEAD') {
+            reqBodyPromise = resource
+              .clone()
+              .text()
+              .then((t) => {
+                if (meta && t) meta.requestBodySummary = safeParseRequestBody(t)
+              })
+              .catch(() => {})
+          }
           meta = {
             url: rawUrl,
             method,
             credentials,
             headerInfo: classifyHeaders(mergedHeaders),
-            requestBodySummary: safeParseRequestBody(init?.body),
+            requestBodySummary: reqSummary,
           }
         } catch {
           meta = null
@@ -488,6 +507,7 @@
 
       if (meta && response) {
         try {
+          if (reqBodyPromise) await reqBodyPromise
           const contentType = response.headers.get('content-type') || ''
           const contentDisposition = response.headers.get('content-disposition') || ''
           const isWebChannel = /\/google\.firestore\.v1\.Firestore\/Listen/i.test(meta.url)
@@ -562,21 +582,28 @@
 
         const isWebChannel = /\/google\.firestore\.v1\.Firestore\/Listen/i.test(rawMeta.url)
         let lastStreamEmit = 0
-        let streamCount = 0
+        let streamDocCount = 0
+        let streamMetaCount = 0
 
         if (isWebChannel) {
           this.addEventListener('progress', function onStreamProgress() {
             try {
-              if (streamCount >= 5) return
+              if (streamDocCount >= 25) return
               const now = Date.now()
               if (now - lastStreamEmit < 850) return
               if (this.responseType !== '' && this.responseType !== 'text') return
               const text = this.responseText || ''
-              if (!text || (!text.includes('documentChange') && !text.includes('targetChange') && text.length < 200)) return
+              if (!text) return
+              const hasDocs = text.includes('documentChange')
+              if (hasDocs) {
+                streamDocCount++
+              } else {
+                if (streamMetaCount >= 3 || (!text.includes('targetChange') && text.length < 200)) return
+                streamMetaCount++
+              }
               lastStreamEmit = now
-              streamCount++
               const contentType = this.getResponseHeader('content-type') || ''
-              buildAndEmit(meta, this.status || 200, contentType, text.slice(0, 350_000))
+              buildAndEmit(meta, this.status || 200, contentType, text.slice(0, 2_000_000))
             } catch {
               // ignore
             }
