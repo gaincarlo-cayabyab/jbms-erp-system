@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "JBMS Qashier Inspector (Read-Only)",
+  "version": "0.1.0",
+  "description": "Phase 1 passive read-only inspector that captures QashierHQ API endpoint URLs, headers, and JSON schemas for JBMS ERP integration.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "JBMS Qashier Inspector (Read-Only)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://hq.qashier.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://hq.qashier.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://hq.qashier.com/*"],
+      "js": ["interceptor.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    }
+  ]
+}
