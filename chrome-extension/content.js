@@ -43,16 +43,18 @@
     if (!message || message.type !== 'RUN_QASHIER_PULL') return false
 
     const requestId = `pull_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const rawTimeout = Number(message?.payload?.timeoutMs)
+    const timeoutMs = Number.isFinite(rawTimeout) ? Math.min(180_000, Math.max(30_000, rawTimeout)) : 90_000
     const timer = setTimeout(() => {
       if (pendingPulls.has(requestId)) {
         pendingPulls.delete(requestId)
         sendResponse({
           ok: false,
           authError: false,
-          error: 'Timed out waiting for hq.qashier.com tab response (try refreshing QashierHQ tab).',
+          error: `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for hq.qashier.com tab response (try refreshing QashierHQ tab).`,
         })
       }
-    }, 45_000)
+    }, timeoutMs)
 
     pendingPulls.set(requestId, (result) => {
       clearTimeout(timer)

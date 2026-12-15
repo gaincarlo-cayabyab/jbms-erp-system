@@ -53,6 +53,9 @@ function render(bridge, inspector) {
   document.getElementById('cntReports').textContent = String(counts.dailyReports || 0)
   document.getElementById('cntCustomers').textContent = String(counts.customers || 0)
 
+  const isSyncing = status.state === 'SYNCING'
+  setButtonsBusy(isSyncing)
+
   const qLen = (bridge.retryQueue || []).length
   document.getElementById('queueBadge').textContent = qLen > 0 ? `${qLen} queued` : ''
 
@@ -152,9 +155,26 @@ document.getElementById('btnTestConn').addEventListener('click', async () => {
   })
 })
 
-function triggerSync(daysBack, customerPagesLimit) {
+function triggerSync(daysBack, customerPagesLimit, skipStorePull = false) {
   setButtonsBusy(true)
-  chrome.runtime.sendMessage({ type: 'TRIGGER_SYNC', daysBack, customerPagesLimit }, (resp) => {
+  if (currentBridge) {
+    render(
+      {
+        ...currentBridge,
+        status: {
+          ...(currentBridge.status || {}),
+          state: 'SYNCING',
+          message: skipStorePull
+            ? 'Syncing full customer directory in safe chunks...'
+            : daysBack > 0
+              ? `Running ${daysBack + 1}-day backfill...`
+              : 'Syncing QashierHQ → JBMS ERP...',
+        },
+      },
+      currentInspector
+    )
+  }
+  chrome.runtime.sendMessage({ type: 'TRIGGER_SYNC', daysBack, customerPagesLimit, skipStorePull }, (resp) => {
     setButtonsBusy(false)
     if (resp?.state) {
       render(resp.state, currentInspector)
@@ -164,9 +184,9 @@ function triggerSync(daysBack, customerPagesLimit) {
   })
 }
 
-document.getElementById('btnSyncNow').addEventListener('click', () => triggerSync(0, 1))
-document.getElementById('btnBackfill7').addEventListener('click', () => triggerSync(6, 1))
-document.getElementById('btnCustomersFull').addEventListener('click', () => triggerSync(0, 100))
+document.getElementById('btnSyncNow').addEventListener('click', () => triggerSync(0, 1, false))
+document.getElementById('btnBackfill7').addEventListener('click', () => triggerSync(6, 1, false))
+document.getElementById('btnCustomersFull').addEventListener('click', () => triggerSync(0, 150, true))
 
 document.getElementById('btnDownloadSchemas').addEventListener('click', () => {
   if (!currentInspector) return
@@ -195,3 +215,6 @@ document.getElementById('btnClearSchemas').addEventListener('click', () => {
 })
 
 loadAllState()
+setInterval(() => {
+  if (currentBridge?.status?.state === 'SYNCING') loadAllState()
+}, 1500)

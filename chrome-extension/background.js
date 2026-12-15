@@ -11,6 +11,7 @@ const VERIFIED_STORES = {
 }
 
 let writeQueue = Promise.resolve()
+let activeSyncPromise = null
 
 function enqueueStorageTask(taskFn) {
   writeQueue = writeQueue.then(taskFn).catch((err) => {
@@ -213,7 +214,57 @@ async function findActiveQashierTab() {
   return active || tabs[0]
 }
 
-async function runSyncCycle({ daysBack = 0, customerPagesLimit = 1, sourceMode = 'ACTIVE_POLL' } = {}) {
+async function handleTabPullError(pullResult) {
+  if (pullResult?.authError) {
+    const isRate = pullResult.status === 429
+    await chrome.alarms.clear(POLL_ALARM_NAME)
+    const state = await saveBridgeState((cur) => ({
+      ...cur,
+      config: {
+        ...cur.config,
+        autoSyncEnabled: false,
+      },
+      status: {
+        ...cur.status,
+        state: isRate ? 'RATE_LIMITED' : 'AUTH_EXPIRED',
+        message: isRate
+          ? 'Paused (HTTP 429 rate limit) — wait a few minutes before retrying.'
+          : 'Session Expired — please log in or refresh hq.qashier.com.',
+        authPausedAt: new Date().toISOString(),
+      },
+    }))
+    await updateActionBadge(state)
+    return { ok: false, error: state.status.message, state }
+  }
+
+  const state = await saveBridgeState((cur) => ({
+    ...cur,
+    status: {
+      ...cur.status,
+      state: 'ERROR',
+      message: pullResult?.error || 'Failed reading QashierHQ data.',
+    },
+  }))
+  await updateActionBadge(state)
+  return { ok: false, error: state.status.message, state }
+}
+
+async function runSyncCycle(options = {}) {
+  if (activeSyncPromise) {
+    if (options?.sourceMode === 'ACTIVE_POLL') {
+      return { ok: false, skipped: true, error: 'Sync already in progress.' }
+    }
+    const curState = await getBridgeState()
+    return { ok: false, error: 'A sync is already running — wait a few seconds and retry.', state: curState }
+  }
+  activeSyncPromise = executeSyncCycleInternal(options).finally(() => {
+    activeSyncPromise = null
+  })
+  return activeSyncPromise
+}
+
+async function executeSyncCycleInternal({ daysBack = 0, customerPagesLimit = 1, skipStorePull = false, sourceMode = 'ACTIVE_POLL' } = {}) {
+  const CUSTOMER_CHUNK_PAGES = 8
   let state = await getBridgeState()
 
   if (!state.config.erpBaseUrl || !state.config.syncSecret) {
@@ -234,7 +285,11 @@ async function runSyncCycle({ daysBack = 0, customerPagesLimit = 1, sourceMode =
     status: {
       ...cur.status,
       state: 'SYNCING',
-      message: daysBack > 0 ? `Running ${daysBack + 1}-day backfill from QashierHQ...` : 'Syncing QashierHQ → JBMS ERP...',
+      message: skipStorePull
+        ? 'Syncing full Qashier customer directory...'
+        : daysBack > 0
+          ? `Running ${daysBack + 1}-day backfill from QashierHQ...`
+          : 'Syncing QashierHQ → JBMS ERP...',
     },
   }))
   await updateActionBadge(state)
@@ -258,7 +313,7 @@ async function runSyncCycle({ daysBack = 0, customerPagesLimit = 1, sourceMode =
   }
 
   const enabledStores = Object.values(VERIFIED_STORES).filter((s) => state.config.enabledBranches[s.branchCode] !== false)
-  if (enabledStores.length === 0) {
+  if (!skipStorePull && enabledStores.length === 0) {
     state = await saveBridgeState((cur) => ({
       ...cur,
       status: {
@@ -271,85 +326,91 @@ async function runSyncCycle({ daysBack = 0, customerPagesLimit = 1, sourceMode =
     return { ok: false, error: state.status.message }
   }
 
-  let pullResult
-  try {
-    pullResult = await chrome.tabs.sendMessage(tab.id, {
-      type: 'RUN_QASHIER_PULL',
-      payload: {
-        clientId: state.config.qashierClientId || 'SA0UpMfUUMYBereWjWtf',
-        stores: enabledStores,
-        daysBack,
-        customerPagesLimit,
-      },
-    })
-  } catch {
-    state = await saveBridgeState((cur) => ({
-      ...cur,
-      status: {
-        ...cur.status,
-        state: 'ERROR',
-        message: 'Could not reach QashierHQ tab script — refresh hq.qashier.com (F5) once.',
-      },
-    }))
-    await updateActionBadge(state)
-    return { ok: false, error: state.status.message }
-  }
+  const counts = { cashLogs: 0, sales: 0, dailyReports: 0, customers: 0 }
+  const queuedBatches = []
+  let fatalErpError = null
+  let pagesRemaining = Math.max(0, Number(customerPagesLimit ?? 0))
+  let nextCustomerToken = null
+  let iteration = 0
 
-  if (!pullResult?.ok) {
-    if (pullResult?.authError) {
-      const isRate = pullResult.status === 429
-      await chrome.alarms.clear(POLL_ALARM_NAME)
+  while (iteration === 0 || (nextCustomerToken && pagesRemaining > 0)) {
+    const chunkPages = pagesRemaining > 0 ? Math.min(CUSTOMER_CHUNK_PAGES, pagesRemaining) : 0
+    const isFollowUpCustomerChunk = iteration > 0
+    if (isFollowUpCustomerChunk) {
       state = await saveBridgeState((cur) => ({
         ...cur,
-        config: {
-          ...cur.config,
-          autoSyncEnabled: false,
-        },
         status: {
           ...cur.status,
-          state: isRate ? 'RATE_LIMITED' : 'AUTH_EXPIRED',
-          message: isRate
-            ? 'Paused (HTTP 429 rate limit) — wait a few minutes before retrying.'
-            : 'Session Expired — please log in or refresh hq.qashier.com.',
-          authPausedAt: new Date().toISOString(),
+          state: 'SYNCING',
+          lastCounts: { ...counts },
+          message: `Syncing customers... (${counts.customers} synced so far)`,
+        },
+      }))
+    }
+
+    let pullResult
+    try {
+      pullResult = await chrome.tabs.sendMessage(tab.id, {
+        type: 'RUN_QASHIER_PULL',
+        payload: {
+          clientId: state.config.qashierClientId || 'SA0UpMfUUMYBereWjWtf',
+          stores: enabledStores,
+          daysBack: isFollowUpCustomerChunk ? 0 : daysBack,
+          skipStorePull: isFollowUpCustomerChunk ? true : Boolean(skipStorePull),
+          customerPagesLimit: chunkPages,
+          customerStartToken: nextCustomerToken,
+          timeoutMs: daysBack > 0 ? 120_000 : 90_000,
+        },
+      })
+    } catch {
+      if (isFollowUpCustomerChunk) {
+        fatalErpError = `Interrupted after saving ${counts.customers} customers — refresh hq.qashier.com and retry.`
+        break
+      }
+      state = await saveBridgeState((cur) => ({
+        ...cur,
+        status: {
+          ...cur.status,
+          state: 'ERROR',
+          message: 'Could not reach QashierHQ tab script — refresh hq.qashier.com (F5) once.',
         },
       }))
       await updateActionBadge(state)
       return { ok: false, error: state.status.message }
     }
 
-    state = await saveBridgeState((cur) => ({
-      ...cur,
-      status: {
-        ...cur.status,
-        state: 'ERROR',
-        message: pullResult?.error || 'Failed reading QashierHQ data.',
-      },
-    }))
-    await updateActionBadge(state)
-    return { ok: false, error: state.status.message }
-  }
-
-  const batches = Array.isArray(pullResult.batches) ? pullResult.batches : []
-  const counts = { cashLogs: 0, sales: 0, dailyReports: 0, customers: 0 }
-  const queuedBatches = []
-  let fatalErpError = null
-
-  for (const batch of batches) {
-    const payload = { ...batch, sourceMode }
-    try {
-      const res = await postBatchToErp(state.config.erpBaseUrl, state.config.syncSecret, payload, state.config.vercelBypassSecret)
-      if (batch.dataset === 'CASH_MANAGEMENT') counts.cashLogs += Number(res.recordsUpserted || 0)
-      if (batch.dataset === 'SALES') counts.sales += Number(res.recordsUpserted || 0)
-      if (batch.dataset === 'DAILY_REPORT') counts.dailyReports += Number(res.recordsUpserted || 0)
-      if (batch.dataset === 'CUSTOMERS') counts.customers += Number(res.recordsUpserted || 0)
-    } catch (err) {
-      if (err?.httpStatus === 401 || err?.httpStatus === 400) {
-        fatalErpError = err.message
+    if (!pullResult?.ok) {
+      if (isFollowUpCustomerChunk && !pullResult?.authError) {
+        fatalErpError = `Partial customer sync (${counts.customers} saved): ${pullResult?.error || 'Chunk failed'}`
         break
       }
-      queuedBatches.push(payload)
+      const errOut = await handleTabPullError(pullResult)
+      return { ok: false, error: errOut.error, state: errOut.state }
     }
+
+    const batches = Array.isArray(pullResult.batches) ? pullResult.batches : []
+    for (const batch of batches) {
+      const payload = { ...batch, sourceMode }
+      try {
+        const res = await postBatchToErp(state.config.erpBaseUrl, state.config.syncSecret, payload, state.config.vercelBypassSecret)
+        if (batch.dataset === 'CASH_MANAGEMENT') counts.cashLogs += Number(res.recordsUpserted || 0)
+        if (batch.dataset === 'SALES') counts.sales += Number(res.recordsUpserted || 0)
+        if (batch.dataset === 'DAILY_REPORT') counts.dailyReports += Number(res.recordsUpserted || 0)
+        if (batch.dataset === 'CUSTOMERS') counts.customers += Number(res.recordsUpserted || 0)
+      } catch (err) {
+        if (err?.httpStatus === 401 || err?.httpStatus === 400) {
+          fatalErpError = err.message
+          break
+        }
+        queuedBatches.push(payload)
+      }
+    }
+
+    if (fatalErpError) break
+    const fetchedPages = Math.max(chunkPages > 0 ? Number(pullResult.customerPagesFetched || chunkPages) : 0, 0)
+    pagesRemaining = Math.max(0, pagesRemaining - fetchedPages)
+    nextCustomerToken = pullResult.nextCustomerToken || null
+    iteration++
   }
 
   const nowIso = new Date().toISOString()
@@ -362,7 +423,8 @@ async function runSyncCycle({ daysBack = 0, customerPagesLimit = 1, sourceMode =
           ...cur.status,
           state: 'ERROR',
           lastSyncAt: nowIso,
-          message: `JBMS ERP rejected sync: ${fatalErpError}`,
+          lastCounts: counts,
+          message: `JBMS ERP sync note: ${fatalErpError}`,
         },
       }
     }
@@ -661,6 +723,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     runSyncCycle({
       daysBack: Number(message.daysBack || 0),
       customerPagesLimit: Number(message.customerPagesLimit ?? 1),
+      skipStorePull: Boolean(message.skipStorePull),
       sourceMode: 'MANUAL_SYNC',
     }).then((res) => sendResponse(res))
     return true

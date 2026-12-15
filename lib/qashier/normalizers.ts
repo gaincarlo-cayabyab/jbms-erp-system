@@ -182,23 +182,34 @@ export function normalizeCashLogRecord(
   const raw = unwrapQashierRecord(rawInput)
   const qashierRecordId = pickString(raw, ['_firestoreId', 'id', 'cashTransactionId', 'recordId'])
 
-  const summaryLabel = pickString(raw, ['summary', 'type', 'actionType', 'cashType', 'transactionType', 'kind'])
-  const notes = pickString(raw, ['notes', 'note', 'remarks', 'remark', 'reason', 'description'])
+  const summaryLabel =
+    pickString(raw, ['summary', 'type', 'actionType', 'cashType', 'transactionType', 'kind']) ??
+    (raw.tallyTransaction ? 'Tally' : null)
+  const notes = pickString(raw, ['cashTransactionNotes', 'notes', 'note', 'remarks', 'remark', 'reason', 'description'])
   const staffName = pickString(raw, ['staffName', 'staff', 'cashierName', 'employeeName', 'userName', 'createdByName', 'createdBy'])
 
   let amount = toNumber(raw.amount ?? raw.cashAmount ?? raw.value ?? raw.totalAmount ?? raw.cashInOutAmount, 0)
-  const upperSummary = (summaryLabel || '').toUpperCase()
+  const resolvedSummaryLabel = summaryLabel ?? (amount < 0 ? 'Cash Out' : 'Cash In')
+  const upperSummary = resolvedSummaryLabel.toUpperCase()
   if ((upperSummary.includes('OUT') || upperSummary === 'ENDING BALANCE') && amount > 0 && raw.amount === undefined) {
     amount = -Math.abs(amount)
   }
 
-  const actionType = classifyCashAction(summaryLabel, notes, amount)
+  const actionType = classifyCashAction(resolvedSummaryLabel, notes, amount)
   const occurredAt = toIsoTimestamp(
     raw.cashTransactionDate ?? raw.occurredAt ?? raw.createdAt ?? raw.timestamp ?? raw._createTime ?? raw.date
   )
 
-  const systemExpected = toNullableNumber(raw.systemExpectedAmount ?? raw.expectedAmount ?? raw.systemAmount)
-  const manualCounted = toNullableNumber(raw.manualCountedAmount ?? raw.actualAmount ?? raw.countedAmount)
+  const isTally = Boolean(raw.tallyTransaction) || actionType === 'TALLY' || actionType === 'ENDING_BALANCE'
+  const systemExpected = toNullableNumber(
+    raw.systemExpectedAmount ?? raw.expectedAmount ?? raw.systemAmount ?? (isTally ? raw.previousCashAmount : undefined)
+  )
+  const manualCounted = toNullableNumber(
+    (isTally ? raw.manuallyCountedAmount : undefined) ??
+      raw.manualCountedAmount ??
+      raw.actualAmount ??
+      raw.countedAmount
+  )
   const variance =
     toNullableNumber(raw.varianceAmount ?? raw.variance) ??
     (manualCounted !== null && systemExpected !== null ? Number((manualCounted - systemExpected).toFixed(2)) : null)
@@ -215,7 +226,7 @@ export function normalizeCashLogRecord(
     branch_id: branchId,
     qashier_store_id: qashierStoreId,
     action_type: actionType,
-    summary_label: summaryLabel,
+    summary_label: resolvedSummaryLabel,
     amount,
     system_expected_amount: systemExpected,
     manual_counted_amount: manualCounted,
@@ -268,15 +279,42 @@ export function normalizeSalesRecord(rawInput: unknown, branchId: JbmsBranchId, 
     qashierOrderId ||
     `QASH-${branchId}-${sha256Hex(`${transactedAt}|${idx}|${JSON.stringify(raw)}`).slice(0, 14)}`
 
-  const gross = toNumber(raw.grossAmount ?? raw.grossSales ?? raw.subtotal ?? raw.totalAmount ?? raw.amount, 0)
-  const discount = toNumber(raw.discountAmount ?? raw.totalDiscount ?? raw.discount, 0)
-  const tax = toNumber(raw.taxAmount ?? raw.totalTax ?? raw.tax, 0)
-  const net = toNumber(raw.netAmount ?? raw.netSales ?? raw.totalPaid ?? raw.finalAmount ?? raw.total ?? gross - discount, 0)
+  const phBir = raw.phBir && typeof raw.phBir === 'object' ? (raw.phBir as Record<string, unknown>) : null
+  const phBirDiscount = phBir
+    ? toNumber(phBir.normalDiscount, 0) + toNumber(phBir.totalBirDiscountAmount, 0)
+    : undefined
+
+  const gross = toNumber(
+    raw.grossAmount ??
+      raw.grossSales ??
+      (toNumber(phBir?.originalSubtotal, 0) > 0 ? phBir?.originalSubtotal : undefined) ??
+      raw.subtotal ??
+      raw.totalAmount ??
+      raw.amount,
+    0
+  )
+  const discount = toNumber(
+    raw.discountAmount ?? raw.totalDiscount ?? raw.discount ?? (phBirDiscount !== undefined ? phBirDiscount : undefined),
+    0
+  )
+  const tax = toNumber(raw.taxAmount ?? raw.vatAmount ?? phBir?.vatAmount ?? raw.totalTax ?? raw.tax, 0)
+  const net = toNumber(
+    raw.netAmount ??
+      raw.netSales ??
+      raw.totalPaid ??
+      raw.finalAmount ??
+      raw.totalAmount ??
+      phBir?.totalAmount ??
+      raw.total ??
+      gross - discount,
+    0
+  )
 
   const isVoided =
     Boolean(raw.voided) ||
     Boolean(raw.isVoided) ||
     Boolean(raw.isVoid) ||
+    Boolean(raw.cancelled) ||
     raw.stillValid === false ||
     String(raw.status || '').toUpperCase().includes('VOID')
   const isRefunded = Boolean(raw.refunded) || String(raw.status || '').toUpperCase().includes('REFUND')
@@ -285,7 +323,7 @@ export function normalizeSalesRecord(rawInput: unknown, branchId: JbmsBranchId, 
   const paymentMethod = pickString(raw, ['paymentMethod', 'paymentType', 'payMethod', 'payment'])
   const paymentSplits = parsePaymentSplits(raw, net)
 
-  const rawItems = raw.items ?? raw.orderItems ?? raw.products ?? raw.lineItems ?? []
+  const rawItems = raw.transactionItem ?? raw.items ?? raw.orderItems ?? raw.products ?? raw.lineItems ?? []
   const items = Array.isArray(rawItems) ? rawItems : []
 
   return {

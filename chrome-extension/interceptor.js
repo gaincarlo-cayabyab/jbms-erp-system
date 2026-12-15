@@ -80,10 +80,27 @@
 
   function readTokenFromIndexedDb() {
     return new Promise((resolve) => {
+      let settled = false
+      const finish = (val) => {
+        if (settled) return
+        settled = true
+        resolve(val)
+      }
+      const guard = setTimeout(() => finish(null), 3000)
       try {
-        if (typeof indexedDB === 'undefined') return resolve(null)
+        if (typeof indexedDB === 'undefined') {
+          clearTimeout(guard)
+          return finish(null)
+        }
         const req = indexedDB.open('firebaseLocalStorageDb')
-        req.onerror = () => resolve(null)
+        req.onerror = () => {
+          clearTimeout(guard)
+          finish(null)
+        }
+        req.onblocked = () => {
+          clearTimeout(guard)
+          finish(null)
+        }
         req.onupgradeneeded = () => {
           // Do not create empty DB if Qashier didn't create it
           try {
@@ -91,21 +108,24 @@
           } catch {
             // ignore
           }
-          resolve(null)
+          clearTimeout(guard)
+          finish(null)
         }
         req.onsuccess = () => {
           try {
             const db = req.result
             if (!db.objectStoreNames.contains('firebaseLocalStorage')) {
               db.close()
-              return resolve(null)
+              clearTimeout(guard)
+              return finish(null)
             }
             const tx = db.transaction('firebaseLocalStorage', 'readonly')
             const store = tx.objectStore('firebaseLocalStorage')
             const allReq = store.getAll()
             allReq.onerror = () => {
               db.close()
-              resolve(null)
+              clearTimeout(guard)
+              finish(null)
             }
             allReq.onsuccess = () => {
               const items = allReq.result || []
@@ -118,18 +138,22 @@
                 }
                 if (typeof token === 'string' && token.length > 50 && (!exp || exp > Date.now() + 15_000)) {
                   db.close()
-                  return resolve(token)
+                  clearTimeout(guard)
+                  return finish(token)
                 }
               }
               db.close()
-              resolve(null)
+              clearTimeout(guard)
+              finish(null)
             }
           } catch {
-            resolve(null)
+            clearTimeout(guard)
+            finish(null)
           }
         }
       } catch {
-        resolve(null)
+        clearTimeout(guard)
+        finish(null)
       }
     })
   }
@@ -179,7 +203,11 @@
   }
 
   async function readOnlyJsonRequest(nativeFetch, url, options) {
-    const res = await nativeFetch(url, options)
+    const reqOptions = { ...(options || {}) }
+    if (!reqOptions.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      reqOptions.signal = AbortSignal.timeout(20_000)
+    }
+    const res = await nativeFetch(url, reqOptions)
     if (res.status === 401 || res.status === 403 || res.status === 429) {
       return { authError: true, status: res.status, data: null }
     }
@@ -644,7 +672,9 @@
     const clientId = params.clientId || 'SA0UpMfUUMYBereWjWtf'
     const stores = Array.isArray(params.stores) ? params.stores : []
     const daysBack = Number(params.daysBack || 0)
-    const customerPagesLimit = Number(params.customerPagesLimit || 0)
+    const skipStorePull = Boolean(params.skipStorePull)
+    const customerPagesLimit = Number(params.customerPagesLimit ?? 0)
+    const customerStartToken = typeof params.customerStartToken === 'string' && params.customerStartToken ? params.customerStartToken : null
     const win = buildWindowRange(daysBack)
     const apiKey = liveSession.firebaseApiKey || DEFAULT_FIREBASE_API_KEY
 
@@ -664,7 +694,8 @@
 
     const batches = []
 
-    for (const store of stores) {
+    if (!skipStorePull) {
+      for (const store of stores) {
       const storeId = store.storeId
       if (!storeId) continue
 
@@ -839,15 +870,17 @@
           latestTransactionTime: latestTimeRes.data?.data?.latestTransactionTime ?? null,
         },
       })
+      }
     }
 
     // 4. Optional Paginated Read-Only Customer Directory Pull (GET)
+    let nextCustomerToken = null
+    let customerPagesFetched = 0
     if (customerPagesLimit > 0) {
-      let nextToken = null
-      let pagesFetched = 0
+      let nextToken = customerStartToken
       const allCustomers = []
 
-      while (pagesFetched < customerPagesLimit) {
+      while (customerPagesFetched < customerPagesLimit) {
         const qs = new URLSearchParams({ pageSize: '100' })
         if (nextToken) qs.set('pageToken', nextToken)
         const custUrl = `https://api1.qashier.com/v3/loyalty/hq/${encodeURIComponent(clientId)}/customers?${qs.toString()}`
@@ -864,10 +897,14 @@
         const rows = Array.isArray(custRes.data?.customers) ? custRes.data.customers : []
         allCustomers.push(...rows)
         nextToken = custRes.data?.nextPageToken || null
-        pagesFetched++
-        if (!nextToken || rows.length === 0) break
+        customerPagesFetched++
+        if (!nextToken || rows.length === 0) {
+          nextToken = null
+          break
+        }
       }
 
+      nextCustomerToken = nextToken
       if (allCustomers.length > 0) {
         batches.push({
           dataset: 'CUSTOMERS',
@@ -880,6 +917,8 @@
     return {
       ok: true,
       batches,
+      nextCustomerToken,
+      customerPagesFetched,
       hasMoreMeta: { reportDate: win.reportDate, startDateStr: win.startDateStr },
     }
   }
