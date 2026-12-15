@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "JBMS Qashier Inspector (Read-Only)",
-  "version": "0.1.0",
-  "description": "Phase 1 passive read-only inspector that captures QashierHQ API endpoint URLs, headers, and JSON schemas for JBMS ERP integration.",
+  "name": "JBMS Qashier Sync Bridge",
+  "version": "1.0.0",
+  "description": "Automated read-only sync bridge between QashierHQ (Dagupan Main & Manila) and JBMS ERP, with built-in schema diagnostics.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -10,17 +10,28 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "JBMS Qashier Inspector (Read-Only)",
+    "default_title": "JBMS Qashier Sync Bridge",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png"
     }
   },
   "permissions": [
-    "storage"
+    "storage",
+    "alarms",
+    "tabs"
   ],
   "host_permissions": [
-    "https://hq.qashier.com/*"
+    "https://hq.qashier.com/*",
+    "https://api1.qashier.com/*",
+    "https://firestore.googleapis.com/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "https://*.vercel.app/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "background": {
     "service_worker": "background.js"

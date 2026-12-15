@@ -1,128 +1,192 @@
-let currentState = null
+let currentBridge = null
+let currentInspector = null
 
-function updateCoveragePill(elId, count) {
-  const el = document.getElementById(elId)
-  if (!el) return
-  const badge = el.querySelector('.cov-badge')
-  if (badge) badge.textContent = String(count)
-  el.classList.toggle('done', count > 0)
+function formatTimeAgo(iso) {
+  if (!iso) return 'Never'
+  const diffSec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
+  if (diffSec < 60) return `${diffSec}s ago`
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
+function render(bridge, inspector) {
+  currentBridge = bridge
+  currentInspector = inspector
 
-function render(state) {
-  currentState = state
-  const captures = state?.captures || []
-  const stores = Object.values(state?.discoveredStores || {})
+  const status = bridge.status || {}
+  const cfg = bridge.config || {}
+  const counts = status.lastCounts || {}
 
-  document.getElementById('statEndpoints').textContent = String(captures.length)
-  document.getElementById('statHits').textContent = String(state?.totalHits || 0)
-  document.getElementById('statStores').textContent = String(stores.length)
-
-  const counts = {
-    STORES: 0,
-    CASH_MANAGEMENT: 0,
-    SALES_TRANSACTIONS: 0,
-    CUSTOMERS: 0,
-  }
-  for (const c of captures) {
-    if (counts[c.category] !== undefined) counts[c.category]++
-  }
-
-  updateCoveragePill('covStores', counts.STORES + (stores.length > 0 ? 1 : 0))
-  updateCoveragePill('covCash', counts.CASH_MANAGEMENT)
-  updateCoveragePill('covSales', counts.SALES_TRANSACTIONS)
-  updateCoveragePill('covCustomers', counts.CUSTOMERS)
-
-  const storesCard = document.getElementById('storesCard')
-  const storesList = document.getElementById('storesList')
-  if (stores.length > 0) {
-    storesCard.style.display = 'block'
-    storesList.innerHTML = stores
-      .map((s) => `<span class="store-chip">${escapeHtml(s.storeId)} · ${escapeHtml(s.name)}</span>`)
-      .join('')
+  const pill = document.getElementById('statusPill')
+  pill.className = 'status-pill'
+  if (status.state === 'ACTIVE') {
+    pill.classList.add('active')
+    pill.textContent = 'Auto-Sync 2m'
+  } else if (status.state === 'SYNCING') {
+    pill.classList.add('syncing')
+    pill.textContent = 'Syncing...'
+  } else if (status.state === 'AUTH_EXPIRED') {
+    pill.classList.add('auth')
+    pill.textContent = 'Session Expired'
+  } else if (status.state === 'RATE_LIMITED') {
+    pill.classList.add('error')
+    pill.textContent = 'Rate Limited (429)'
+  } else if (status.state === 'ERROR') {
+    pill.classList.add('error')
+    pill.textContent = 'Attention'
   } else {
-    storesCard.style.display = 'none'
-    storesList.innerHTML = ''
+    pill.textContent = 'Ready'
   }
 
-  const listEl = document.getElementById('endpointsList')
-  if (captures.length === 0) {
-    listEl.innerHTML =
-      '<div class="empty">Open https://hq.qashier.com and browse Cash Management, Transactions, and Customers to capture schemas.</div>'
-  } else {
-    listEl.innerHTML = captures
-      .map((c) => {
-        const isPost = c.method !== 'GET'
-        const isErr = c.status >= 400 || c.status === 0
-        const authLabel =
-          c.authHints && c.authHints.length > 0
-            ? c.authHints.map((a) => `${a.header}${a.scheme ? ` (${a.scheme})` : ''}`).join(', ')
-            : `credentials: ${c.credentials}`
-        return `
-          <div class="ep-row">
-            <div class="ep-top">
-              <span class="ep-method ${isPost ? 'post' : ''}">${escapeHtml(c.method)}</span>
-              <span class="ep-path" title="${escapeHtml(c.url)}">${escapeHtml(c.pathname)}</span>
-              <span class="ep-status ${isErr ? 'err' : ''}">${escapeHtml(c.status)}</span>
-            </div>
-            <div class="ep-meta">
-              <span>${escapeHtml(c.category)}</span>
-              <span>• hits: ${c.hitCount}</span>
-              ${c.storeHint ? `<span>• store: ${escapeHtml(c.storeHint)}</span>` : ''}
-              <span>• ${escapeHtml(authLabel)}</span>
-            </div>
-          </div>
-        `
-      })
-      .join('')
+  document.getElementById('lastSyncText').textContent = status.lastSuccessAt
+    ? `Last OK: ${formatTimeAgo(status.lastSuccessAt)}`
+    : status.lastSyncAt
+      ? `Last attempt: ${formatTimeAgo(status.lastSyncAt)}`
+      : 'Never'
+
+  const msgEl = document.getElementById('statusMessage')
+  msgEl.textContent = status.message || 'Ready.'
+  msgEl.className = `status-banner ${status.state === 'ERROR' || status.state === 'AUTH_EXPIRED' || status.state === 'RATE_LIMITED' ? 'err' : ''}`
+
+  document.getElementById('cntCash').textContent = String(counts.cashLogs || 0)
+  document.getElementById('cntSales').textContent = String(counts.sales || 0)
+  document.getElementById('cntReports').textContent = String(counts.dailyReports || 0)
+  document.getElementById('cntCustomers').textContent = String(counts.customers || 0)
+
+  const qLen = (bridge.retryQueue || []).length
+  document.getElementById('queueBadge').textContent = qLen > 0 ? `${qLen} queued` : ''
+
+  document.getElementById('chkAutoSync').checked = Boolean(cfg.autoSyncEnabled)
+  document.getElementById('chkDagupan').checked = cfg.enabledBranches?.dagupan_main !== false
+  document.getElementById('chkManila').checked = cfg.enabledBranches?.manila_branch !== false
+
+  const urlInput = document.getElementById('inpErpUrl')
+  const secInput = document.getElementById('inpSecret')
+  if (document.activeElement !== urlInput) urlInput.value = cfg.erpBaseUrl || 'http://localhost:3000'
+  if (document.activeElement !== secInput) secInput.value = cfg.syncSecret || ''
+
+  if (!cfg.syncSecret) {
+    document.getElementById('settingsDrawer').open = true
   }
 
-  document.getElementById('btnDownload').disabled = captures.length === 0
+  const epCount = (inspector?.captures || []).length
+  document.getElementById('diagEndpoints').textContent = String(epCount)
+  document.getElementById('btnDownloadSchemas').disabled = epCount === 0
 }
 
-function loadState() {
-  chrome.runtime.sendMessage({ type: 'GET_STATE' }, (resp) => {
+function loadAllState() {
+  chrome.runtime.sendMessage({ type: 'GET_ALL_STATE' }, (resp) => {
     if (chrome.runtime.lastError || !resp?.ok) return
-    render(resp.state)
+    render(resp.bridge, resp.inspector)
   })
 }
 
-document.getElementById('btnDownload').addEventListener('click', () => {
-  if (!currentState) return
-  const exportPayload = {
-    exportedAt: new Date().toISOString(),
-    inspectorVersion: currentState.version || '0.1.0',
-    note: 'Captured passively in read-only mode on https://hq.qashier.com. Tokens and secret keys redacted.',
-    discoveredStores: Object.values(currentState.discoveredStores || {}),
-    totalEndpoints: (currentState.captures || []).length,
-    totalHits: currentState.totalHits || 0,
-    endpoints: currentState.captures || [],
+function saveConfigFromUi(extra = {}) {
+  const erpBaseUrl = document.getElementById('inpErpUrl').value.trim() || 'http://localhost:3000'
+  const syncSecret = document.getElementById('inpSecret').value.trim()
+  const config = {
+    erpBaseUrl,
+    syncSecret,
+    autoSyncEnabled: document.getElementById('chkAutoSync').checked,
+    enabledBranches: {
+      dagupan_main: document.getElementById('chkDagupan').checked,
+      manila_branch: document.getElementById('chkManila').checked,
+    },
+    ...extra,
   }
+  chrome.runtime.sendMessage({ type: 'SAVE_CONFIG', config }, (resp) => {
+    if (resp?.ok) render(resp.bridge, currentInspector)
+  })
+}
 
-  const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' })
+function setButtonsBusy(busy) {
+  document.getElementById('btnSyncNow').disabled = busy
+  document.getElementById('btnBackfill7').disabled = busy
+  document.getElementById('btnCustomersFull').disabled = busy
+}
+
+async function ensureErpOriginPermission(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl)
+    const originPattern = `${parsed.origin}/*`
+    const has = await chrome.permissions.contains({ origins: [originPattern] })
+    if (!has) {
+      await chrome.permissions.request({ origins: [originPattern] })
+    }
+  } catch {
+    // ignore malformed or pre-granted origin
+  }
+}
+
+document.getElementById('chkAutoSync').addEventListener('change', () => saveConfigFromUi())
+document.getElementById('chkDagupan').addEventListener('change', () => saveConfigFromUi())
+document.getElementById('chkManila').addEventListener('change', () => saveConfigFromUi())
+
+document.getElementById('btnSaveSettings').addEventListener('click', async () => {
+  const erpBaseUrl = document.getElementById('inpErpUrl').value.trim() || 'http://localhost:3000'
+  await ensureErpOriginPermission(erpBaseUrl)
+  saveConfigFromUi()
+  document.getElementById('testResult').textContent = 'Settings saved.'
+})
+
+document.getElementById('btnTestConn').addEventListener('click', async () => {
+  const erpBaseUrl = document.getElementById('inpErpUrl').value.trim() || 'http://localhost:3000'
+  await ensureErpOriginPermission(erpBaseUrl)
+  const syncSecret = document.getElementById('inpSecret').value.trim()
+  const resEl = document.getElementById('testResult')
+  resEl.textContent = 'Testing connection...'
+  chrome.runtime.sendMessage({ type: 'TEST_ERP_CONNECTION', erpBaseUrl, syncSecret }, (resp) => {
+    if (!resp?.ok) {
+      resEl.textContent = `Error: ${resp?.error || 'Failed to connect'}`
+      return
+    }
+    const h = resp.health || {}
+    resEl.textContent = h.ready
+      ? `Connected! SQL tables ready (${(h.recentRuns || []).length} recent runs).`
+      : `Connected to secret, but pending server setup: ServiceKey=${Boolean(h.config?.hasServiceRoleKey)}, TablesReady=${Boolean(h.tablesReady)} ${h.tableError ? `(${h.tableError})` : ''}`
+  })
+})
+
+function triggerSync(daysBack, customerPagesLimit) {
+  setButtonsBusy(true)
+  chrome.runtime.sendMessage({ type: 'TRIGGER_SYNC', daysBack, customerPagesLimit }, (resp) => {
+    setButtonsBusy(false)
+    if (resp?.state) {
+      render(resp.state, currentInspector)
+    } else {
+      loadAllState()
+    }
+  })
+}
+
+document.getElementById('btnSyncNow').addEventListener('click', () => triggerSync(0, 1))
+document.getElementById('btnBackfill7').addEventListener('click', () => triggerSync(6, 1))
+document.getElementById('btnCustomersFull').addEventListener('click', () => triggerSync(0, 100))
+
+document.getElementById('btnDownloadSchemas').addEventListener('click', () => {
+  if (!currentInspector) return
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    inspectorVersion: currentInspector.version || '1.0.0',
+    discoveredStores: Object.values(currentInspector.discoveredStores || {}),
+    totalEndpoints: (currentInspector.captures || []).length,
+    endpoints: currentInspector.captures || [],
+  }
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
-  const datePart = new Date().toISOString().slice(0, 10)
   const a = document.createElement('a')
   a.href = url
-  a.download = `qashier-inspector-capture-${datePart}.json`
+  a.download = `qashier-inspector-capture-${new Date().toISOString().slice(0, 10)}.json`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 })
 
-document.getElementById('btnClear').addEventListener('click', () => {
+document.getElementById('btnClearSchemas').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'CLEAR_CAPTURES' }, (resp) => {
-    if (chrome.runtime.lastError || !resp?.ok) return
-    render(resp.state)
+    if (resp?.ok) render(currentBridge, resp.inspector)
   })
 })
 
-loadState()
+loadAllState()

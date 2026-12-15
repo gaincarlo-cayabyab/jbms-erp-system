@@ -1,20 +1,16 @@
-# JBMS Qashier Inspector (Phase 1 — Read-Only)
+# JBMS Qashier Sync Bridge (Manifest V3)
 
-This Chrome Extension (Manifest V3) passively inspects the API requests made while you browse `https://hq.qashier.com`.
+Automated, **strictly read-only** synchronization pipeline between QashierHQ (`https://hq.qashier.com`) and JBMS ERP (`/api/integrations/qashier/sync`).
 
 ## Safety Guarantees
-- **100% Passive Read-Only:** It never sends any network requests to QashierHQ (`GET`, `POST`, `PUT`, `DELETE`, or UI clicks).
-- **Zero Disruption:** Calls `response.clone()` when reading JSON responses so QashierHQ works normally.
-- **Secret Scrubbing:** Auth tokens, cookies, passwords, and API keys are automatically redacted (`[REDACTED]`) before saving or exporting JSON.
+- **Read-Only Against QashierHQ:** Never mutates QashierHQ cash drawers, orders, voids, or settings. Reads only via Firestore `:runQuery`, Qashier Full Report endpoints, and paginated `GET /customers`.
+- **Staging-First in Supabase:** All synced records write idempotently to `qashier_stores`, `qashier_cash_logs`, `qashier_sales`, `qashier_daily_reports`, `qashier_customers`, and `qashier_sync_runs`.
+- **Auth & Rate-Limit Circuit Breaker:** Automatically pauses `chrome.alarms` and sets badge `AUTH` / `429` if QashierHQ reports an expired session (`401`/`403`) or rate limit (`429`).
+- **Offline Retry Queue:** Queues failed ERP uploads (up to 50 batches) in `chrome.storage.local` and flushes cleanly once JBMS ERP reconnects.
 
-## How to Load in Chrome (1 Minute)
-1. Open Chrome and go to `chrome://extensions`.
-2. Toggle **Developer mode** ON (top right corner).
-3. Click **Load unpacked**.
-4. Select this folder: `jbms-erp-system/chrome-extension`.
-5. Log in to **https://hq.qashier.com** normally and navigate through:
-   - **Cash Management** (switch between **Dagupan** and **Manila**, and change date filters)
-   - **Money & Finance → Full Report / Transactions**
-   - **Customers**
-6. Click the **JBMS Qashier Inspector** icon in Chrome's toolbar, verify endpoints were captured, and click **Download Captured Schemas (.json)**.
-7. Share the exported `.json` file back in chat so Phase 2 (Supabase staging SQL) and Phase 3 (Next.js sync endpoint) map 1:1 to your live QashierHQ API!
+## Setup Steps
+1. Run `supabase/migrations/28_qashier_sync_staging.sql` in Supabase SQL Editor.
+2. Add `SUPABASE_SERVICE_ROLE_KEY` and `JBMS_QASHIER_SYNC_SECRET` to `.env.local` (and Vercel Env Vars).
+3. In Chrome (`chrome://extensions`), click **Reload (↻)** on the loaded `chrome-extension` folder.
+4. Open the extension popup → expand **ERP Server Settings** → enter your JBMS ERP URL (`http://localhost:3000` or Vercel URL) and Sync Secret → **Save Settings** → **Test ERP Connection**.
+5. Keep `https://hq.qashier.com` logged in, click **Sync Now (Today)** (or **7-Day Sync**), and enable **Auto-Sync Every 2 Minutes**.
