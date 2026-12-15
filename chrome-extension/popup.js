@@ -185,7 +185,7 @@ function triggerSync(daysBack, customerPagesLimit, skipStorePull = false) {
 }
 
 document.getElementById('btnSyncNow').addEventListener('click', () => triggerSync(0, 1, false))
-document.getElementById('btnBackfill7').addEventListener('click', () => triggerSync(6, 1, false))
+document.getElementById('btnBackfill7').addEventListener('click', () => triggerSync(7, 1, false))
 document.getElementById('btnCustomersFull').addEventListener('click', () => triggerSync(0, 150, true))
 
 document.getElementById('btnDownloadSchemas').addEventListener('click', () => {

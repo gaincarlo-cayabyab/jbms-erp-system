@@ -241,6 +241,33 @@ export function normalizeCashLogRecord(
 }
 
 function parsePaymentSplits(raw: Record<string, unknown>, netAmount: number): Array<{ method: string; amount: number }> {
+  const detailList = raw.paymentMethodDetailList
+  if (Array.isArray(detailList) && detailList.length > 0) {
+    const splits = detailList
+      .map((entry) => {
+        if (!entry || typeof entry !== 'object') return null
+        const obj = entry as Record<string, unknown>
+        const method = pickString(obj, ['paymentMethodName', 'paymentMethod', 'paymentMethodKey', 'method', 'name', 'type'])
+        if (!method) return null
+        return {
+          method,
+          amount: Number(toNumber(obj.amount ?? obj.paidAmount ?? obj.total, 0).toFixed(2)),
+        }
+      })
+      .filter((s): s is { method: string; amount: number } => Boolean(s && (s.amount > 0 || detailList.length === 1)))
+    if (splits.length > 0) return splits
+  }
+
+  if (raw.paymentMethodMap && typeof raw.paymentMethodMap === 'object' && !Array.isArray(raw.paymentMethodMap)) {
+    const entries = Object.entries(raw.paymentMethodMap as Record<string, unknown>)
+      .map(([method, val]) => ({
+        method: String(method || 'UNKNOWN').trim(),
+        amount: Number(toNumber(val, 0).toFixed(2)),
+      }))
+      .filter((s) => s.method && s.amount > 0)
+    if (entries.length > 0) return entries
+  }
+
   const candidates = raw.payments ?? raw.paymentSplits ?? raw.paymentMethods ?? raw.paymentDetails
   if (Array.isArray(candidates) && candidates.length > 0) {
     return candidates.map((entry) => {
@@ -284,20 +311,22 @@ export function normalizeSalesRecord(rawInput: unknown, branchId: JbmsBranchId, 
     ? toNumber(phBir.normalDiscount, 0) + toNumber(phBir.totalBirDiscountAmount, 0)
     : undefined
 
-  const gross = toNumber(
+  const discount = toNumber(
+    raw.discountAmount ??
+      raw.totalDiscountAmount ??
+      raw.totalDiscount ??
+      raw.discount ??
+      (phBirDiscount !== undefined ? phBirDiscount : undefined),
+    0
+  )
+  const fallbackGross = toNumber(
     raw.grossAmount ??
       raw.grossSales ??
       (toNumber(phBir?.originalSubtotal, 0) > 0 ? phBir?.originalSubtotal : undefined) ??
       raw.subtotal ??
-      raw.totalAmount ??
       raw.amount,
     0
   )
-  const discount = toNumber(
-    raw.discountAmount ?? raw.totalDiscount ?? raw.discount ?? (phBirDiscount !== undefined ? phBirDiscount : undefined),
-    0
-  )
-  const tax = toNumber(raw.taxAmount ?? raw.vatAmount ?? phBir?.vatAmount ?? raw.totalTax ?? raw.tax, 0)
   const net = toNumber(
     raw.netAmount ??
       raw.netSales ??
@@ -305,10 +334,11 @@ export function normalizeSalesRecord(rawInput: unknown, branchId: JbmsBranchId, 
       raw.finalAmount ??
       raw.totalAmount ??
       phBir?.totalAmount ??
-      raw.total ??
-      gross - discount,
-    0
+      raw.total,
+    Number((fallbackGross - discount).toFixed(2))
   )
+  const gross = fallbackGross > 0 ? fallbackGross : Number((net + discount).toFixed(2))
+  const tax = toNumber(raw.taxAmount ?? raw.vatAmount ?? phBir?.vatAmount ?? raw.totalTax ?? raw.tax, 0)
 
   const isVoided =
     Boolean(raw.voided) ||
@@ -320,8 +350,12 @@ export function normalizeSalesRecord(rawInput: unknown, branchId: JbmsBranchId, 
   const isRefunded = Boolean(raw.refunded) || String(raw.status || '').toUpperCase().includes('REFUND')
   const status = isVoided ? 'VOIDED' : isRefunded ? 'REFUNDED' : 'COMPLETED'
 
-  const paymentMethod = pickString(raw, ['paymentMethod', 'paymentType', 'payMethod', 'payment'])
   const paymentSplits = parsePaymentSplits(raw, net)
+  const scalarMethod = pickString(raw, ['paymentMethod', 'paymentType', 'payMethod', 'payment'])
+  const paymentMethod =
+    paymentSplits.length > 1
+      ? paymentSplits.map((s) => s.method).join(' + ')
+      : paymentSplits[0]?.method || scalarMethod
 
   const rawItems = raw.transactionItem ?? raw.items ?? raw.orderItems ?? raw.products ?? raw.lineItems ?? []
   const items = Array.isArray(rawItems) ? rawItems : []
