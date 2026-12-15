@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS public.qashier_stores (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_qashier_stores_branch_id
+  ON public.qashier_stores (branch_id);
+
 -- Seed verified stores discovered from QashierHQ (Client SA0UpMfUUMYBereWjWtf)
 INSERT INTO public.qashier_stores (qashier_store_id, qashier_client_id, branch_id, store_name, is_active)
 VALUES
@@ -152,6 +155,9 @@ CREATE TABLE IF NOT EXISTS public.qashier_sync_runs (
 
 CREATE INDEX IF NOT EXISTS idx_qashier_sync_runs_created
   ON public.qashier_sync_runs (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_qashier_sync_runs_branch_id
+  ON public.qashier_sync_runs (branch_id);
 
 -- 7. Row Level Security: Read-only in ERP UI via anon/authenticated, server-only writes via service_role
 ALTER TABLE public.qashier_stores ENABLE ROW LEVEL SECURITY;
