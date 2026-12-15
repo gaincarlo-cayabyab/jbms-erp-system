@@ -35,7 +35,7 @@ function buildCorsHeaders(request: NextRequest): HeadersInit {
   const origin = request.headers.get('origin')
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-jbms-sync-secret',
+    'Access-Control-Allow-Headers': 'Content-Type, x-jbms-sync-secret, x-vercel-protection-bypass',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   }

@@ -373,6 +373,10 @@
               <label for="inpSecret">Sync Secret (x-jbms-sync-secret)</label>
               <input id="inpSecret" type="password" placeholder="Matches JBMS_QASHIER_SYNC_SECRET in .env.local" />
             </div>
+            <div class="field">
+              <label for="inpBypass">Vercel Bypass Secret (optional, for protected Preview URLs)</label>
+              <input id="inpBypass" type="password" placeholder="x-vercel-protection-bypass (leave blank if not needed)" />
+            </div>
             <div class="actions-grid">
               <button id="btnSaveSettings" class="btn-primary">Save Settings</button>
               <button id="btnTestConn" class="btn-secondary">Test ERP Connection</button>

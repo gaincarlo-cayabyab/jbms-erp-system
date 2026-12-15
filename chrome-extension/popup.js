@@ -62,8 +62,10 @@ function render(bridge, inspector) {
 
   const urlInput = document.getElementById('inpErpUrl')
   const secInput = document.getElementById('inpSecret')
+  const bypassInput = document.getElementById('inpBypass')
   if (document.activeElement !== urlInput) urlInput.value = cfg.erpBaseUrl || 'http://localhost:3000'
   if (document.activeElement !== secInput) secInput.value = cfg.syncSecret || ''
+  if (document.activeElement !== bypassInput) bypassInput.value = cfg.vercelBypassSecret || ''
 
   if (!cfg.syncSecret) {
     document.getElementById('settingsDrawer').open = true
@@ -84,9 +86,11 @@ function loadAllState() {
 function saveConfigFromUi(extra = {}) {
   const erpBaseUrl = document.getElementById('inpErpUrl').value.trim() || 'http://localhost:3000'
   const syncSecret = document.getElementById('inpSecret').value.trim()
+  const vercelBypassSecret = document.getElementById('inpBypass').value.trim()
   const config = {
     erpBaseUrl,
     syncSecret,
+    vercelBypassSecret,
     autoSyncEnabled: document.getElementById('chkAutoSync').checked,
     enabledBranches: {
       dagupan_main: document.getElementById('chkDagupan').checked,
@@ -133,9 +137,10 @@ document.getElementById('btnTestConn').addEventListener('click', async () => {
   const erpBaseUrl = document.getElementById('inpErpUrl').value.trim() || 'http://localhost:3000'
   await ensureErpOriginPermission(erpBaseUrl)
   const syncSecret = document.getElementById('inpSecret').value.trim()
+  const vercelBypassSecret = document.getElementById('inpBypass').value.trim()
   const resEl = document.getElementById('testResult')
   resEl.textContent = 'Testing connection...'
-  chrome.runtime.sendMessage({ type: 'TEST_ERP_CONNECTION', erpBaseUrl, syncSecret }, (resp) => {
+  chrome.runtime.sendMessage({ type: 'TEST_ERP_CONNECTION', erpBaseUrl, syncSecret, vercelBypassSecret }, (resp) => {
     if (!resp?.ok) {
       resEl.textContent = `Error: ${resp?.error || 'Failed to connect'}`
       return

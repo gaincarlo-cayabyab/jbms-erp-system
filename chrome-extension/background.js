@@ -35,6 +35,7 @@ function defaultBridgeState() {
     config: {
       erpBaseUrl: 'http://localhost:3000',
       syncSecret: '',
+      vercelBypassSecret: '',
       qashierClientId: 'SA0UpMfUUMYBereWjWtf',
       enabledBranches: {
         dagupan_main: true,
@@ -140,14 +141,21 @@ function buildErpEndpoint(erpBaseUrl) {
   return `${String(erpBaseUrl || 'http://localhost:3000').trim().replace(/\/+$/, '')}/api/integrations/qashier/sync`
 }
 
-async function postBatchToErp(erpBaseUrl, syncSecret, batchPayload) {
+function buildErpHeaders(syncSecret, vercelBypassSecret, includeJson = false) {
+  const headers = {
+    'x-jbms-sync-secret': syncSecret || '',
+  }
+  if (includeJson) headers['Content-Type'] = 'application/json'
+  if (vercelBypassSecret) headers['x-vercel-protection-bypass'] = vercelBypassSecret
+  return headers
+}
+
+async function postBatchToErp(erpBaseUrl, syncSecret, batchPayload, vercelBypassSecret = '') {
   const endpoint = buildErpEndpoint(erpBaseUrl)
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-jbms-sync-secret': syncSecret,
-    },
+    credentials: 'include',
+    headers: buildErpHeaders(syncSecret, vercelBypassSecret, true),
     body: JSON.stringify(batchPayload),
   })
   const text = await res.text()
@@ -178,7 +186,7 @@ async function flushRetryQueue(state) {
       continue
     }
     try {
-      await postBatchToErp(state.config.erpBaseUrl, state.config.syncSecret, item)
+      await postBatchToErp(state.config.erpBaseUrl, state.config.syncSecret, item, state.config.vercelBypassSecret)
       flushed++
     } catch (err) {
       if (err?.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500 && err.httpStatus !== 429) {
@@ -330,7 +338,7 @@ async function runSyncCycle({ daysBack = 0, customerPagesLimit = 1, sourceMode =
   for (const batch of batches) {
     const payload = { ...batch, sourceMode }
     try {
-      const res = await postBatchToErp(state.config.erpBaseUrl, state.config.syncSecret, payload)
+      const res = await postBatchToErp(state.config.erpBaseUrl, state.config.syncSecret, payload, state.config.vercelBypassSecret)
       if (batch.dataset === 'CASH_MANAGEMENT') counts.cashLogs += Number(res.recordsUpserted || 0)
       if (batch.dataset === 'SALES') counts.sales += Number(res.recordsUpserted || 0)
       if (batch.dataset === 'DAILY_REPORT') counts.dailyReports += Number(res.recordsUpserted || 0)
@@ -587,7 +595,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           qashierClientId: state.config.qashierClientId,
           sourceMode: 'PASSIVE_CAPTURE',
           records: message.payload.records || [],
-        })
+        }, state.config.vercelBypassSecret)
       } catch {
         // Silent fallback on passive forward
       }
@@ -629,10 +637,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const state = await getBridgeState()
       const baseUrl = message.erpBaseUrl ?? state.config.erpBaseUrl
       const secret = message.syncSecret ?? state.config.syncSecret
+      const bypass = message.vercelBypassSecret ?? state.config.vercelBypassSecret
       try {
         const res = await fetch(buildErpEndpoint(baseUrl), {
           method: 'GET',
-          headers: { 'x-jbms-sync-secret': secret || '' },
+          credentials: 'include',
+          headers: buildErpHeaders(secret, bypass, false),
         })
         const data = await res.json().catch(() => null)
         if (!res.ok) {
