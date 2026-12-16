@@ -446,7 +446,7 @@ export default function ExecutiveDashboard() {
       {
         id: 'seed-1',
         type: 'sale',
-        title: 'Orders & Quotes Ready',
+        title: 'Sales & Quotes Ready',
         subtitle: 'Create a customer quote or ring up walk-in orders anytime',
         timestamp: 'Live',
         statusBadge: { label: 'Ready', colorClass: 'bg-emerald-100 text-emerald-800' },
@@ -513,7 +513,7 @@ export default function ExecutiveDashboard() {
   // Module health summary cards
   const moduleHub = [
     { label: 'Customers', count: `${customerCount.toLocaleString()} profiles`, href: '/customers', status: 'Live' },
-    { label: 'Orders & Quotes', count: `${salesOrders.length} orders`, href: '/sales', status: 'Live' },
+    { label: 'Sales & Quotes', count: `${salesOrders.length} orders`, href: '/sales', status: 'Live' },
     { label: 'Print Jobs', count: `${jobOrders.length} jobs`, href: '/production', status: 'Live' },
     { label: 'Products & Stock', count: `${products.length.toLocaleString()} items`, href: '/inventory', status: 'Live' },
     { label: 'Suppliers & POs', count: 'Sewers & Restock', href: '/purchasing', status: 'Live' },

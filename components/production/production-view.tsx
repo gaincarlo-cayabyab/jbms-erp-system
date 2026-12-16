@@ -15,6 +15,7 @@ import { createClient } from '@/lib/supabase/client'
 import { fetchPagedQuery } from '@/lib/supabase/paged-query'
 import { JobOrder, JobStageStatus, JobPriority } from '@/types/production'
 import { SalesOrder } from '@/types/sales'
+import { isHistoricalPreDecImport } from '@/lib/sales/order-reference'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
@@ -784,8 +785,7 @@ export default function ProductionView() {
     )
     return salesOrders.filter((so) => {
       if (linkedIds.has(so.id)) return false
-      const ordNo = (so.order_number || '').toUpperCase()
-      if (ordNo.startsWith('CSV-OCT26-') || ordNo.startsWith('XLSX-OCT26-') || ordNo.startsWith('CSV-NOV26-') || ordNo.startsWith('XLSX-NOV26-')) return false
+      if (isHistoricalPreDecImport(so)) return false
       if (
         so.order_type === 'quotation' ||
         so.order_status === 'Cancelled' ||
@@ -820,15 +820,7 @@ export default function ProductionView() {
 
     return salesOrders.filter((so) => {
       if (activeJobSalesOrderIds.has(so.id)) return false
-      const ordNo = (so.order_number || '').toUpperCase()
-      if (
-        ordNo.startsWith('CSV-OCT26-') ||
-        ordNo.startsWith('XLSX-OCT26-') ||
-        ordNo.startsWith('CSV-NOV26-') ||
-        ordNo.startsWith('XLSX-NOV26-')
-      ) {
-        return false
-      }
+      if (isHistoricalPreDecImport(so)) return false
       if (
         so.order_type === 'quotation' ||
         so.order_status === 'Cancelled' ||
@@ -861,11 +853,12 @@ export default function ProductionView() {
       }
 
       if (!q) return true
+      const ordNo = (so.order_number || '').toLowerCase()
       const cust = (so.customers?.name || so.recipient_name || '').toLowerCase()
       const courier = (so.courier_name || '').toLowerCase()
       const track = (so.tracking_number || '').toLowerCase()
       return (
-        ordNo.toLowerCase().includes(q) ||
+        ordNo.includes(q) ||
         cust.includes(q) ||
         courier.includes(q) ||
         track.includes(q)

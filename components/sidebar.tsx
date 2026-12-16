@@ -80,7 +80,7 @@ const navItems: NavItem[] = [
     allowedRoles: ['Manager', 'Cashier'],
   },
   {
-    label: 'Orders & Quotes',
+    label: 'Sales & Quotes',
     href: '/sales',
     icon: ShoppingCart,
     group: 'front_desk',

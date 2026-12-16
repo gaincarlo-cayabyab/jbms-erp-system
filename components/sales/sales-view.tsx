@@ -10,6 +10,11 @@ import OrderFormModal from './order-form-modal'
 import OrderDetailModal, { type LinkedJobSummary } from './order-detail-modal'
 import { createClient } from '@/lib/supabase/client'
 import { fetchPagedQuery } from '@/lib/supabase/paged-query'
+import {
+  getOrderDisplayReference,
+  isPosCounterSale,
+  matchesOrderSearch,
+} from '@/lib/sales/order-reference'
 import { Customer } from '@/types/customer'
 import { SalesOrder, OrderStatus, PaymentStatus } from '@/types/sales'
 import {
@@ -476,8 +481,7 @@ export default function SalesView() {
         if (!isOrder) return false
       }
       if (activeTab === 'pos') {
-        const isPos = order.order_number.startsWith('INV-') || order.branch?.includes('POS')
-        if (!isPos) return false
+        if (!isPosCounterSale(order)) return false
       }
       if (activeTab === 'transit') {
         const isDelivery =
@@ -502,19 +506,8 @@ export default function SalesView() {
         if (transitSubFilter === 'awaiting' && (isOrderDelivered || isOrderInTransit)) return false
       }
 
-      // Text search
-      const q = searchQuery.toLowerCase().trim()
-      const customerName = (order.customers?.name || order.recipient_name || '').toLowerCase()
-      const orderNum = order.order_number.toLowerCase()
-      const branchName = order.branch?.toLowerCase() || ''
-
-      const matchesSearch =
-        !q ||
-        orderNum.includes(q) ||
-        customerName.includes(q) ||
-        branchName.includes(q)
-
-      if (!matchesSearch) return false
+      // Text search (matches Order #, Qashier Receipt #, formatted POS #, customer & branch)
+      if (!matchesOrderSearch(order, searchQuery)) return false
 
       // Status filter
       if (statusFilter !== 'all' && order.order_status !== statusFilter) {
@@ -596,7 +589,7 @@ export default function SalesView() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-                Orders &amp; Quotes
+                Sales &amp; Quotes
               </h1>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
                 Walk-In &amp; Bulk Orders
@@ -728,13 +721,7 @@ export default function SalesView() {
                 }`}
               >
                 <Receipt className="h-3 w-3" />
-                POS Counter Sales (
-                {
-                  orders.filter(
-                    (o) => o.order_number.startsWith('INV-') || o.branch?.includes('POS')
-                  ).length
-                }
-                )
+                POS Counter Sales ({orders.filter((o) => isPosCounterSale(o)).length})
               </button>
               <button
                 type="button"
@@ -936,14 +923,39 @@ export default function SalesView() {
                         className="hover:bg-zinc-50/70 transition-colors cursor-pointer"
                         onClick={() => setSelectedOrder(order)}
                       >
-                        {/* Order Number */}
+                        {/* Order / Receipt Number */}
                         <td className="px-6 py-4 font-medium text-zinc-900">
-                          <div className="flex items-center gap-2">
-                            <FileText className="h-4 w-4 text-zinc-400" />
-                            <span className="font-mono text-xs font-semibold text-blue-700">
-                              {order.order_number}
-                            </span>
-                          </div>
+                          {(() => {
+                            const ref = getOrderDisplayReference(order)
+                            return (
+                              <div className="flex items-start gap-2">
+                                <FileText className="h-4 w-4 text-zinc-400 mt-0.5 shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono text-xs font-semibold text-blue-700">
+                                      {ref.primaryRef}
+                                    </span>
+                                    {ref.badgeLabel && (
+                                      <span
+                                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                                          ref.isImportedPos
+                                            ? 'bg-rose-50 text-rose-700 border border-rose-200/70'
+                                            : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                      >
+                                        {ref.badgeLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {ref.secondaryRef && (
+                                    <p className="font-mono text-[10px] text-zinc-400 mt-0.5 truncate max-w-[190px]">
+                                      {ref.secondaryRef}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })()}
                         </td>
 
                         {/* Customer */}
@@ -1150,7 +1162,7 @@ export default function SalesView() {
             totalItems={filteredOrders.length}
             pageSize={10}
             onPageChange={setCurrentPage}
-            itemLabel="orders & quotes"
+            itemLabel="sales & quotes"
           />
         </div>
       </div>

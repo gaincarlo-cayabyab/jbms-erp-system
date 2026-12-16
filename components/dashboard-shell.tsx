@@ -30,7 +30,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/pos': 'POS Counter',
   '/customers': 'Customers',
   '/crm': 'Customers',
-  '/sales': 'Orders & Quotes',
+  '/sales': 'Sales & Quotes',
   '/production': 'Print Jobs',
   '/inventory': 'Products & Stock',
   '/transfers': 'Branch Stock Transfers',

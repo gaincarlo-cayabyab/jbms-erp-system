@@ -2,9 +2,15 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Upload, X, FileSpreadsheet, CheckCircle2, AlertCircle, Loader2, Sparkles } from 'lucide-react'
+import { Upload, X, FileSpreadsheet, CheckCircle2, AlertCircle, Loader2, Sparkles, ShieldCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { parsePosCashCsv, type ParsedCashCsvResult } from '@/lib/cashflow/csv-importer'
+import {
+  parsePosCashCsv,
+  type DailyZReadSummary,
+  type ParsedCashCsvResult,
+  type ParsedDrawerEntry,
+  type ParsedPosReceipt,
+} from '@/lib/cashflow/csv-importer'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -15,12 +21,162 @@ interface Props {
   onSuccess: () => void
 }
 
+interface DuplicateAuditResult {
+  targetDrawerId: string
+  newReceipts: ParsedPosReceipt[]
+  skippedReceiptsCount: number
+  newDrawerOps: ParsedDrawerEntry[]
+  skippedOpsCount: number
+  newSummaries: DailyZReadSummary[]
+  skippedShiftsCount: number
+}
+
 const PHP = (n: number) =>
   new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }).format(n)
+
+function epochSecKey(isoStr: string): string {
+  const ms = Date.parse(isoStr)
+  return Number.isNaN(ms) ? isoStr : String(Math.floor(ms / 1000))
+}
+
+function phtDateKey(isoStr: string): string {
+  const ms = Date.parse(isoStr)
+  if (Number.isNaN(ms)) return ''
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+async function resolveTargetDrawerId(
+  supabase: ReturnType<typeof createClient>,
+  cleanBranch: string,
+  drawerAccountId?: string
+): Promise<string> {
+  if (drawerAccountId) return drawerAccountId
+  const { data: drw } = await supabase
+    .from('cash_accounts')
+    .select('id')
+    .eq('branch_id', cleanBranch)
+    .eq('account_type', 'cash_drawer')
+    .eq('is_archived', false)
+    .limit(1)
+    .maybeSingle()
+  if (!drw?.id) throw new Error('Target Cash Drawer account not found.')
+  return drw.id
+}
+
+async function computeCsvImportDiff(
+  supabase: ReturnType<typeof createClient>,
+  res: ParsedCashCsvResult,
+  cleanBranch: string,
+  branchLabel: string,
+  drawerAccountId?: string
+): Promise<DuplicateAuditResult> {
+  const targetDrawerId = await resolveTargetDrawerId(supabase, cleanBranch, drawerAccountId)
+
+  const allDates = [
+    ...res.drawerEntries.map((d) => d.date),
+    ...res.posReceipts.map((r) => r.date),
+  ].sort()
+
+  const validReceipts = res.posReceipts.filter((r) => !r.voided && r.cashAmount > 0)
+  const validOps = res.drawerEntries.filter((e) => e.entryKind === 'transaction' && Math.abs(e.amount) > 0)
+  const closedDays = new Set(res.drawerEntries.filter((e) => e.entryKind === 'closing_balance').map((e) => e.date))
+  const closedSummaries = res.dailySummaries.filter((d) => closedDays.has(d.date))
+
+  if (allDates.length === 0) {
+    return {
+      targetDrawerId,
+      newReceipts: validReceipts,
+      skippedReceiptsCount: 0,
+      newDrawerOps: validOps,
+      skippedOpsCount: 0,
+      newSummaries: closedSummaries,
+      skippedShiftsCount: 0,
+    }
+  }
+
+  const minIso = `${allDates[0]}T00:00:00+08:00`
+  const maxIso = `${allDates[allDates.length - 1]}T23:59:59+08:00`
+
+  const [{ data: existingOrders }, { data: existingTx }, { data: existingRecons }] = await Promise.all([
+    supabase
+      .from('sales_orders')
+      .select('tracking_number, total_amount, created_at')
+      .eq('branch', branchLabel)
+      .gte('created_at', minIso)
+      .lte('created_at', maxIso)
+      .limit(5000),
+    supabase
+      .from('cash_transactions')
+      .select('reference_no, flow_type, amount, created_at')
+      .eq('cash_account_id', targetDrawerId)
+      .gte('created_at', minIso)
+      .lte('created_at', maxIso)
+      .limit(5000),
+    supabase
+      .from('cash_reconciliations')
+      .select('shift_opened_at')
+      .eq('cash_account_id', targetDrawerId)
+      .gte('shift_opened_at', minIso)
+      .lte('shift_opened_at', maxIso)
+      .limit(500),
+  ])
+
+  const seenTracking = new Set<string>()
+  const seenOrderFp = new Set<string>()
+  for (const o of existingOrders || []) {
+    if (o.tracking_number) seenTracking.add(String(o.tracking_number).trim())
+    seenOrderFp.add(`${epochSecKey(o.created_at)}|${Number(o.total_amount).toFixed(2)}`)
+  }
+
+  const seenTxFp = new Set<string>()
+  for (const t of existingTx || []) {
+    if (t.reference_no) {
+      const ref = String(t.reference_no).trim()
+      seenTracking.add(ref)
+      seenTracking.add(ref.replace(/^POS-/i, ''))
+    }
+    seenTxFp.add(`${epochSecKey(t.created_at)}|${t.flow_type}|${Number(t.amount).toFixed(2)}`)
+  }
+
+  const seenShiftDates = new Set<string>()
+  for (const r of existingRecons || []) {
+    seenShiftDates.add(phtDateKey(r.shift_opened_at))
+  }
+
+  const newReceipts = validReceipts.filter((r) => {
+    const sec = epochSecKey(r.isoTimestamp)
+    const amt = r.cashAmount.toFixed(2)
+    return (
+      !seenTracking.has(r.receiptNo) &&
+      !seenOrderFp.has(`${sec}|${amt}`) &&
+      !seenTxFp.has(`${sec}|inflow|${amt}`)
+    )
+  })
+
+  const newDrawerOps = validOps.filter((op) => {
+    const sec = epochSecKey(op.isoTimestamp)
+    const amt = Math.abs(op.amount).toFixed(2)
+    return !seenTxFp.has(`${sec}|${op.flowType}|${amt}`)
+  })
+
+  const newSummaries = closedSummaries.filter((d) => !seenShiftDates.has(d.date))
+
+  return {
+    targetDrawerId,
+    newReceipts,
+    skippedReceiptsCount: validReceipts.length - newReceipts.length,
+    newDrawerOps,
+    skippedOpsCount: validOps.length - newDrawerOps.length,
+    newSummaries,
+    skippedShiftsCount: closedSummaries.length - newSummaries.length,
+  }
+}
 
 export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onClose, onSuccess }: Props) {
   const [fileName, setFileName] = useState('')
   const [parsed, setParsed] = useState<ParsedCashCsvResult | null>(null)
+  const [auditDiff, setAuditDiff] = useState<DuplicateAuditResult | null>(null)
+  const [checkingDupes, setCheckingDupes] = useState(false)
   const [importing, setImporting] = useState(false)
 
   if (!isOpen) return null
@@ -38,6 +194,17 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
       }
       setFileName(file.name)
       setParsed(res)
+      setAuditDiff(null)
+      setCheckingDupes(true)
+      try {
+        const supabase = createClient()
+        const diff = await computeCsvImportDiff(supabase, res, cleanBranch, branchLabel, drawerAccountId)
+        setAuditDiff(diff)
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : 'Could not scan existing ERP records')
+      } finally {
+        setCheckingDupes(false)
+      }
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to parse CSV')
     }
@@ -49,34 +216,34 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
     try {
       const supabase = createClient()
       const importTag = `CSV-${Date.now().toString().slice(-6)}`
+      const shortBatch = Date.now().toString().slice(-4)
 
-      // 1. Resolve cash drawer & categories
-      let targetDrawerId = drawerAccountId
-      if (!targetDrawerId) {
-        const { data: drw } = await supabase
-          .from('cash_accounts')
-          .select('id')
-          .eq('branch_id', cleanBranch)
-          .eq('account_type', 'cash_drawer')
-          .eq('is_archived', false)
-          .limit(1)
-          .maybeSingle()
-        targetDrawerId = drw?.id
+      // 1. Deduplicate against live Supabase state & load categories
+      const diff = await computeCsvImportDiff(supabase, parsed, cleanBranch, branchLabel, drawerAccountId)
+      setAuditDiff(diff)
+      const { targetDrawerId, newReceipts, newDrawerOps, newSummaries, skippedReceiptsCount, skippedOpsCount } = diff
+
+      if (newReceipts.length === 0 && newDrawerOps.length === 0 && newSummaries.length === 0) {
+        toast.info('All records in this CSV are already in the ERP. Nothing new to import.')
+        return
       }
-      if (!targetDrawerId) throw new Error('Target Cash Drawer account not found.')
 
       const { data: cats } = await supabase
         .from('cash_categories')
         .select('id, category_name, flow_type, accounting_bucket')
       const catMap = new Map((cats || []).map((c) => [c.category_name, c]))
 
-      // 2. Insert POS Receipts into sales_orders & cash_transactions
-      const validReceipts = parsed.posReceipts.filter((r) => !r.voided && r.cashAmount > 0)
+      // 2. Insert only non-duplicate POS Receipts into sales_orders & cash_transactions
       const orderMap = new Map<number, string>()
-      for (let i = 0; i < validReceipts.length; i += 60) {
-        const chunk = validReceipts.slice(i, i + 60)
-        const orderPayload = chunk.map((r, idx) => ({
-          order_number: `${importTag}-RCPT-${String(i + idx + 1).padStart(4, '0')}`,
+      for (let i = 0; i < newReceipts.length; i += 60) {
+        const chunk = newReceipts.slice(i, i + 60)
+        const orderPayload = chunk.map((r, idx) => {
+          const hasRealReceipt = /^\d{10,}$/.test(r.receiptNo)
+          return {
+            order_number: hasRealReceipt
+              ? `POS-${r.receiptNo}`
+              : `${importTag}-RCPT-${String(i + idx + 1).padStart(4, '0')}`,
+            tracking_number: r.receiptNo,
           total_amount: r.cashAmount,
           payment_status: r.isDownpayment ? 'Partial' : 'Paid',
           order_status: r.isDownpayment ? 'Pending' : 'Confirmed',
@@ -90,7 +257,8 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
           recipient_name: r.isDownpayment ? r.summary : 'Walk-in Customer',
           customer_notes: `[${importTag}] ${r.summary}`,
           created_at: r.isoTimestamp,
-        }))
+          }
+        })
 
         const { data: createdOrders, error: ordErr } = await supabase
           .from('sales_orders')
@@ -100,14 +268,17 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
         ;(createdOrders || []).forEach((o, idx) => orderMap.set(chunk[idx].rowIndex, o.id))
       }
 
-      // 3. Build cash_transactions
+      // 3. Build cash_transactions for new receipts + new drawer entries only
       const posCat = catMap.get('POS Retail Sales')
       const txPayload: Array<Record<string, unknown>> = []
 
-      validReceipts.forEach((r, idx) => {
+      newReceipts.forEach((r, idx) => {
         if (!posCat) return
+        const hasRealReceipt = /^\d{10,}$/.test(r.receiptNo)
         txPayload.push({
-          transaction_no: `${importTag}-S-${String(idx + 1).padStart(4, '0')}`,
+          transaction_no: hasRealReceipt
+            ? `POS-${r.receiptNo}`
+            : `POS-${r.date.replace(/-/g, '')}-${shortBatch}-${String(idx + 1).padStart(3, '0')}`,
           branch_id: cleanBranch,
           cash_account_id: targetDrawerId,
           category_id: posCat.id,
@@ -118,7 +289,7 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
           staff_name: 'POS Cashier',
           amount: r.cashAmount,
           payment_method: 'cash',
-          reference_no: `${importTag}-RCPT-${String(idx + 1).padStart(4, '0')}`,
+          reference_no: r.receiptNo,
           source_module: 'pos',
           status: 'completed',
           payee_or_payer: r.summary,
@@ -128,17 +299,15 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
       })
 
       let drwIdx = 0
-      for (const entry of parsed.drawerEntries) {
-        if (entry.entryKind !== 'transaction') continue
+      for (const entry of newDrawerOps) {
         const absAmt = Math.abs(entry.amount)
-        if (absAmt <= 0) continue
         drwIdx++
         const cat =
           catMap.get(entry.categoryName) ||
           catMap.get(entry.flowType === 'inflow' ? 'Miscellaneous Inflow' : 'Other Store Expenses')
         if (!cat) continue
         txPayload.push({
-          transaction_no: `${importTag}-D-${String(drwIdx).padStart(4, '0')}`,
+          transaction_no: `CSH-${entry.date.replace(/-/g, '')}-${shortBatch}-${String(drwIdx).padStart(3, '0')}`,
           branch_id: cleanBranch,
           cash_account_id: targetDrawerId,
           category_id: cat.id,
@@ -163,9 +332,9 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
         if (txErr) throw new Error(txErr.message)
       }
 
-      // 4. Insert Daily Z-Read cash_reconciliations
-      if (parsed.dailySummaries.length > 0) {
-        const recPayload = parsed.dailySummaries.map((d) => ({
+      // 4. Insert non-duplicate closed Daily Z-Read cash_reconciliations
+      if (newSummaries.length > 0) {
+        const recPayload = newSummaries.map((d) => ({
           branch_id: cleanBranch,
           cash_account_id: targetDrawerId,
           shift_opened_at: `${d.date}T08:30:00+08:00`,
@@ -178,10 +347,15 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
           variance_reason: `[${importTag}] Imported Z-Read`,
           status: Math.abs(d.variance) > 1 ? 'discrepancy_flagged' : 'approved',
         }))
-        await supabase.from('cash_reconciliations').insert(recPayload)
+        const { error: recErr } = await supabase.from('cash_reconciliations').insert(recPayload)
+        if (recErr) throw new Error(recErr.message)
       }
 
-      toast.success(`Imported ${validReceipts.length} POS receipts & ${drwIdx} cash entries into ${branchLabel}!`)
+      const totalSkipped = skippedReceiptsCount + skippedOpsCount
+      toast.success(
+        `Imported ${newReceipts.length} receipts & ${drwIdx} cash entries into ${branchLabel}` +
+          (totalSkipped > 0 ? ` (${totalSkipped} duplicates skipped)` : '!')
+      )
       onSuccess()
       onClose()
     } catch (err: unknown) {
@@ -260,16 +434,55 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200">
                 <span className="flex items-center gap-1 text-emerald-700 font-semibold">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {parsed.dailySummaries.length} Daily Z-Read shifts detected
+                  {parsed.dailySummaries.length} shifts
+                  {parsed.totals.cancelledReversalPairsCount > 0
+                    ? ` • ${parsed.totals.cancelledReversalPairsCount} reverse pairs auto-cancelled`
+                    : ''}
                 </span>
                 <span className="flex items-center gap-1 text-amber-700">
                   <AlertCircle className="h-3.5 w-3.5" />
                   {parsed.totals.voidedReceiptsCount} voided receipts excluded automatically
                 </span>
               </div>
+
+              {checkingDupes && (
+                <div className="flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                  Scanning ERP ledger to skip already-imported records…
+                </div>
+              )}
+
+              {auditDiff && !checkingDupes && (
+                <div
+                  className={cn(
+                    'flex items-start gap-2 rounded-xl border px-3 py-2 text-xs',
+                    auditDiff.newReceipts.length + auditDiff.newDrawerOps.length + auditDiff.newSummaries.length === 0
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  )}
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    {auditDiff.newReceipts.length + auditDiff.newDrawerOps.length + auditDiff.newSummaries.length === 0 ? (
+                      <p className="font-bold">Already up to date — 0 new entries will be added.</p>
+                    ) : (
+                      <p className="font-bold">
+                        Ready to import: {auditDiff.newReceipts.length} new receipts, {auditDiff.newDrawerOps.length} new drawer entries,{' '}
+                        {auditDiff.newSummaries.length} Z-Read shifts.
+                      </p>
+                    )}
+                    {(auditDiff.skippedReceiptsCount > 0 || auditDiff.skippedOpsCount > 0 || auditDiff.skippedShiftsCount > 0) && (
+                      <p className="text-[11px] opacity-90">
+                        Auto-skipping duplicates already in ERP: {auditDiff.skippedReceiptsCount} receipts, {auditDiff.skippedOpsCount}{' '}
+                        drawer entries, {auditDiff.skippedShiftsCount} shifts.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -284,17 +497,40 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
           </button>
           <button
             type="button"
-            disabled={!parsed || importing}
+            disabled={
+              !parsed ||
+              checkingDupes ||
+              importing ||
+              (auditDiff !== null &&
+                auditDiff.newReceipts.length === 0 &&
+                auditDiff.newDrawerOps.length === 0 &&
+                auditDiff.newSummaries.length === 0)
+            }
             onClick={handleImport}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition',
-              !parsed || importing
+              !parsed ||
+                checkingDupes ||
+                importing ||
+                (auditDiff !== null &&
+                  auditDiff.newReceipts.length === 0 &&
+                  auditDiff.newDrawerOps.length === 0 &&
+                  auditDiff.newSummaries.length === 0)
                 ? 'bg-slate-300 cursor-not-allowed'
                 : 'bg-emerald-600 hover:bg-emerald-700 shadow-sm'
             )}
           >
             {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-            <span>{importing ? 'Importing to Database…' : 'Confirm & Import Records'}</span>
+            <span>
+              {importing
+                ? 'Importing to Database…'
+                : auditDiff &&
+                    auditDiff.newReceipts.length === 0 &&
+                    auditDiff.newDrawerOps.length === 0 &&
+                    auditDiff.newSummaries.length === 0
+                  ? 'Already Up to Date'
+                  : 'Confirm & Import Records'}
+            </span>
           </button>
         </div>
       </div>
