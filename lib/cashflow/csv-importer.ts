@@ -58,14 +58,23 @@ export interface DailyZReadSummary {
   staffLabel: string
 }
 
+export interface CancelledReversalPair {
+  date: string
+  firstNotes: string
+  reverseNotes: string
+  amount: number
+}
+
 export interface ParsedCashCsvResult {
   dateRangeLabel: string
   drawerEntries: ParsedDrawerEntry[]
   posReceipts: ParsedPosReceipt[]
   dailySummaries: DailyZReadSummary[]
+  cancelledReversals: CancelledReversalPair[]
   totals: {
     validReceiptsCount: number
     voidedReceiptsCount: number
+    cancelledReversalPairsCount: number
     posSalesTotal: number
     otherCashInTotal: number
     operatingOutflowsTotal: number
@@ -135,10 +144,10 @@ export function classifyDrawerEntry(notes: string, amount: number): {
   extractedStaff?: string | null
   sourceModule: ParsedDrawerEntry['sourceModule']
 } {
-  const n = (notes || '').toUpperCase()
+  const n = (notes || '').toUpperCase().trim()
   const flowType: 'inflow' | 'outflow' = amount >= 0 ? 'inflow' : 'outflow'
 
-  if (/BEGINNING|BEGGINING|BEG\s*BAL|OPENING/.test(n)) {
+  if ((/BEG[A-Z]*\s*(BAL|BZL)|^BEGINJ|^BEGG?IN|OPENING/.test(n) || n === 'BEG BALANCE') && amount > 0) {
     return {
       entryKind: 'opening_balance',
       categoryName: 'Register Change Float Addition',
@@ -148,7 +157,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if ((/ENDING|END\s*BAL/.test(n) && amount <= 0) || (/ENDING\s*BALANCE/.test(n) && amount === 0)) {
+  if (/ENDING|END\s*BAL|BALACE|BALNCE|BALANCD/.test(n) && amount <= 0 && !/GALANCE/.test(n)) {
     return {
       entryKind: 'closing_balance',
       categoryName: 'POS Cash Drawer Float Return',
@@ -235,7 +244,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/MAM BEL|MAAM BEL|MA\'AM BEL|MAMM BEL|BELINDA|SIR ARNEL|SIR JERWIN|SIR PAT|SIR |CASH TO|TUBOS/.test(n) && amount < 0) {
+  if (/^BD$|MAM BEL|MAAM BEL|MA\'AM BEL|MAMM BEL|BELINDA|SIR ARNEL|SIR JERWIN|SIR PAT|SIR |JYZXR|PARCEL|CASH TO|TUBOS/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Owner / Executive Draw',
@@ -385,9 +394,36 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
     }
   }
 
+  // Sort drawer entries chronologically & cancel same-day REVERSE pairs (e.g., Dec 1 dup openings & Dec 10 ending balance reversal)
+  drawerEntries.sort((a, b) => Date.parse(a.isoTimestamp) - Date.parse(b.isoTimestamp))
+  const droppedDrawerIndices = new Set<number>()
+  const cancelledReversals: CancelledReversalPair[] = []
+  for (let i = 0; i < drawerEntries.length; i++) {
+    if (droppedDrawerIndices.has(i)) continue
+    const r = drawerEntries[i]
+    if (!/\bREVERSE\b|\bREVERSAL\b/i.test(r.notes || '')) continue
+    for (let j = i - 1; j >= 0; j--) {
+      if (droppedDrawerIndices.has(j)) continue
+      const prev = drawerEntries[j]
+      if (prev.date !== r.date) break
+      if (Math.round((prev.amount + r.amount) * 100) === 0) {
+        droppedDrawerIndices.add(i)
+        droppedDrawerIndices.add(j)
+        cancelledReversals.push({
+          date: r.date,
+          firstNotes: prev.notes,
+          reverseNotes: r.notes,
+          amount: Math.abs(r.amount),
+        })
+        break
+      }
+    }
+  }
+  const activeDrawerEntries = drawerEntries.filter((_, idx) => !droppedDrawerIndices.has(idx))
+
   // Build daily Z-Read reconciliation summaries
   const dateSet = new Set<string>([
-    ...drawerEntries.map((d) => d.date),
+    ...activeDrawerEntries.map((d) => d.date),
     ...posReceipts.map((r) => r.date),
   ])
   const sortedDates = [...dateSet].sort()
@@ -402,27 +438,33 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
   let latestClosingBalance = 0
 
   for (const d of sortedDates) {
-    const s1 = drawerEntries.filter((x) => x.date === d)
+    const s1 = activeDrawerEntries.filter((x) => x.date === d)
     const s2 = posReceipts.filter((x) => x.date === d)
     const validS2 = s2.filter((x) => !x.voided)
 
     let openingBalance = 0
+    let hasOpening = false
     let actualEnding = 0
+    let hasClosing = false
     let otherCashIn = 0
     let bankTransfersIn = 0
     let bankDepositsOut = 0
     let operatingOutflows = 0
     let ownerDraws = 0
     let reversalsAndVariance = 0
-    let rawDate = s1[0]?.rawDate || s2[0]?.rawDate || d
+    const rawDate = s1[0]?.rawDate || s2[0]?.rawDate || d
 
     const posSales = validS2.reduce((sum, r) => sum + r.cashAmount, 0)
 
     for (const r of s1) {
       if (r.entryKind === 'opening_balance') {
-        openingBalance += r.amount
+        if (!hasOpening) {
+          openingBalance = r.amount
+          hasOpening = true
+        }
       } else if (r.entryKind === 'closing_balance') {
-        actualEnding += Math.abs(r.amount)
+        actualEnding = Math.abs(r.amount)
+        hasClosing = true
       } else if (r.accountingBucket === 'owner_draw') {
         ownerDraws += Math.abs(r.amount)
       } else if (r.categoryName === 'BDO Bank Deposit Out') {
@@ -448,7 +490,7 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
       bankDepositsOut -
       ownerDraws
 
-    const variance = actualEnding - expectedEnding
+    const variance = hasClosing ? actualEnding - expectedEnding : 0
 
     posSalesTotal += posSales
     otherCashInTotal += otherCashIn
@@ -480,12 +522,14 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
 
   return {
     dateRangeLabel,
-    drawerEntries,
+    drawerEntries: activeDrawerEntries,
     posReceipts,
     dailySummaries,
+    cancelledReversals,
     totals: {
       validReceiptsCount: posReceipts.filter((r) => !r.voided).length,
       voidedReceiptsCount: posReceipts.filter((r) => r.voided).length,
+      cancelledReversalPairsCount: cancelledReversals.length,
       posSalesTotal,
       otherCashInTotal,
       operatingOutflowsTotal,

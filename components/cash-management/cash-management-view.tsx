@@ -164,10 +164,11 @@ export default function CashManagementView() {
     try {
       const supabase = createClient()
 
-      // 1. If this was a POS sale / sales order voucher (e.g. reference_no starts with 'INV-' or 'SO-')
+      // 1. If this was a POS sale / sales order voucher (e.g. reference_no starts with 'POS-', 'INV-', or 'SO-')
       if (
         pendingDeleteTx.reference_no &&
         (pendingDeleteTx.source_module === 'pos' ||
+          pendingDeleteTx.reference_no.startsWith('POS-') ||
           pendingDeleteTx.reference_no.startsWith('INV-') ||
           pendingDeleteTx.reference_no.startsWith('SO-') ||
           pendingDeleteTx.reference_no.startsWith('QT-'))

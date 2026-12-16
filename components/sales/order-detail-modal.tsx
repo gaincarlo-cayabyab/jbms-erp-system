@@ -6,6 +6,7 @@ import { SalesOrder } from '@/types/sales'
 import { VehicleBadge } from '@/components/ui/shipping-vehicle-picker'
 import DeliveryTransitTracker, { type TransitDispatchUpdate } from '@/components/ui/delivery-transit-tracker'
 import { orderToDeliveryTransitData } from '@/lib/production-stage-utils'
+import { getOrderDisplayReference } from '@/lib/sales/order-reference'
 
 export interface LinkedJobSummary {
   id: string
@@ -70,19 +71,30 @@ export default function OrderDetailModal({
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4 bg-zinc-50/50">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-zinc-900 font-mono">
-                {order.order_number}
-              </h2>
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                {order.order_status}
-              </span>
-            </div>
-            <p className="text-xs text-zinc-500">
-              Created on {formatDate(order.created_at)}
-            </p>
-          </div>
+          {(() => {
+            const ref = getOrderDisplayReference(order)
+            return (
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-lg font-bold text-zinc-900 font-mono">
+                    {ref.primaryRef}
+                  </h2>
+                  {ref.badgeLabel && (
+                    <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700 uppercase">
+                      {ref.badgeLabel}
+                    </span>
+                  )}
+                  <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
+                    {order.order_status}
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Created on {formatDate(order.created_at)}
+                  {ref.secondaryRef ? ` · ${ref.secondaryRef}` : ''}
+                </p>
+              </div>
+            )
+          })()}
           <div className="flex items-center gap-1">
             <button
               type="button"
