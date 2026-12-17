@@ -1510,17 +1510,17 @@ export default function CashManagementView() {
 
               {/* Transactions Table with Proportional Desktop Fitting */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[880px] lg:min-w-0 lg:table-fixed">
+                <table className="w-full text-left text-xs min-w-[1040px] xl:min-w-0 xl:table-fixed">
                   <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 font-bold uppercase text-[10px] tracking-wider">
                     <tr>
-                      <th className="px-3.5 py-3 w-[150px]">Voucher #</th>
-                      <th className="px-3 py-3 w-[110px]">Date / Time</th>
-                      <th className="px-3.5 py-3 w-[170px]">Account & Branch</th>
-                      <th className="px-3 py-3 w-[130px]">Category</th>
-                      <th className="px-3 py-3 w-[160px]">Payee / Payer</th>
-                      <th className="px-3 py-3 w-[95px]">Status</th>
-                      <th className="px-3 py-3 text-right w-[110px]">Amount (PHP)</th>
-                      <th className="px-3.5 py-3 text-right w-[135px] pr-4">Audit Actions</th>
+                      <th className="pl-4 pr-2.5 py-3 w-[205px]">Voucher #</th>
+                      <th className="px-3 py-3 w-[90px]">Date / Time</th>
+                      <th className="px-3 py-3 w-[160px]">Account &amp; Branch</th>
+                      <th className="px-3 py-3 w-[128px]">Category</th>
+                      <th className="px-3 py-3 w-[152px]">Payee / Payer</th>
+                      <th className="px-3 py-3 w-[92px]">Status</th>
+                      <th className="px-3 py-3 text-right w-[112px]">Amount (PHP)</th>
+                      <th className="px-3 py-3 text-right w-[110px] pr-4">Audit Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
@@ -1542,6 +1542,10 @@ export default function CashManagementView() {
                         const isInflow = tx.flow_type === 'inflow'
                         const isReversed = tx.status === 'reversed'
                         const isPendingDrop = tx.status === 'pending'
+                        const isSplitPosRef =
+                          Boolean(tx.reference_no) &&
+                          Boolean(tx.transaction_no) &&
+                          tx.transaction_no.startsWith(`${tx.reference_no}-`)
 
                         return (
                           <tr
@@ -1550,9 +1554,10 @@ export default function CashManagementView() {
                               }`}
                           >
                             {/* Voucher # */}
-                            <td className="px-3.5 py-3 font-mono font-bold whitespace-nowrap">
+                            <td className="pl-4 pr-2.5 py-3 font-mono font-bold align-middle overflow-hidden">
                               <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold tracking-tight ${isReversed
+                                title={tx.transaction_no}
+                                className={`inline-block max-w-full align-middle px-2 py-0.5 rounded-lg text-[10.5px] font-bold tracking-tight truncate ${isReversed
                                     ? 'bg-zinc-100 text-zinc-500 line-through'
                                     : isInflow
                                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
@@ -1562,20 +1567,26 @@ export default function CashManagementView() {
                                 {tx.transaction_no}
                               </span>
                               {tx.reference_no && (
-                                <div className="mt-0.5">
+                                <div className="mt-1 pl-0.5 max-w-full">
                                   {tx.source_module === 'procurement' ? (
                                     <Link
                                       href={`/purchasing?search=${encodeURIComponent(tx.reference_no)}`}
-                                      className="text-[10px] font-mono text-indigo-600 hover:underline"
+                                      title={`PO: ${tx.reference_no}`}
+                                      className="inline-block max-w-full truncate text-[10px] font-mono text-indigo-600 hover:underline"
                                     >
                                       PO: {tx.reference_no} →
                                     </Link>
                                   ) : tx.sales_order_id ? (
                                     <Link
                                       href={`/sales?search=${encodeURIComponent(tx.reference_no)}`}
-                                      className="text-[10px] font-mono text-blue-600 hover:underline"
+                                      title={`Open Sales Order ${tx.reference_no}`}
+                                      className="inline-block max-w-full truncate text-[10px] font-sans font-semibold text-blue-600 hover:text-blue-800 hover:underline"
                                     >
-                                      Order: {tx.reference_no} →
+                                      {tx.reference_no === tx.transaction_no
+                                        ? 'View Sales Order →'
+                                        : isSplitPosRef
+                                          ? 'Split Receipt · View Order →'
+                                          : `Order: ${tx.reference_no} →`}
                                     </Link>
                                   ) : null}
                                 </div>
@@ -1583,7 +1594,7 @@ export default function CashManagementView() {
                             </td>
 
                             {/* Date / Time */}
-                            <td className="px-3 py-3 text-zinc-500 whitespace-nowrap">
+                            <td className="px-3 py-3 text-zinc-500 whitespace-nowrap align-middle">
                               <div className="font-medium text-zinc-700">
                                 {new Date(tx.created_at).toLocaleDateString('en-US', {
                                   month: 'short',
@@ -1599,22 +1610,22 @@ export default function CashManagementView() {
                             </td>
 
                             {/* Account & Branch */}
-                            <td className="px-3.5 py-3">
+                            <td className="px-3 py-3 align-middle overflow-hidden">
                               <div
-                                className="font-bold text-zinc-900 truncate max-w-[165px]"
+                                className="font-bold text-zinc-900 truncate max-w-full"
                                 title={tx.cash_accounts?.account_name || 'Container'}
                               >
                                 {tx.cash_accounts?.account_name || 'Account'}
                               </div>
-                              <span className="inline-block text-[10px] text-zinc-400 uppercase font-semibold tracking-wider">
+                              <span className="inline-block text-[10px] text-zinc-400 uppercase font-semibold tracking-wider truncate max-w-full">
                                 {tx.branch_id === 'dagupan_main' ? 'Dagupan Main' : 'Manila Hub'}
                               </span>
                             </td>
 
                             {/* Category */}
-                            <td className="px-3 py-3">
+                            <td className="px-3 py-3 align-middle overflow-hidden">
                               <div
-                                className="font-semibold text-zinc-700 truncate max-w-[125px]"
+                                className="font-semibold text-zinc-700 truncate max-w-full"
                                 title={tx.cash_categories?.category_name || 'Category'}
                               >
                                 {tx.cash_categories?.category_name || 'Category'}
@@ -1622,9 +1633,9 @@ export default function CashManagementView() {
                             </td>
 
                             {/* Payee / Payer */}
-                            <td className="px-3 py-3">
+                            <td className="px-3 py-3 align-middle overflow-hidden">
                               <div
-                                className="text-zinc-800 font-medium truncate max-w-[155px]"
+                                className="text-zinc-800 font-medium truncate max-w-full"
                                 title={tx.payee_or_payer || '—'}
                               >
                                 {tx.payee_or_payer || '—'}
@@ -1632,7 +1643,7 @@ export default function CashManagementView() {
                             </td>
 
                             {/* Status */}
-                            <td className="px-3 py-3 whitespace-nowrap">
+                            <td className="px-3 py-3 whitespace-nowrap align-middle">
                               {isReversed ? (
                                 <span className="inline-flex rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold text-zinc-600 border border-zinc-200">
                                   Reversed
@@ -1649,7 +1660,7 @@ export default function CashManagementView() {
                             </td>
 
                             {/* Amount */}
-                            <td className="px-3 py-3 text-right whitespace-nowrap font-mono font-black text-xs">
+                            <td className="px-3 py-3 text-right whitespace-nowrap font-mono font-black text-xs align-middle">
                               <span
                                 className={
                                   isReversed
@@ -1668,7 +1679,7 @@ export default function CashManagementView() {
                             </td>
 
                             {/* Audit Actions */}
-                            <td className="px-3.5 py-3 text-right whitespace-nowrap pr-4">
+                            <td className="px-3 py-3 text-right whitespace-nowrap pr-4 align-middle">
                               <div className="inline-flex items-center gap-1.5 justify-end">
                                 {isReversed ? (
                                   <span
