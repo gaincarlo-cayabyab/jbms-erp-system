@@ -105,6 +105,8 @@ interface DuplicateAuditResult {
   maxCshSeqByDate: Map<string, number>
   maxAdjSeqByDate: Map<string, number>
   carryoversToPost: Array<{ date: string; isoAt: string; diff: number }>
+  missingGapWarnings: Array<{ prevDate: string; nextDate: string; gapDays: number; rawDiff: number }>
+  staleNextDayAdjs: Array<{ id: string; transaction_no: string; date: string; amount: number; flow_type: string }>
   orphanReversals: OrphanReversalItem[]
   splitUpgrades: SplitUpgradeItem[]
   voidedAfterImport: VoidedAfterImportItem[]
@@ -297,6 +299,8 @@ async function computeLiveImportDiff(
       maxCshSeqByDate: new Map<string, number>(),
       maxAdjSeqByDate: new Map<string, number>(),
       carryoversToPost: [],
+      missingGapWarnings: [],
+      staleNextDayAdjs: [],
       orphanReversals: [],
       splitUpgrades: [],
       voidedAfterImport: [],
@@ -529,20 +533,60 @@ async function computeLiveImportDiff(
 
   const newSummaries = closedSummaries.filter((d) => !seenShiftDates.has(d.date))
 
-  // Compute overnight carryover adjustments (skip if ADJ-YYYYMMDD-* already posted for that day)
+  // Compute overnight carryover adjustments ONLY across adjacent store days (<= 2 calendar days, allowing Sunday closure).
+  // If a full day is missing in between (e.g., importing Dec 18-21 before Dec 17), warn instead of creating a bogus ADJ-!
   const carryoversToPost: Array<{ date: string; isoAt: string; diff: number }> = []
-  let rollingPrevClose = prevShiftClose ? prevShiftClose.actualAmount : null
+  const missingGapWarnings: Array<{ prevDate: string; nextDate: string; gapDays: number; rawDiff: number }> = []
+  let rollingPrevClose: { date: string; amount: number } | null = prevShiftClose
+    ? { date: prevShiftClose.date, amount: prevShiftClose.actualAmount }
+    : null
+
   for (const d of bundle.dailySummaries) {
     if (d.hasOpening && d.openingBalance !== null && rollingPrevClose !== null) {
-      const diff = round2(d.openingBalance - rollingPrevClose)
-      if (Math.abs(diff) > 0.01 && !maxAdjSeqByDate.has(d.date)) {
-        const openMs = Date.parse(d.shiftOpenedAt || `${d.date}T08:00:00+08:00`)
-        const adjIso = new Date(openMs - 1000 + 8 * 3600 * 1000).toISOString().slice(0, 19) + '+08:00'
-        carryoversToPost.push({ date: d.date, isoAt: adjIso, diff })
+      const diff = round2(d.openingBalance - rollingPrevClose.amount)
+      const gapDays = Math.round(
+        (Date.parse(`${d.date}T00:00:00+08:00`) - Date.parse(`${rollingPrevClose.date}T00:00:00+08:00`)) / 86400000
+      )
+      if (Math.abs(diff) > 0.01) {
+        if (gapDays > 2) {
+          missingGapWarnings.push({
+            prevDate: rollingPrevClose.date,
+            nextDate: d.date,
+            gapDays,
+            rawDiff: diff,
+          })
+        } else if (!maxAdjSeqByDate.has(d.date)) {
+          const openMs = Date.parse(d.shiftOpenedAt || `${d.date}T08:00:00+08:00`)
+          const adjIso = new Date(openMs - 1000 + 8 * 3600 * 1000).toISOString().slice(0, 19) + '+08:00'
+          carryoversToPost.push({ date: d.date, isoAt: adjIso, diff })
+        }
       }
     }
     if (d.hasClosing && d.actualClosingBalance !== null) {
-      rollingPrevClose = d.actualClosingBalance
+      rollingPrevClose = { date: d.date, amount: d.actualClosingBalance }
+    }
+  }
+
+  // Self-healing detector: if importing a previously missing day (e.g. Dec 17) after a later day (Dec 18),
+  // spot any stale ADJ- row posted on the next day before this day existed!
+  const staleNextDayAdjs: Array<{ id: string; transaction_no: string; date: string; amount: number; flow_type: string }> = []
+  for (const t of existingTx) {
+    const txNo = String(t.transaction_no || '').trim()
+    if (!/^ADJ-\d{8}-\d+$/.test(txNo) || t.status !== 'completed') continue
+    const adjDate = phtDateKey(t.created_at)
+    const priorClosed = bundle.dailySummaries.find((s) => s.hasClosing && s.date < adjDate)
+    if (!priorClosed) continue
+    const gap = Math.round(
+      (Date.parse(`${adjDate}T00:00:00+08:00`) - Date.parse(`${priorClosed.date}T00:00:00+08:00`)) / 86400000
+    )
+    if (gap <= 2) {
+      staleNextDayAdjs.push({
+        id: t.id,
+        transaction_no: txNo,
+        date: adjDate,
+        amount: round2(Number(t.amount)),
+        flow_type: t.flow_type,
+      })
     }
   }
 
@@ -597,6 +641,8 @@ async function computeLiveImportDiff(
     maxCshSeqByDate,
     maxAdjSeqByDate,
     carryoversToPost,
+    missingGapWarnings,
+    staleNextDayAdjs,
     orphanReversals,
     splitUpgrades,
     voidedAfterImport,
@@ -1083,20 +1129,20 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
             .slice(0, 3)
             .join(', ')
           const staffShort = r.staffName.replace(/^JAPA\s+/i, '')
-          const isDownpayment = /\bDP\b|DOWN|BAL\b|BALANCE|PARTIAL/i.test(`${itemSummary} ${r.notes || ''}`)
+          // Match Dec 1-16 POS ledger convention: Qashier records collected tender today (balance_due = 0), so status stays Paid/Confirmed
           return {
             order_number: hasRealReceipt ? `POS-${r.receiptNo}` : `POS-${r.receiptNo.replace(/^POS-/i, '')}`,
             tracking_number: r.receiptNo,
             total_amount: round2(r.totalAmount),
             subtotal_before_discount: round2(r.subtotalBeforeDiscount || r.totalAmount),
             discount_amount: round2(r.discountAmount || 0),
-            payment_status: isDownpayment ? 'Partial' : 'Paid',
-            order_status: isDownpayment ? 'Pending' : 'Confirmed',
+            payment_status: 'Paid',
+            order_status: 'Confirmed',
             branch: branchLabel,
             order_type: 'sale',
-            fulfillment_type: isDownpayment ? 'pickup' : 'walk_in',
-            fulfillment_status: isDownpayment ? 'pending_staging' : 'handed_over',
-            payment_terms: isDownpayment ? 'custom_deposit' : 'full_payment',
+            fulfillment_type: 'walk_in',
+            fulfillment_status: 'handed_over',
+            payment_terms: 'full_payment',
             amount_paid: round2(r.totalAmount),
             balance_due: 0,
             customer_id: customerIdForReceipt.get(r.receiptNo) || null,
@@ -1956,6 +2002,19 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
                 </span>
               </div>
 
+              {bundle.signCorrectedNotices.length > 0 && (
+                <div className="flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] text-indigo-950">
+                  <Sparkles className="h-4 w-4 shrink-0 mt-0.5 text-indigo-600" />
+                  <span>
+                    <strong>Auto-corrected cashier sign typo:</strong>{' '}
+                    {bundle.signCorrectedNotices
+                      .map((s) => `${s.date} "${s.notes}" (${s.kind === 'opening_balance' ? 'Opening' : 'Closing'} Balance → ${PHP(s.amount)})`)
+                      .join(', ')}
+                    . It will NOT be logged as an expense!
+                  </span>
+                </div>
+              )}
+
               {bundle.totals.hasNonZeroVariance && (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
@@ -2079,6 +2138,34 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
                         . Check only if you want JBMS to mark those orders Cancelled and post compensating REV- ledger entries.
                       </span>
                     </label>
+                  )}
+
+                  {/* Missing day gap warning (prevents bogus out-of-order ADJ-) */}
+                  {auditDiff.missingGapWarnings.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                      <span>
+                        <strong>Missing shift day detected — no ADJ- created:</strong>{' '}
+                        {auditDiff.missingGapWarnings
+                          .map((g) => `${g.gapDays}-day gap between ${g.prevDate} close and ${g.nextDate} open (diff ${g.rawDiff >= 0 ? '+' : ''}${PHP(g.rawDiff)})`)
+                          .join('; ')}
+                        . Import the missing day first so the till balance stays exact.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Stale next-day ADJ- notice when backfilling a missing day */}
+                  {auditDiff.staleNextDayAdjs.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-950">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                      <span>
+                        <strong>Check prior adjustment:</strong>{' '}
+                        {auditDiff.staleNextDayAdjs
+                          .map((a) => `${a.transaction_no} (${a.flow_type} ${PHP(a.amount)} on ${a.date})`)
+                          .join(', ')}{' '}
+                        may have been created before this missing day was imported — void/remove it after importing to prevent double-counting.
+                      </span>
+                    </div>
                   )}
 
                   {/* Overnight carryover */}

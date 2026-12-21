@@ -95,21 +95,30 @@ function parseSharedStringsXml(xml: string): string[] {
 
 function parseWorksheetXml(xml: string, sharedStrings: string[]): string[][] {
   const rows: string[][] = []
-  const rowRe = /<row\b([^>]*)>([\s\S]*?)<\/row>/g
+  // Match self-closing <row .../> separately from <row ...>...</row> so greedy attributes never swallow the next element
+  const rowRe = /<row\b([^>]*?)\/>|<row\b([^>]*)>([\s\S]*?)<\/row>/g
   let rm: RegExpExecArray | null
   while ((rm = rowRe.exec(xml)) !== null) {
-    const rowContent = rm[2]
+    const rowContent = rm[3] || ''
+    if (!rowContent) continue
     const cells: string[] = []
-    const cellRe = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g
+    // Critical fix: match self-closing <c r="R4" s="0"/> separately so empty cells never swallow adjacent cells like S4 (Transaction Item)
+    const cellRe = /<c\b([^>]*?)\/>|<c\b([^>]*)>([\s\S]*?)<\/c>/g
     let cm: RegExpExecArray | null
     let fallbackCol = 0
 
     while ((cm = cellRe.exec(rowContent)) !== null) {
-      const attrs = cm[1] || ''
-      const inner = cm[2] || ''
+      const attrs = cm[1] ?? cm[2] ?? ''
+      const inner = cm[3] || ''
       const rMatch = attrs.match(/\br="([A-Z]+\d+)"/i)
       const colIdx = rMatch ? colRefToIndex(rMatch[1]) : fallbackCol
       fallbackCol = colIdx + 1
+
+      if (!inner) {
+        while (cells.length < colIdx) cells.push('')
+        cells[colIdx] = ''
+        continue
+      }
 
       const tMatch = attrs.match(/\bt="([^"]+)"/)
       const cellType = tMatch ? tMatch[1] : ''
@@ -356,8 +365,8 @@ export function parseQashierTransactionsRows(rows: string[][]): ParsedXlsxResult
   let voidedReceiptCount = 0
 
   for (const rec of receipts) {
-    const itemsSum = round2(rec.items.reduce((s, it) => s + it.subtotal, 0))
-    rec.subtotalBeforeDiscount = itemsSum || rec.receiptTotal
+    const rawGrossSum = round2(rec.items.reduce((s, it) => s + Math.max(it.unitPrice * it.quantity, it.subtotal), 0))
+    rec.subtotalBeforeDiscount = rawGrossSum || rec.receiptTotal
     rec.discountAmount = round2(Math.max(0, rec.subtotalBeforeDiscount - rec.receiptTotal))
 
     if (rec.voided) {
@@ -385,11 +394,12 @@ export function parseQashierTransactionsRows(rows: string[][]): ParsedXlsxResult
 function resolveFirstSheetPath(workbookXml: string | null, relsXml: string | null, fileNames: string[]): string | null {
   if (workbookXml && relsXml) {
     const sheets: Array<{ name: string; rId: string }> = []
-    const sRe = /<sheet\b([^>]+)\/>/g
+    const sRe = /<sheet\b([^>]*?)\/>|<sheet\b([^>]*)>/g
     let sm: RegExpExecArray | null
     while ((sm = sRe.exec(workbookXml)) !== null) {
-      const nameM = sm[1].match(/\bname="([^"]+)"/)
-      const ridM = sm[1].match(/\br:id="([^"]+)"/)
+      const attrs = sm[1] ?? sm[2] ?? ''
+      const nameM = attrs.match(/\bname="([^"]+)"/)
+      const ridM = attrs.match(/\br:id="([^"]+)"/)
       if (ridM) sheets.push({ name: nameM ? nameM[1] : '', rId: ridM[1] })
     }
     const targetSheet = sheets.find((s) => /transactions/i.test(s.name)) || sheets[0]

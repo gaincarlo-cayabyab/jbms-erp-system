@@ -68,6 +68,7 @@ export interface ReconciledImportBundle {
   cancelledReversals: CancelledReversalPair[]
   salesReceipts: UnifiedSaleReceipt[]
   dailySummaries: ReconciledDaySummary[]
+  signCorrectedNotices: Array<{ date: string; kind: 'opening_balance' | 'closing_balance'; amount: number; notes: string }>
   totals: {
     validReceipts: number
     voidedReceipts: number
@@ -332,7 +333,8 @@ export function buildReconciledImportBundle(params: {
 
     const hasOpening = openings.length > 0
     const hasClosing = closings.length > 0
-    const openingBalance = hasOpening ? round2(openings[0].amount) : null
+    // Always treat opening/closing counts as positive absolute balances (protects against Cash Out typo on Beginning Balance!)
+    const openingBalance = hasOpening ? round2(Math.abs(openings[0].amount)) : null
     const actualClosingBalance = hasClosing ? round2(Math.abs(closings[closings.length - 1].amount)) : null
     const shiftOpenedAt = hasOpening ? openings[0].isoTimestamp : null
     const shiftClosedAt = hasClosing ? closings[closings.length - 1].isoTimestamp : null
@@ -435,12 +437,22 @@ export function buildReconciledImportBundle(params: {
         : `${allDates[0]} ~ ${allDates[allDates.length - 1]}`
       : 'Empty Import')
 
+  const signCorrectedNotices = activeDrawer
+    .filter((d) => (d.entryKind === 'opening_balance' || d.entryKind === 'closing_balance') && d.signCorrected)
+    .map((d) => ({
+      date: d.date,
+      kind: d.entryKind as 'opening_balance' | 'closing_balance',
+      amount: round2(Math.abs(d.amount)),
+      notes: d.notes,
+    }))
+
   return {
     dateRangeLabel: label,
     drawerOps: activeDrawer.filter((d) => d.entryKind === 'transaction' && Math.abs(d.amount) > 0),
     cancelledReversals,
     salesReceipts: allSales,
     dailySummaries,
+    signCorrectedNotices,
     totals,
   }
 }

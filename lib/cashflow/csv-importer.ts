@@ -16,6 +16,7 @@ export interface ParsedDrawerEntry {
   flowType: 'inflow' | 'outflow'
   dispatchVehicle?: string | null
   extractedStaff?: string | null
+  signCorrected?: boolean
   sourceModule: 'pos' | 'payroll' | 'procurement' | 'opex' | 'transfer' | 'manual'
 }
 
@@ -142,6 +143,15 @@ function toIsoDateAndTimestamp(datePart: string, timeStr: string): { date: strin
   }
 }
 
+function cleanStaffName(raw: string): string | null {
+  const cleaned = raw
+    .replace(/\(.*?\)/g, '')
+    .replace(/FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|SALARY|ADVANCE|BUDGET|INCENTIVES?|LABOR|\bCA\b|\bOT\b|PAYMENT|SEWER/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned || null
+}
+
 export function classifyDrawerEntry(notes: string, amount: number): {
   entryKind: ParsedDrawerEntry['entryKind']
   categoryName: string
@@ -149,27 +159,35 @@ export function classifyDrawerEntry(notes: string, amount: number): {
   flowType: 'inflow' | 'outflow'
   dispatchVehicle?: string | null
   extractedStaff?: string | null
+  signCorrected?: boolean
   sourceModule: ParsedDrawerEntry['sourceModule']
 } {
   const n = (notes || '').toUpperCase().trim()
   const flowType: 'inflow' | 'outflow' = amount >= 0 ? 'inflow' : 'outflow'
 
-  if ((/BEG[A-Z]*\s*(BAL|BZL)|^BEGINJ|^BEGG?IN|OPENING/.test(n) || n === 'BEG BALANCE') && amount > 0) {
+  // Detect OPENING / BEGINNING BALANCE regardless of sign (cashiers occasionally click Cash Out by mistake!)
+  if (
+    /BEG[A-Z]*\s*(BAL|BZL|BAP|BL)|^BEGG?IN(N|J)?|^BEGINJ|OPENING\s*(BAL|FLOAT)?/.test(n) ||
+    n === 'BEG BALANCE'
+  ) {
     return {
       entryKind: 'opening_balance',
       categoryName: 'Register Change Float Addition',
       accountingBucket: 'treasury_transfer',
       flowType: 'inflow',
+      signCorrected: amount < 0,
       sourceModule: 'manual',
     }
   }
 
-  if (/ENDING|END\s*BAL|BALACE|BALNCE|BALANCD/.test(n) && amount <= 0 && !/GALANCE/.test(n)) {
+  // Detect ENDING / CLOSING BALANCE regardless of sign (safety against clicking Cash In by mistake)
+  if (/ENDING|END\s*BAL|BALACE|BALNCE|BALANCD|BAPANCE/.test(n) && !/GALANCE/.test(n)) {
     return {
       entryKind: 'closing_balance',
       categoryName: 'POS Cash Drawer Float Return',
       accountingBucket: 'treasury_transfer',
       flowType: 'outflow',
+      signCorrected: amount > 0,
       sourceModule: 'manual',
     }
   }
@@ -194,7 +212,8 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/DEPOSIT.*BDO|DEPOSITBDO|DEPOSIT.*BPI|BANK DEPOSIT|BDO DEPOSIT/.test(n) && amount < 0) {
+  // Typo-tolerant bank deposit matching (handles DEPOSOIT, DEPO BDO, DEPOSITBDO, etc.)
+  if (/(DEPOS[IO]+T|DEPO\s*BDO|BDO\s*DEP|DEPOSITBDO|DEPOSIT.*BPI|BANK\s*DEP)/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'BDO Bank Deposit Out',
@@ -216,42 +235,39 @@ export function classifyDrawerEntry(notes: string, amount: number): {
 
   // Check sewer / subcontractor & incentives BEFORE executive name checks (e.g., "FULL SALARY SEWER C/O JERWIN DEE")
   if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
-    const cleaned = n.replace(/FULL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|PAYMENT|SEWER/g, '').trim()
     return {
       entryKind: 'transaction',
       categoryName: 'Subcontractor / Sewer Payout',
       accountingBucket: 'operating_outflow',
       flowType: 'outflow',
-      extractedStaff: cleaned || null,
+      extractedStaff: cleanStaffName(n),
       sourceModule: 'procurement',
     }
   }
 
   if (/INCENTIVE/.test(n) && amount < 0) {
-    const cleaned = n.replace(/INCENTIVES?/g, '').trim()
     return {
       entryKind: 'transaction',
       categoryName: 'Staff Performance Incentive',
       accountingBucket: 'operating_outflow',
       flowType: 'outflow',
-      extractedStaff: cleaned || null,
+      extractedStaff: cleanStaffName(n),
       sourceModule: 'payroll',
     }
   }
 
-  if (/SALARY|SALARIES|WAGE|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
-    const cleaned = n.replace(/FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|SALARY|ADVANCE|BUDGET|CA |OT /g, '').trim()
+  if (/SALARY|SALARIES|WAGE|LABOR|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Staff Cash Advance / Payroll',
       accountingBucket: 'operating_outflow',
       flowType: 'outflow',
-      extractedStaff: cleaned || null,
+      extractedStaff: cleanStaffName(n),
       sourceModule: 'payroll',
     }
   }
 
-  if (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|CASH\s*TO|TUBOS/.test(n) && amount < 0) {
+  if (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|TUBOS/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Owner / Executive Draw',
@@ -261,9 +277,9 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
+  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
     let vehicle: string = 'courier'
-    if (/VICTORY|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
+    if (/VICTORY|FIVESTAR|FIVE\s*STAR|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
     else if (/LALAMOVE|GRAB|RIDER|PANDAS/.test(n)) vehicle = 'motorcycle'
     else if (/CARGO|TRUCK/.test(n)) vehicle = 'truck'
     return {
@@ -288,7 +304,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE/.test(n) && amount < 0) {
+  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Staff Meal & Emergency Allowance',
@@ -511,7 +527,7 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
     for (const r of s1) {
       if (r.entryKind === 'opening_balance') {
         if (!hasOpening) {
-          openingBalance = r.amount
+          openingBalance = Math.abs(r.amount)
           hasOpening = true
         }
       } else if (r.entryKind === 'closing_balance') {

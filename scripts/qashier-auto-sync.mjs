@@ -335,42 +335,49 @@ function normalizeSale(rawRow, branchId, qashierStoreId, idx) {
 }
 
 // ── Drawer Classifier (mirrors lib/cashflow/csv-importer.ts) ──────────────────
+function cleanStaffName(raw) {
+  const cleaned = String(raw || '')
+    .replace(/\(.*?\)/g, '')
+    .replace(/FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|SALARY|ADVANCE|BUDGET|INCENTIVES?|LABOR|\bCA\b|\bOT\b|PAYMENT|SEWER/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned || null
+}
+
 function classifyDrawerEntry(notes, amount) {
   const n = String(notes || '').toUpperCase().trim()
   const flowType = amount >= 0 ? 'inflow' : 'outflow'
 
-  if ((/BEG[A-Z]*\s*(BAL|BZL)|^BEGINJ|^BEGG?IN|OPENING/.test(n) || n === 'BEG BALANCE') && amount > 0) {
-    return { entryKind: 'opening_balance', categoryName: 'Register Change Float Addition', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
+  if (/BEG[A-Z]*\s*(BAL|BZL|BAP|BL)|^BEGG?IN(N|J)?|^BEGINJ|OPENING\s*(BAL|FLOAT)?/.test(n) || n === 'BEG BALANCE') {
+    return { entryKind: 'opening_balance', categoryName: 'Register Change Float Addition', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, signCorrected: amount < 0, sourceModule: 'manual' }
   }
-  if (/ENDING|END\s*BAL|BALACE|BALNCE|BALANCD/.test(n) && amount <= 0 && !/GALANCE/.test(n)) {
-    return { entryKind: 'closing_balance', categoryName: 'POS Cash Drawer Float Return', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
+  if (/ENDING|END\s*BAL|BALACE|BALNCE|BALANCD|BAPANCE/.test(n) && !/GALANCE/.test(n)) {
+    return { entryKind: 'closing_balance', categoryName: 'POS Cash Drawer Float Return', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, signCorrected: amount > 0, sourceModule: 'manual' }
   }
   if (/^OVER\b|\bOVER\b|\bSHORT\b|SHORTAGE|ENDING\s*GALANCE/.test(n) || /REVERS|WRONG\s*(INPUT|NAME|NMAE|ENTRY|AMOUNT)|^WRONG/.test(n)) {
     return { entryKind: 'transaction', categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal', accountingBucket: 'treasury_transfer', flowType, dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
   }
-  if (/DEPOSIT.*BDO|DEPOSITBDO|DEPOSIT.*BPI|BANK DEPOSIT|BDO DEPOSIT/.test(n) && amount < 0) {
+  if (/(DEPOS[IO]+T|DEPO\s*BDO|BDO\s*DEP|DEPOSITBDO|DEPOSIT.*BPI|BANK\s*DEP)/.test(n) && amount < 0) {
     return { entryKind: 'transaction', categoryName: 'BDO Bank Deposit Out', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'transfer' }
   }
   if (/WITHDRAW|WITHRAW|DOLLAR|FLOAT|ADD.*CASH|CASH.*ADD|CASH\s*FROM/.test(n) && amount > 0) {
     return { entryKind: 'transaction', categoryName: 'Bank / Vault Withdrawal In', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'transfer' }
   }
   if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
-    const cleaned = n.replace(/FULL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|PAYMENT|SEWER/g, '').trim()
-    return { entryKind: 'transaction', categoryName: 'Subcontractor / Sewer Payout', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleaned || null, sourceModule: 'procurement' }
+    return { entryKind: 'transaction', categoryName: 'Subcontractor / Sewer Payout', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), sourceModule: 'procurement' }
   }
   if (/INCENTIVE/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'Staff Performance Incentive', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: n.replace(/INCENTIVES?/g, '').trim() || null, sourceModule: 'payroll' }
+    return { entryKind: 'transaction', categoryName: 'Staff Performance Incentive', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), sourceModule: 'payroll' }
   }
-  if (/SALARY|SALARIES|WAGE|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
-    const cleaned = n.replace(/FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|SALARY|ADVANCE|BUDGET|CA |OT /g, '').trim()
-    return { entryKind: 'transaction', categoryName: 'Staff Cash Advance / Payroll', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleaned || null, sourceModule: 'payroll' }
+  if (/SALARY|SALARIES|WAGE|LABOR|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Staff Cash Advance / Payroll', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), sourceModule: 'payroll' }
   }
-  if (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|CASH\s*TO|TUBOS/.test(n) && amount < 0) {
+  if (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|TUBOS/.test(n) && amount < 0) {
     return { entryKind: 'transaction', categoryName: 'Owner / Executive Draw', accountingBucket: 'owner_draw', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
   }
-  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
+  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
     let vehicle = 'courier'
-    if (/VICTORY|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
+    if (/VICTORY|FIVESTAR|FIVE\s*STAR|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
     else if (/LALAMOVE|GRAB|RIDER|PANDAS/.test(n)) vehicle = 'motorcycle'
     else if (/CARGO|TRUCK/.test(n)) vehicle = 'truck'
     return { entryKind: 'transaction', categoryName: 'Courier & Shipping Dispatch', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: vehicle, extractedStaff: null, sourceModule: 'opex' }
@@ -378,7 +385,7 @@ function classifyDrawerEntry(notes, amount) {
   if (/GAS|DIESEL|FUEL|TRICYCLE|CLICK|MOTOR|FARE|PAMASAHE|TOLL|PARKING/.test(n) && amount < 0) {
     return { entryKind: 'transaction', categoryName: 'Transportation & Store Errands', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: /CLICK|MOTOR|GAS/.test(n) ? 'motorcycle' : null, extractedStaff: null, sourceModule: 'opex' }
   }
-  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE/.test(n) && amount < 0) {
+  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA/.test(n) && amount < 0) {
     return { entryKind: 'transaction', categoryName: 'Staff Meal & Emergency Allowance', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'opex' }
   }
   if (amount > 0) {
@@ -818,7 +825,7 @@ async function promoteStagingForStore(store) {
     const ops = dayDrawer.filter((x) => x.entryKind === 'transaction')
     if (openings.length === 0 || closings.length === 0) continue
 
-    const openBal = round2(openings[0].amount)
+    const openBal = round2(Math.abs(openings[0].amount))
     const actualClose = round2(Math.abs(closings[closings.length - 1].amount))
     const cashSales = round2(daySales.flatMap((s) => s.splits).filter((sp) => sp.methodKey === 'cash').reduce((sum, sp) => sum + sp.amount, 0))
     const opsIn = round2(ops.filter((o) => o.amount >= 0).reduce((s, o) => s + o.amount, 0))
