@@ -344,62 +344,99 @@ function cleanStaffName(raw) {
   return cleaned || null
 }
 
+function resolveOwnerPersonLabel(n) {
+  if (/JYZXR/.test(n)) return 'JYZXR (Firstborn Son)'
+  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan (Son)'
+  if (/JYJY/.test(n)) return 'JYJY (Family)'
+  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick (Partner)'
+  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel (Family/Guest)'
+  return 'Belinda Dee (CEO)'
+}
+
 function classifyDrawerEntry(notes, amount) {
   const n = String(notes || '').toUpperCase().trim()
   const flowType = amount >= 0 ? 'inflow' : 'outflow'
 
   if (/BEG[A-Z]*\s*(BAL|BZL|BAP|BL)|^BEGG?IN(N|J)?|^BEGINJ|OPENING\s*(BAL|FLOAT)?/.test(n) || n === 'BEG BALANCE') {
-    return { entryKind: 'opening_balance', categoryName: 'Register Change Float Addition', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, signCorrected: amount < 0, sourceModule: 'manual' }
+    return { entryKind: 'opening_balance', categoryName: 'Register Change Float Addition', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, signCorrected: amount < 0, sourceModule: 'manual' }
   }
   if (/ENDING|END\s*BAL|BALACE|BALNCE|BALANCD|BAPANCE/.test(n) && !/GALANCE/.test(n)) {
-    return { entryKind: 'closing_balance', categoryName: 'POS Cash Drawer Float Return', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, signCorrected: amount > 0, sourceModule: 'manual' }
+    return { entryKind: 'closing_balance', categoryName: 'POS Cash Drawer Float Return', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, signCorrected: amount > 0, sourceModule: 'manual' }
   }
   if (/^OVER\b|\bOVER\b|\bSHORT\b|SHORTAGE|ENDING\s*GALANCE/.test(n) || /REVERS|WRONG\s*(INPUT|NAME|NMAE|ENTRY|AMOUNT)|^WRONG/.test(n)) {
-    return { entryKind: 'transaction', categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal', accountingBucket: 'treasury_transfer', flowType, dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
+    return { entryKind: 'transaction', categoryName: amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal', accountingBucket: 'treasury_transfer', flowType, dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'manual' }
   }
   if (/(DEPOS[IO]+T|DEPO\s*BDO|BDO\s*DEP|DEPOSITBDO|DEPOSIT.*BPI|BANK\s*DEP)/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'BDO Bank Deposit Out', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'transfer' }
+    return { entryKind: 'transaction', categoryName: 'BDO Bank Deposit Out', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'transfer' }
+  }
+  if (/BUDGET\s*(TO\s*)?MANILA|PADALA\s*(SA\s*)?MANILA|MANILA\s*BUDGET/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Inter-Branch Transfer Out', accountingBucket: 'treasury_transfer', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'transfer' }
   }
   if (/WITHDRAW|WITHRAW|DOLLAR|FLOAT|ADD.*CASH|CASH.*ADD|CASH\s*FROM/.test(n) && amount > 0) {
-    return { entryKind: 'transaction', categoryName: 'Bank / Vault Withdrawal In', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'transfer' }
+    return { entryKind: 'transaction', categoryName: 'Bank / Vault Withdrawal In', accountingBucket: 'treasury_transfer', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'transfer' }
   }
   if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'Subcontractor / Sewer Payout', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), sourceModule: 'procurement' }
+    return { entryKind: 'transaction', categoryName: 'Subcontractor / Sewer Payout', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), ownerPersonLabel: null, sourceModule: 'procurement' }
   }
   if (/INCENTIVE/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'Staff Performance Incentive', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), sourceModule: 'payroll' }
+    return { entryKind: 'transaction', categoryName: 'Staff Performance Incentive', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), ownerPersonLabel: null, sourceModule: 'payroll' }
   }
   if (/SALARY|SALARIES|WAGE|LABOR|ADVANCE|\bCA\b|C\.A\.|\bOT\b|OVERTIME|13TH|BONUS|PAYROLL|SAHOD/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'Staff Cash Advance / Payroll', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), sourceModule: 'payroll' }
+    return { entryKind: 'transaction', categoryName: 'Staff Cash Advance / Payroll', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: cleanStaffName(n), ownerPersonLabel: null, sourceModule: 'payroll' }
   }
-  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
+  if (/BOARDING|TUITION|ABULOY|BEREAVE|TULONG/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Staff Housing & Benefits', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
+  }
+  if (/ELECTRIC\s*BILL|WATER\s*BILL|PLDT|CONVERGE|WIFI|INTERNET|MERALCO|CENPELCO/.test(n) && amount < 0 && !/CASH\s*TO\s*SIR\s*ARNEL/.test(n)) {
+    return { entryKind: 'transaction', categoryName: 'Utilities & OpEx', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
+  }
+  if (/TOYOTA\s*PAYMENT|GUANZON|\bHULOG\b|AMORT|INSTALLMENT|\bLOAN\b/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Vehicle & Loan Installments', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
+  }
+  if (/BARANGAY|\bBRGY\b|CLEARANCE|SKYCRANE|\bRPT\b|TAX\s*DEC|PERMIT|MAYOR|CEDULA|\bBIR\b|\bDTI\b/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Permits, Taxes & Fees', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
+  }
+  if (/REIMBURSE\s*SIR\s*JERWIN/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Other Store Expenses', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
+  }
+  if (/\bSF\b|\bSR\b|BUDGET\s*DELIVER|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
     let vehicle = 'courier'
     if (/VICTORY|FIVESTAR|FIVE\s*STAR|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
     else if (/LALAMOVE|GRAB|RIDER|PANDAS/.test(n)) vehicle = 'motorcycle'
     else if (/CARGO|TRUCK/.test(n)) vehicle = 'truck'
-    return { entryKind: 'transaction', categoryName: 'Courier & Shipping Dispatch', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: vehicle, extractedStaff: null, sourceModule: 'opex' }
+    return { entryKind: 'transaction', categoryName: 'Courier & Shipping Dispatch', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: vehicle, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
   }
   if (/GAS|DIESEL|FUEL|TRICYCLE|CLICK|MOTOR|FARE|PAMASAHE|TOLL|PARKING/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'Transportation & Store Errands', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: /CLICK|MOTOR|GAS/.test(n) ? 'motorcycle' : null, extractedStaff: null, sourceModule: 'opex' }
+    return { entryKind: 'transaction', categoryName: 'Transportation & Store Errands', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: /CLICK|MOTOR|GAS/.test(n) ? 'motorcycle' : null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
   }
-  if (amount < 0 && /^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|TUBOS|CASH\s*TO\s*(JYJY|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING).*(YANYAN|JYJY|JYZXR)/.test(n)) {
-    return { entryKind: 'transaction', categoryName: 'Owner / Executive Draw', accountingBucket: 'owner_draw', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
+  if (/REFUND|CREDIT\s*NOTE|PAYMENT\s*MILSON\s*TSOG/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Customer Refunds & Credits', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'sales' }
   }
-  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA/.test(n) && amount < 0) {
-    return { entryKind: 'transaction', categoryName: 'Staff Meal & Emergency Allowance', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'opex' }
+  if (amount < 0 && /^BD$|MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|JYZXR|PARCEL|TUBOS\s*ALAHAS|CASH\s*TO\s*(JYJY|YAN\s*YAN|YANYZN|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING|GROOM|MEDICAL\s*EQUIPMENT).*(YAN\s*YAN|YANYZN|YANYAN|JYJY|JYZXR|MOOSE|CARAMEL|CRYSTAL)/.test(n)) {
+    return { entryKind: 'transaction', categoryName: 'Owner / Executive Draw', accountingBucket: 'owner_draw', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: resolveOwnerPersonLabel(n), sourceModule: 'manual' }
+  }
+  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|PANSIT|JOLLIBEE|MCDO|PANDESAL|BREAD|TINAPAY|PALAMAN|PORK|BABOY|BAKA|ISDA|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA|PAMALENGKE|PALENGKE|REKADO|GINILING|EGADO|KALDERETA|LITSON|SPAGHETTI|COKE|CAKE|\bMEAT\b|PRITONG/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Staff Meal & Emergency Allowance', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
+  }
+  if (/GARTER|POLOSHIRT|TROLLY\s*BAG|POLYDEX|FABRIC\s*ROLL/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Raw Materials & Direct Stock', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'procurement' }
+  }
+  if (/SCISSOR|GUNTING|TOLDA|CAPACITOR|SOLAR\s*LIGHT|KEYBOARD|REPAIR|PRINTER\s*PART|PA-?AYOS|BULB|BOMBILYA|WIRE|SWITCH|SOCKET/.test(n) && amount < 0) {
+    return { entryKind: 'transaction', categoryName: 'Repairs, Tools & Equipment', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'opex' }
   }
   if (amount > 0) {
-    return { entryKind: 'transaction', categoryName: 'Miscellaneous Inflow', accountingBucket: 'operating_inflow', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, sourceModule: 'manual' }
+    return { entryKind: 'transaction', categoryName: 'Miscellaneous Inflow', accountingBucket: 'operating_inflow', flowType: 'inflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'manual' }
   }
   return {
     entryKind: 'transaction',
-    categoryName: /TAPE|DOUBLE\s*SIDED|CLIPBOARD|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC/.test(n)
+    categoryName: /TAPE|DOUBLE\s*SIDED|CLIPBOARD|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC|DECOR/.test(n)
       ? 'Store & Office Supplies'
       : 'Other Store Expenses',
     accountingBucket: 'operating_outflow',
     flowType: 'outflow',
     dispatchVehicle: null,
     extractedStaff: null,
+    ownerPersonLabel: null,
     sourceModule: 'opex',
   }
 }
@@ -1033,7 +1070,7 @@ async function promoteStagingForStore(store) {
       reference_no: txNo,
       source_module: op.sourceModule,
       status: 'completed',
-      payee_or_payer: op.extractedStaff || op.notes || op.categoryName,
+      payee_or_payer: op.ownerPersonLabel || op.extractedStaff || op.notes || op.categoryName,
       notes: `[QASHIER-AUTO-SYNC] ${op.notes || op.categoryName}`,
       is_safe_drop: false,
       created_at: op.isoTimestamp,

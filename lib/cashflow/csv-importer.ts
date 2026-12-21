@@ -16,8 +16,9 @@ export interface ParsedDrawerEntry {
   flowType: 'inflow' | 'outflow'
   dispatchVehicle?: string | null
   extractedStaff?: string | null
+  ownerPersonLabel?: string | null
   signCorrected?: boolean
-  sourceModule: 'pos' | 'payroll' | 'procurement' | 'opex' | 'transfer' | 'manual'
+  sourceModule: 'pos' | 'payroll' | 'procurement' | 'opex' | 'transfer' | 'manual' | 'sales'
 }
 
 export interface ParsedPosReceipt {
@@ -152,6 +153,15 @@ function cleanStaffName(raw: string): string | null {
   return cleaned || null
 }
 
+function resolveOwnerPersonLabel(n: string): string {
+  if (/JYZXR/.test(n)) return 'JYZXR (Firstborn Son)'
+  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan (Son)'
+  if (/JYJY/.test(n)) return 'JYJY (Family)'
+  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick (Partner)'
+  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel (Family/Guest)'
+  return 'Belinda Dee (CEO)'
+}
+
 export function classifyDrawerEntry(notes: string, amount: number): {
   entryKind: ParsedDrawerEntry['entryKind']
   categoryName: string
@@ -159,6 +169,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
   flowType: 'inflow' | 'outflow'
   dispatchVehicle?: string | null
   extractedStaff?: string | null
+  ownerPersonLabel?: string | null
   signCorrected?: boolean
   sourceModule: ParsedDrawerEntry['sourceModule']
 } {
@@ -223,6 +234,17 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
+  // Inter-branch transfers (Dagupan -> Manila) — treasury transfer, NOT Dagupan store loss
+  if (/BUDGET\s*(TO\s*)?MANILA|PADALA\s*(SA\s*)?MANILA|MANILA\s*BUDGET/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Inter-Branch Transfer Out',
+      accountingBucket: 'treasury_transfer',
+      flowType: 'outflow',
+      sourceModule: 'transfer',
+    }
+  }
+
   if (/WITHDRAW|WITHRAW|DOLLAR|FLOAT|ADD.*CASH|CASH.*ADD|CASH\s*FROM/.test(n) && amount > 0) {
     return {
       entryKind: 'transaction',
@@ -233,7 +255,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  // Check sewer / subcontractor & incentives BEFORE executive name checks (e.g., "FULL SALARY SEWER C/O JERWIN DEE")
+  // Check sewer / subcontractor & incentives BEFORE executive/family name checks (e.g., "CA SEWER C/O SIR JERWIN", "PARTIAL SALARY SEWER C/O MAM BEL")
   if (/SUBCONTR|SEWER|PAYMENT TO (?!.*BDO)/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
@@ -267,8 +289,63 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
+  // Staff housing, tuition, bereavement aid & welfare (before owner/family names so e.g. "BOARDING LYCA C/O SIR JERWIN" stays OpEx)
+  if (/BOARDING|TUITION|ABULOY|BEREAVE|TULONG/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Staff Housing & Benefits',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
+  // Utilities (before family names when paid C/O family member)
+  if (/ELECTRIC\s*BILL|WATER\s*BILL|PLDT|CONVERGE|WIFI|INTERNET|MERALCO|CENPELCO/.test(n) && amount < 0 && !/CASH\s*TO\s*SIR\s*ARNEL/.test(n)) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Utilities & OpEx',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
+  // Vehicle & equipment loans / Tagalog "hulog"
+  if (/TOYOTA\s*PAYMENT|GUANZON|\bHULOG\b|AMORT|INSTALLMENT|\bLOAN\b/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Vehicle & Loan Installments',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
+  // Permits, taxes & government clearances
+  if (/BARANGAY|\bBRGY\b|CLEARANCE|SKYCRANE|\bRPT\b|TAX\s*DEC|PERMIT|MAYOR|CEDULA|\bBIR\b|\bDTI\b/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Permits, Taxes & Fees',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
+  // Reimbursements to Sir Jerwin (Production Manager — employee, NOT owner draw)
+  if (/REIMBURSE\s*SIR\s*JERWIN/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Other Store Expenses',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
   // Check courier/shipping & fuel BEFORE owner/family names so e.g. "SF LBC ... C/O JYZXR" or "DIESEL YANYAN HILUX" stay OpEx
-  if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
+  if (/\bSF\b|\bSR\b|BUDGET\s*DELIVER|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
     let vehicle: string = 'courier'
     if (/VICTORY|FIVESTAR|FIVE\s*STAR|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
     else if (/LALAMOVE|GRAB|RIDER|PANDAS/.test(n)) vehicle = 'motorcycle'
@@ -295,24 +372,60 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  // Owner & owner-family personal draws (keeps food/drinks/rice/salary/fuel/courier separate)
+  // Customer refunds / credit note payouts
+  if (/REFUND|CREDIT\s*NOTE|PAYMENT\s*MILSON\s*TSOG/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Customer Refunds & Credits',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'sales',
+    }
+  }
+
+  // Owner & owner-family personal draws (Belinda Dee CEO, Yanyan, JYZXR, JYJY, Sir Patrick, Sir Arnel)
+  // NOTE: Sir Jerwin is Production Manager — excluded from Owner Draw!
   if (
     amount < 0 &&
-    (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|TUBOS|CASH\s*TO\s*(JYJY|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING).*(YANYAN|JYJY|JYZXR)/.test(n))
+    (/^BD$|MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|JYZXR|PARCEL|TUBOS\s*ALAHAS|CASH\s*TO\s*(JYJY|YAN\s*YAN|YANYZN|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING|GROOM|MEDICAL\s*EQUIPMENT).*(YAN\s*YAN|YANYZN|YANYAN|JYJY|JYZXR|MOOSE|CARAMEL|CRYSTAL)/.test(n))
   ) {
     return {
       entryKind: 'transaction',
       categoryName: 'Owner / Executive Draw',
       accountingBucket: 'owner_draw',
       flowType: 'outflow',
+      ownerPersonLabel: resolveOwnerPersonLabel(n),
       sourceModule: 'manual',
     }
   }
 
-  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA/.test(n) && amount < 0) {
+  // Tagalog + English food, groceries & staff meals
+  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|PANSIT|JOLLIBEE|MCDO|PANDESAL|BREAD|TINAPAY|PALAMAN|PORK|BABOY|BAKA|ISDA|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA|PAMALENGKE|PALENGKE|REKADO|GINILING|EGADO|KALDERETA|LITSON|SPAGHETTI|COKE|CAKE|\bMEAT\b|PRITONG/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Staff Meal & Emergency Allowance',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'opex',
+    }
+  }
+
+  // Direct raw materials & resell stock
+  if (/GARTER|POLOSHIRT|TROLLY\s*BAG|POLYDEX|FABRIC\s*ROLL/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Raw Materials & Direct Stock',
+      accountingBucket: 'operating_outflow',
+      flowType: 'outflow',
+      sourceModule: 'procurement',
+    }
+  }
+
+  // Repairs, tools, hardware & equipment (incl. Tagalog "gunting", "pa-ayos", "bombilya")
+  if (/SCISSOR|GUNTING|TOLDA|CAPACITOR|SOLAR\s*LIGHT|KEYBOARD|REPAIR|PRINTER\s*PART|PA-?AYOS|BULB|BOMBILYA|WIRE|SWITCH|SOCKET/.test(n) && amount < 0) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Repairs, Tools & Equipment',
       accountingBucket: 'operating_outflow',
       flowType: 'outflow',
       sourceModule: 'opex',
@@ -331,7 +444,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
 
   return {
     entryKind: 'transaction',
-    categoryName: /TAPE|DOUBLE\s*SIDED|CLIPBOARD|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC/.test(n)
+    categoryName: /TAPE|DOUBLE\s*SIDED|CLIPBOARD|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC|DECOR/.test(n)
       ? 'Store & Office Supplies'
       : 'Other Store Expenses',
     accountingBucket: 'operating_outflow',

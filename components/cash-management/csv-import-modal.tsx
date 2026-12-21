@@ -1311,7 +1311,7 @@ export default function CsvImportModal({ isOpen, branchId, drawerAccountId, onCl
           reference_no: txNo,
           source_module: entry.sourceModule,
           status: 'completed',
-          payee_or_payer: entry.extractedStaff || entry.notes || entry.categoryName,
+          payee_or_payer: entry.ownerPersonLabel || entry.extractedStaff || entry.notes || entry.categoryName,
           notes: `[${importTag}] ${entry.notes || entry.categoryName}`,
           is_safe_drop: false,
           created_at: entry.isoTimestamp,

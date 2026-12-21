@@ -1467,6 +1467,49 @@ export default function CashManagementView() {
                       Outflows
                     </button>
                   </div>
+
+                  {(() => {
+                    const otherCat = categories.find((c) => c.category_name === 'Other Store Expenses')
+                    if (!otherCat) return null
+                    const reviewCount = transactions.filter(
+                      (t) =>
+                        t.flow_type === 'outflow' &&
+                        t.status === 'completed' &&
+                        t.category_id === otherCat.id
+                    ).length
+                    const active = journalCategoryFilter === otherCat.id && journalFlowFilter === 'outflow'
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEffects.keyClick()
+                          if (active) {
+                            setJournalFlowFilter('all')
+                            setJournalCategoryFilter('all')
+                          } else {
+                            setJournalFlowFilter('outflow')
+                            setJournalCategoryFilter(otherCat.id)
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition shrink-0 ${
+                          active
+                            ? 'border-amber-500 bg-amber-500 text-white shadow-2xs'
+                            : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                        }`}
+                        title="Show outflows categorized as Other Store Expenses so you can verify or re-label them"
+                      >
+                        <AlertTriangle className={`h-3.5 w-3.5 ${active ? 'text-white' : 'text-amber-600'}`} />
+                        <span>Needs Review</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                            active ? 'bg-white/25 text-white' : 'bg-amber-200/80 text-amber-900'
+                          }`}
+                        >
+                          {reviewCount}
+                        </span>
+                      </button>
+                    )
+                  })()}
                 </div>
 
                 {/* Filters & Export Reports */}

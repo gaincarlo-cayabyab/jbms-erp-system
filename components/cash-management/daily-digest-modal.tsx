@@ -27,6 +27,7 @@ interface DigestData {
   opsOut: number
   bdoDeposits: number
   ownerDraws: number
+  ownerDrawBreakdown: Array<{ person: string; amt: number }>
   topItems: Array<{ name: string; qty: number; rev: number }>
   outflowBreakdown: Array<{ cat: string; amt: number }>
   drawerCurrentBalance: number
@@ -65,7 +66,7 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
         supabase.from('cash_categories').select('id, category_name'),
         supabase
           .from('cash_transactions')
-          .select('flow_type, accounting_bucket, amount, payment_method, category_id, source_module, status, notes')
+          .select('flow_type, accounting_bucket, amount, payment_method, category_id, source_module, status, payee_or_payer, notes')
           .eq('branch_id', cleanBranch)
           .eq('status', 'completed')
           .gte('created_at', startIso)
@@ -102,6 +103,7 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
       let bdoDeposits = 0
       let ownerDraws = 0
       const catTotals = new Map<string, number>()
+      const drawByPerson = new Map<string, number>()
 
       for (const tx of txRes.data || []) {
         const amt = Number(tx.amount || 0)
@@ -114,8 +116,11 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
         } else if (tx.flow_type === 'inflow') {
           if (!/^ADJ-/i.test(tx.notes || '')) opsIn += amt
         } else {
-          if (tx.accounting_bucket === 'owner_draw') ownerDraws += amt
-          else if (catName === 'BDO Bank Deposit Out') bdoDeposits += amt
+          if (tx.accounting_bucket === 'owner_draw') {
+            ownerDraws += amt
+            const person = String(tx.payee_or_payer || 'Belinda Dee (CEO)').trim() || 'Belinda Dee (CEO)'
+            drawByPerson.set(person, (drawByPerson.get(person) || 0) + amt)
+          } else if (catName === 'BDO Bank Deposit Out') bdoDeposits += amt
           else opsOut += amt
           catTotals.set(catName, (catTotals.get(catName) || 0) + amt)
         }
@@ -149,6 +154,9 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
         opsOut,
         bdoDeposits,
         ownerDraws,
+        ownerDrawBreakdown: Array.from(drawByPerson.entries())
+          .map(([person, amt]) => ({ person, amt }))
+          .sort((a, b) => b.amt - a.amt),
         topItems: Array.from(itemTotals.values())
           .sort((a, b) => b.rev - a.rev)
           .slice(0, 5),
@@ -201,6 +209,10 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
       `• Physical Close: ${digest.actualClose !== null ? PHP(digest.actualClose) : `OPEN (Live: ${PHP(digest.drawerCurrentBalance)})`}`,
       `• Z-Read Var:     ${digest.variance !== null ? `${PHP(digest.variance)}${Math.abs(digest.variance) < 0.01 ? ' ✓' : ' !'}` : 'Pending close'}`,
     ]
+    if (digest.ownerDrawBreakdown.length > 0) {
+      lines.push(``, `OWNER & FAMILY DRAWS`)
+      digest.ownerDrawBreakdown.forEach((d) => lines.push(`• ${d.person}: ${PHP(d.amt)}`))
+    }
     if (digest.topItems.length > 0) {
       lines.push(``, `TOP SOLD ITEMS`)
       digest.topItems.forEach((it, idx) => lines.push(`${idx + 1}. ${it.name} (${it.qty}x) — ${PHP(it.rev)}`))
@@ -282,6 +294,25 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
                   <p className="text-[10px] text-violet-700">Withdrawals</p>
                 </div>
               </div>
+
+              {digest.ownerDrawBreakdown.length > 0 && (
+                <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3 space-y-1.5 text-xs">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-violet-800">
+                    Owner &amp; Family Draws Breakdown
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {digest.ownerDrawBreakdown.map((d) => (
+                      <span
+                        key={d.person}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-violet-200 px-2.5 py-1 text-[11px] font-bold text-slate-800 tabular-nums"
+                      >
+                        <span>{d.person}:</span>
+                        <span className="text-violet-700">{PHP(d.amt)}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <pre className="rounded-2xl border border-slate-200 bg-slate-950 text-emerald-100 p-4 text-[11px] leading-relaxed font-mono whitespace-pre-wrap overflow-x-auto">
                 {buildPlainText()}
