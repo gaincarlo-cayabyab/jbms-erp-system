@@ -166,7 +166,7 @@ export default function BusinessReportsView() {
     setIsLoading(true)
     try {
       const supabase = createClient()
-      const [txList, soList, accRes, recRes, expRes, poRes, custList, prodList, jobRes] = await Promise.all([
+      const [txList, soList, accRes, recList, expRes, poList, custList, prodList, jobList] = await Promise.all([
         fetchPagedQuery<CashTransaction>((from, to) =>
           supabase
             .from('cash_transactions')
@@ -188,9 +188,25 @@ export default function BusinessReportsView() {
             .range(from, to)
         ),
         supabase.from('cash_accounts').select('id, account_name, account_type, branch_id, current_balance, is_active').eq('is_active', true),
-        supabase.from('cash_reconciliations').select('*').order('shift_opened_at', { ascending: false }).limit(500),
+        fetchPagedQuery<CashReconciliation>(
+          (from, to) =>
+            supabase
+              .from('cash_reconciliations')
+              .select('*', { count: 'exact' })
+              .order('shift_opened_at', { ascending: false })
+              .range(from, to),
+          5000
+        ),
         getExpenses(),
-        supabase.from('purchase_orders').select('id, po_number, supplier_name, branch_id, po_type, status, payment_status, total_amount, amount_paid, created_at').order('created_at', { ascending: false }).limit(1000),
+        fetchPagedQuery<PurchaseOrder>(
+          (from, to) =>
+            supabase
+              .from('purchase_orders')
+              .select('id, po_number, supplier_name, branch_id, po_type, status, payment_status, total_amount, amount_paid, created_at', { count: 'exact' })
+              .order('created_at', { ascending: false })
+              .range(from, to),
+          5000
+        ),
         fetchPagedQuery<CustomerDateSample>(
           (from, to) =>
             supabase
@@ -209,18 +225,26 @@ export default function BusinessReportsView() {
               .range(from, to),
           5000
         ),
-        supabase.from('job_orders').select('id, job_number, stage_status, branch_id, estimated_cost, created_at').order('created_at', { ascending: false }).limit(1000),
+        fetchPagedQuery<JobOrder>(
+          (from, to) =>
+            supabase
+              .from('job_orders')
+              .select('id, job_number, stage_status, branch_id, estimated_cost, created_at', { count: 'exact' })
+              .order('created_at', { ascending: false })
+              .range(from, to),
+          5000
+        ),
       ])
 
       setTransactions(txList)
       setSalesOrders(soList)
       setAccounts((accRes.data as unknown as CashAccount[]) || [])
-      setReconciliations((recRes.data as unknown as CashReconciliation[]) || [])
+      setReconciliations(recList)
       setExpenses(expRes.data || [])
-      setPurchaseOrders((poRes.data as unknown as PurchaseOrder[]) || [])
+      setPurchaseOrders(poList)
       setCustomers(custList)
       setProducts(prodList)
-      setJobOrders((jobRes.data as unknown as JobOrder[]) || [])
+      setJobOrders(jobList)
     } catch (err) {
       console.error('Error loading Business Reports data:', err)
     } finally {

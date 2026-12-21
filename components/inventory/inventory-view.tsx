@@ -8,6 +8,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import InventorySummaryCards from './inventory-summary-cards'
 import ProductFormModal from './product-form-modal'
 import StockAdjustmentModal from './stock-adjustment-modal'
+import CostingMapperModal from './costing-mapper-modal'
 import SearchableSelect from '@/components/ui/searchable-select'
 import { createClient } from '@/lib/supabase/client'
 import { ProductItem, StockStatusTab } from '@/types/inventory'
@@ -42,6 +43,7 @@ import {
   ShoppingBag,
   Layers,
   Sparkles,
+  Calculator,
 } from 'lucide-react'
 
 const CATALOG_TABS = [
@@ -87,6 +89,7 @@ export default function InventoryView() {
   const [isProductModalOpen, setIsProductModalOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null)
   const [adjustingProduct, setAdjustingProduct] = useState<ProductItem | null>(null)
+  const [costingMapperOpen, setCostingMapperOpen] = useState(false)
   const [isDetailedView, setIsDetailedView] = useState(false)
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([])
 
@@ -517,6 +520,17 @@ export default function InventoryView() {
             >
               <Eye className="h-3.5 w-3.5" />
               <span>{isDetailedView ? 'Standard View' : 'Detailed View'}</span>
+            </button>
+
+            {/* Product Costing & Alias Mapper */}
+            <button
+              type="button"
+              onClick={() => setCostingMapperOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 shadow-2xs hover:bg-amber-100 transition active:scale-95"
+              title="Link top-selling POS items to catalog SKUs & enter unit costs to unlock Gross Profit"
+            >
+              <Calculator className="h-3.5 w-3.5 text-amber-700" />
+              <span>Cost Mapper</span>
             </button>
 
             {/* Quick Batch Edit */}
@@ -1118,6 +1132,14 @@ export default function InventoryView() {
         product={adjustingProduct}
         onClose={() => setAdjustingProduct(null)}
         onSuccess={handleStockAdjusted}
+      />
+
+      {/* Product Costing & Alias Mapper Modal */}
+      <CostingMapperModal
+        isOpen={costingMapperOpen}
+        products={products}
+        onClose={() => setCostingMapperOpen(false)}
+        onSuccess={() => void loadProducts()}
       />
     </DashboardShell>
   )

@@ -29,16 +29,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function initSession() {
       try {
-        // 1. Check local storage for PIN session
+      // 1. Check local storage for cached display session, then verify with server cookie if present
+      let cachedUser: AppUserSession | null = null
+      try {
         const stored = localStorage.getItem('japa_user_session')
         if (stored) {
           const parsed = JSON.parse(stored) as AppUserSession
-          if (parsed?.id && parsed?.role) {
-            setUser(parsed)
+          if (parsed?.id && parsed?.role) cachedUser = parsed
+        }
+      } catch {}
+
+      try {
+        const res = await fetch('/api/auth/session', { method: 'GET', cache: 'no-store' })
+        if (res.ok) {
+          const data = (await res.json()) as { user?: AppUserSession | null }
+          if (data?.user?.id && data?.user?.role) {
+            setUser(data.user)
+            try {
+              localStorage.setItem('japa_user_session', JSON.stringify(data.user))
+            } catch {}
             setIsLoading(false)
             return
           }
+          // Server explicitly reports no valid signed PIN cookie — clear stale localStorage
+          if (cachedUser) {
+            try {
+              localStorage.removeItem('japa_user_session')
+            } catch {}
+          }
+        } else if (cachedUser) {
+          setUser(cachedUser)
+          setIsLoading(false)
+          return
         }
+      } catch {
+        if (cachedUser) {
+          setUser(cachedUser)
+          setIsLoading(false)
+          return
+        }
+      }
 
         // 2. Fallback to Supabase Auth user (email/password login)
         const supabase = createClient()
@@ -69,26 +99,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginWithPinSession = useCallback(async (sessionData: AppUserSession) => {
     setUser(sessionData)
 
-    // Save to localStorage for instant client access
+    // Save non-sensitive display profile to localStorage (real auth lives in httpOnly server cookie)
     try {
       localStorage.setItem('japa_user_session', JSON.stringify(sessionData))
     } catch {}
-
-    // Save cookie directly in browser
-    try {
-      document.cookie = `japa_session=${encodeURIComponent(JSON.stringify(sessionData))};path=/;max-age=604800;SameSite=Lax`
-    } catch {}
-
-    // Synchronize with server route for middleware / SSR
-    try {
-      await fetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sessionData),
-      })
-    } catch (err) {
-      console.warn('Failed to sync session cookie with server:', err)
-    }
   }, [])
 
   const logout = useCallback(async () => {

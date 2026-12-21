@@ -28,6 +28,7 @@ import ManagerPinModal from '@/components/ui/manager-pin-modal'
 import DrawerCashInOutModal from './drawer-cash-in-out-modal'
 import PayoutSlipModal from './payout-slip-modal'
 import CsvImportModal from './csv-import-modal'
+import DailyDigestModal from './daily-digest-modal'
 import MonthlyFilterBar from '@/components/analytics/MonthlyFilterBar'
 import CashflowChartsSuite from '@/components/analytics/CashflowChartsSuite'
 import TablePagination from '@/components/ui/table-pagination'
@@ -72,6 +73,7 @@ import {
   Pencil,
   Trash2,
   Printer,
+  ClipboardList,
 } from 'lucide-react'
 
 export default function CashManagementView() {
@@ -127,6 +129,7 @@ export default function CashManagementView() {
 
   // Modals
   const [csvImportOpen, setCsvImportOpen] = useState(false)
+  const [dailyDigestOpen, setDailyDigestOpen] = useState(false)
   const [inflowModalOpen, setInflowModalOpen] = useState(false)
   const [outflowModalOpen, setOutflowModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
@@ -188,14 +191,10 @@ export default function CashManagementView() {
         }
       }
 
-      // 2. If this was an expense / outflow voucher, synchronize and delete from expenses table
-      if (pendingDeleteTx.flow_type === 'outflow') {
-        if (pendingDeleteTx.reference_no) {
-          await supabase.from('expenses').delete().eq('reference_no', pendingDeleteTx.reference_no)
-        }
-        if (pendingDeleteTx.notes) {
-          await supabase.from('expenses').delete().eq('description', pendingDeleteTx.notes)
-        }
+      // 2. If this was an expense / outflow voucher, synchronize and delete from expenses table by exact reference_no only
+      // (Never match on free-text notes/description to avoid deleting unrelated expenses!)
+      if (pendingDeleteTx.flow_type === 'outflow' && pendingDeleteTx.reference_no) {
+        await supabase.from('expenses').delete().eq('reference_no', pendingDeleteTx.reference_no)
       }
 
       // 3. Delete from cash_transactions (if not already removed by RPC)
@@ -731,6 +730,19 @@ export default function CashManagementView() {
             </button>
 
             {/* Secondary Utilities */}
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.keyClick()
+                setDailyDigestOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 shadow-2xs hover:bg-sky-100 active:scale-95 transition"
+              title="Generate nightly Messenger/Viber owner closing digest"
+            >
+              <ClipboardList className="h-3.5 w-3.5 text-sky-700" />
+              <span>Daily Digest</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -2050,6 +2062,13 @@ export default function CashManagementView() {
         drawerAccountId={posDrawers[0]?.id}
         onClose={() => setCsvImportOpen(false)}
         onSuccess={() => loadData(true)}
+      />
+
+      {/* Daily Owner Closing Digest Modal */}
+      <DailyDigestModal
+        isOpen={dailyDigestOpen}
+        branchId={selectedBranch === 'all' ? 'dagupan_main' : selectedBranch}
+        onClose={() => setDailyDigestOpen(false)}
       />
     </DashboardShell>
   )

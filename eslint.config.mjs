@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored third-party bundles (e.g. three.module.js)
+    "assets/japa-print-studio/assets/**",
+    "public/print-animation/assets/**",
   ]),
 ]);
 

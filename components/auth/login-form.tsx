@@ -409,16 +409,20 @@ export default function LoginForm() {
     setErrorMessage(null)
 
     try {
-      const supabase = createClient()
-      const { data, error } = await supabase.rpc('verify_user_pin', {
-        p_user_id: userToVerify.id,
-        p_pin: pinToVerify,
+      // Verify PIN exclusively on the server and receive an httpOnly HMAC-signed session cookie
+      const sessionRes = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: userToVerify.id, pin: pinToVerify }),
       })
+      const sessionJson = (await sessionRes.json()) as {
+        success?: boolean
+        user?: { id: string; full_name: string; role: string; branch_id?: string }
+        error?: string
+      }
 
-      if (error) throw error
-
-      const result = data?.[0]
-      if (result && result.success) {
+      if (sessionRes.ok && sessionJson?.success && sessionJson?.user) {
+        const verifiedUser = sessionJson.user
         playSuccessChime()
         // Enhanced Middle-Top Welcome Notification Card (Single verified toast)
         toast.custom(
@@ -434,7 +438,7 @@ export default function LoginForm() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <h4 className="text-sm font-extrabold text-slate-900 truncate">
-                    Welcome back, {userToVerify.full_name}!
+                    Welcome back, {verifiedUser.full_name}!
                   </h4>
                   <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
                     Verified
@@ -442,7 +446,7 @@ export default function LoginForm() {
                 </div>
                 <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span className="truncate">Enterprise Workspace Session Activated • {userToVerify.role}</span>
+                  <span className="truncate">Enterprise Workspace Session Activated • {verifiedUser.role}</span>
                 </p>
               </div>
             </div>
@@ -453,51 +457,23 @@ export default function LoginForm() {
           }
         )
 
-        // Lookup branch_id from app_users or fallback from name
-        let branchId: string | undefined = undefined
-        try {
-          const { data: userRec } = await supabase
-            .from('app_users')
-            .select('branch_id')
-            .eq('id', userToVerify.id)
-            .maybeSingle()
-          branchId = userRec?.branch_id || undefined
-        } catch { }
-
-        if (!branchId) {
-          if (userToVerify.full_name.includes('Manila') || userToVerify.full_name.includes('(MNL)')) {
-            branchId = 'manila_branch'
-          } else if (
-            userToVerify.full_name.includes('Dagupan') ||
-            userToVerify.full_name.includes('(DAG)') ||
-            userToVerify.full_name.startsWith('JAPA ')
-          ) {
-            branchId = 'dagupan_main'
-          }
-        }
-
-        await loginWithPinSession({
-          id: userToVerify.id,
-          full_name: userToVerify.full_name,
-          role: userToVerify.role,
-          branch_id: branchId,
-        })
+        await loginWithPinSession(verifiedUser)
 
         // Check & establish erp_device_mode per Section 2.1 of dual-mode specification
         try {
           const storedMode = localStorage.getItem('erp_device_mode')
           if (!storedMode) {
-            const defaultMode = userToVerify.role === 'Cashier' ? 'pos' : 'desktop'
+            const defaultMode = verifiedUser.role === 'Cashier' ? 'pos' : 'desktop'
             localStorage.setItem('erp_device_mode', defaultMode)
           }
         } catch { }
 
         const dest =
-          userToVerify.role === 'Cashier'
+          verifiedUser.role === 'Cashier'
             ? '/pos'
-            : userToVerify.role === 'Staff'
+            : verifiedUser.role === 'Staff'
               ? '/production'
-              : userToVerify.role === 'Inventory'
+              : verifiedUser.role === 'Inventory'
                 ? '/inventory'
                 : redirectTo && redirectTo !== '/' && redirectTo !== '/login'
                   ? redirectTo
@@ -519,7 +495,7 @@ export default function LoginForm() {
         playErrorBuzz()
         triggerShake()
         setPin('')
-        setErrorMessage(result?.message || 'Invalid PIN code. Please check and try again.')
+        setErrorMessage(sessionJson?.error || 'Invalid PIN code. Please check and try again.')
       }
     } catch (err: unknown) {
       playErrorBuzz()

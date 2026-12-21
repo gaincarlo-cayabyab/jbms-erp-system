@@ -8,6 +8,7 @@ import DashboardShell from '@/components/dashboard-shell'
 import CustomerSummaryCards, { type CustomerSummaryData } from './customer-summary-cards'
 import CustomerFormModal from './customer-form-modal'
 import CustomerProfileModal from './customer-profile-modal'
+import DuplicateMergeModal from './duplicate-merge-modal'
 import TablePagination from '@/components/ui/table-pagination'
 import { getLoyaltyBadge } from '@/components/pos/pos-customer-selector'
 import { requestAppFullscreen } from '@/components/ui/auto-fullscreen'
@@ -32,6 +33,7 @@ import {
   Sparkles,
   Building2,
   BarChart3,
+  GitMerge,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -59,6 +61,7 @@ export default function CustomersView() {
   const [currentPage, setCurrentPage] = useState(1)
 
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [mergeModalOpen, setMergeModalOpen] = useState(false)
   const [selectedProfileCustomer, setSelectedProfileCustomer] = useState<Customer | null>(null)
   const [isPending, startTransition] = useTransition()
 
@@ -228,6 +231,16 @@ export default function CustomersView() {
               <Receipt className="h-3.5 w-3.5" />
               <span>Open POS Counter</span>
             </Link>
+
+            <button
+              type="button"
+              onClick={() => setMergeModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 shadow-2xs hover:bg-indigo-100 transition active:scale-95"
+              title="Find & merge customer profiles sharing the same phone number"
+            >
+              <GitMerge className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Merge Duplicates</span>
+            </button>
 
             <button
               type="button"
@@ -606,6 +619,12 @@ export default function CustomersView() {
         customer={selectedProfileCustomer}
         isOpen={Boolean(selectedProfileCustomer)}
         onClose={() => setSelectedProfileCustomer(null)}
+      />
+
+      <DuplicateMergeModal
+        isOpen={mergeModalOpen}
+        onClose={() => setMergeModalOpen(false)}
+        onSuccess={() => void loadCustomers()}
       />
     </DashboardShell>
   )

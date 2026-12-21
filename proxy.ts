@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth/session-token'
 
 // Normalizes various role strings to standard canonical role names
 function normalizeRole(rawRole: string | undefined | null): string {
@@ -106,16 +107,9 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // Check for PIN-based session cookie (Enterprise App Users)
-  const pinSessionCookie = request.cookies.get('japa_session')?.value
-  let pinUser: { id: string; full_name: string; role: string } | null = null
-  if (pinSessionCookie) {
-    try {
-      pinUser = JSON.parse(decodeURIComponent(pinSessionCookie))
-    } catch {
-      /* ignore invalid cookie JSON */
-    }
-  }
+  // Check for server-signed PIN-based session cookie (Enterprise App Users)
+  const pinSessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value
+  const pinUser = await verifySessionToken(pinSessionCookie)
 
   const isAuthenticated = !!user || !!pinUser
 
