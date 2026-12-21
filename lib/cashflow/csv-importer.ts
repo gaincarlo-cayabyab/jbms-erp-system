@@ -65,6 +65,11 @@ export interface CancelledReversalPair {
   firstNotes: string
   reverseNotes: string
   amount: number
+  firstIsoTimestamp?: string
+  firstFlowType?: 'inflow' | 'outflow'
+  reverseIsoTimestamp?: string
+  reverseFlowType?: 'inflow' | 'outflow'
+  staff?: string
 }
 
 export interface ParsedCashCsvResult {
@@ -456,6 +461,11 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
           firstNotes: prev.notes,
           reverseNotes: r.notes,
           amount: Math.abs(r.amount),
+          firstIsoTimestamp: prev.isoTimestamp,
+          firstFlowType: prev.flowType,
+          reverseIsoTimestamp: r.isoTimestamp,
+          reverseFlowType: r.flowType,
+          staff: r.staff || prev.staff,
         })
         break
       }

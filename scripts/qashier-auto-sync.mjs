@@ -408,7 +408,7 @@ function mapSplitMethod(rawMethod) {
 function cancelSameDayReversals(entries) {
   const sorted = [...entries].sort((a, b) => Date.parse(a.isoTimestamp) - Date.parse(b.isoTimestamp))
   const dropped = new Set()
-  let cancelledCount = 0
+  const cancelledPairs = []
   for (let i = 0; i < sorted.length; i++) {
     if (dropped.has(i)) continue
     const r = sorted[i]
@@ -420,12 +420,22 @@ function cancelSameDayReversals(entries) {
       if (Math.round((prev.amount + r.amount) * 100) === 0) {
         dropped.add(i)
         dropped.add(j)
-        cancelledCount++
+        cancelledPairs.push({
+          date: r.date,
+          firstNotes: prev.notes,
+          reverseNotes: r.notes,
+          amount: Math.abs(r.amount),
+          firstIsoTimestamp: prev.isoTimestamp,
+          firstFlowType: prev.flowType,
+          reverseIsoTimestamp: r.isoTimestamp,
+          reverseFlowType: r.flowType,
+          staff: r.staff || prev.staff,
+        })
         break
       }
     }
   }
-  return { active: sorted.filter((_, idx) => !dropped.has(idx)), cancelledCount }
+  return { active: sorted.filter((_, idx) => !dropped.has(idx)), cancelledCount: cancelledPairs.length, cancelledPairs }
 }
 
 // ── Step A: Qashier Firebase Token Exchange (Zero Browser / Zero Extension) ───
@@ -677,7 +687,7 @@ async function promoteStagingForStore(store) {
     }
   })
 
-  const { active: activeDrawer, cancelledCount } = cancelSameDayReversals(drawerEntries)
+  const { active: activeDrawer, cancelledCount, cancelledPairs } = cancelSameDayReversals(drawerEntries)
   const drawerOps = activeDrawer.filter((d) => d.entryKind === 'transaction' && Math.abs(d.amount) > 0)
 
   const salesReceipts = salesRows.map((row) => {
@@ -725,25 +735,37 @@ async function promoteStagingForStore(store) {
     return
   }
 
-  const paddedMinIso = new Date(Date.parse(`${allDates[0]}T00:00:00+08:00`) - 5 * 86400 * 1000).toISOString()
-  const maxIso = `${allDates[allDates.length - 1]}T23:59:59+08:00`
+  const minDateMs = Date.parse(`${allDates[0]}T00:00:00+08:00`)
+  const maxDateMs = Date.parse(`${allDates[allDates.length - 1]}T23:59:59+08:00`)
+  const orderMinIso = new Date(minDateMs - 86400 * 1000).toISOString()
+  const orderMaxIso = new Date(maxDateMs + 86400 * 1000).toISOString()
+  const paddedMinIso = new Date(minDateMs - 14 * 86400 * 1000).toISOString()
 
-  const [existingOrders, existingTx, existingRecons, existingCustomers] = await Promise.all([
-    sbFetchAll('sales_orders', 'order_number,tracking_number,total_amount,created_at', `branch=eq.${encodeURIComponent(store.branchLabel)}&created_at=gte.${encodeURIComponent(`${allDates[0]}T00:00:00+08:00`)}&created_at=lte.${encodeURIComponent(maxIso)}`),
-    sbFetchAll('cash_transactions', 'transaction_no,reference_no,cash_account_id,flow_type,amount,created_at', `branch_id=eq.${store.branchId}&created_at=gte.${encodeURIComponent(paddedMinIso)}&created_at=lte.${encodeURIComponent(maxIso)}`),
-    sbFetchAll('cash_reconciliations', 'shift_opened_at,actual_amount', `cash_account_id=eq.${drawerAcc.id}&shift_opened_at=gte.${encodeURIComponent(paddedMinIso)}&shift_opened_at=lte.${encodeURIComponent(maxIso)}`),
-    sbFetchAll('customers', 'id,name,contact_number,branch_id,loyalty_tier'),
+  const [existingOrders, existingTx, existingRecons] = await Promise.all([
+    sbFetchAll('sales_orders', 'id,order_number,tracking_number,total_amount,payment_status,order_status,created_at', `branch=eq.${encodeURIComponent(store.branchLabel)}&created_at=gte.${encodeURIComponent(orderMinIso)}&created_at=lte.${encodeURIComponent(orderMaxIso)}`),
+    sbFetchAll('cash_transactions', 'transaction_no,reference_no,cash_account_id,flow_type,amount,status,created_at', `branch_id=eq.${store.branchId}&created_at=gte.${encodeURIComponent(paddedMinIso)}&created_at=lte.${encodeURIComponent(orderMaxIso)}`),
+    sbFetchAll('cash_reconciliations', 'shift_opened_at,actual_amount', `cash_account_id=eq.${drawerAcc.id}&shift_opened_at=gte.${encodeURIComponent(paddedMinIso)}&shift_opened_at=lte.${encodeURIComponent(orderMaxIso)}`),
   ])
 
   const seenTracking = new Set()
   const seenOrderFp = new Set()
+  const orderByReceiptKey = new Map()
   for (const o of existingOrders) {
-    if (o.tracking_number) seenTracking.add(String(o.tracking_number).trim().replace(/^POS-/i, ''))
-    if (o.order_number) seenTracking.add(String(o.order_number).trim().replace(/^POS-/i, ''))
+    if (o.tracking_number) {
+      const k = String(o.tracking_number).trim().replace(/^POS-/i, '')
+      seenTracking.add(k)
+      orderByReceiptKey.set(k, o)
+    }
+    if (o.order_number) {
+      const k = String(o.order_number).trim().replace(/^POS-/i, '')
+      seenTracking.add(k)
+      if (!orderByReceiptKey.has(k)) orderByReceiptKey.set(k, o)
+    }
     seenOrderFp.add(`${epochSecKey(o.created_at)}|${Number(o.total_amount).toFixed(2)}`)
   }
   const existingTxNos = new Set()
   const seenTxFp = new Set()
+  const completedTxFp = new Set()
   const maxCshSeq = new Map()
   for (const t of existingTx) {
     if (t.transaction_no) {
@@ -756,12 +778,34 @@ async function promoteStagingForStore(store) {
       }
     }
     if (t.reference_no) seenTracking.add(String(t.reference_no).trim().replace(/^POS-/i, ''))
-    seenTxFp.add(`${t.cash_account_id}|${epochSecKey(t.created_at)}|${t.flow_type}|${round2(Number(t.amount)).toFixed(2)}`)
+    const fp = `${t.cash_account_id}|${epochSecKey(t.created_at)}|${t.flow_type}|${round2(Number(t.amount)).toFixed(2)}`
+    seenTxFp.add(fp)
+    if (t.status === 'completed') completedTxFp.add(fp)
   }
   const seenShiftDates = new Set(existingRecons.map((r) => phtDateKey(r.shift_opened_at)))
 
   const newReceipts = salesReceipts.filter((r) => !r.voided && r.totalAmount > 0 && !seenTracking.has(r.receiptNo) && !seenOrderFp.has(`${epochSecKey(r.isoTimestamp)}|${r.totalAmount.toFixed(2)}`))
   const newOps = drawerOps.filter((op) => !seenTxFp.has(`${drawerAcc.id}|${epochSecKey(op.isoTimestamp)}|${op.flowType}|${round2(Math.abs(op.amount)).toFixed(2)}`))
+
+  // Detect morning entries reversed in the afternoon (avoid leaving orphaned morning rows)
+  const orphanReversals = cancelledPairs.filter((pair) => {
+    const amtKey = round2(pair.amount).toFixed(2)
+    const firstFp = `${drawerAcc.id}|${epochSecKey(pair.firstIsoTimestamp)}|${pair.firstFlowType}|${amtKey}`
+    const reverseFp = `${drawerAcc.id}|${epochSecKey(pair.reverseIsoTimestamp)}|${pair.reverseFlowType}|${amtKey}`
+    return completedTxFp.has(firstFp) && !seenTxFp.has(reverseFp)
+  })
+
+  // Detect receipts voided after prior import (warn only — require human review in ERP modal)
+  const lateVoidWarnings = salesReceipts
+    .filter((r) => r.voided)
+    .map((vr) => {
+      const ex = orderByReceiptKey.get(vr.receiptNo.replace(/^POS-/i, ''))
+      return ex && ex.order_status !== 'Cancelled' && ex.payment_status !== 'Voided' ? ex.order_number || `POS-${vr.receiptNo}` : null
+    })
+    .filter(Boolean)
+  if (lateVoidWarnings.length > 0) {
+    console.warn(`  [WARN] ${lateVoidWarnings.length} receipt(s) voided after prior import (${lateVoidWarnings.join(', ')}) — review inside Cash & Bank -> Import POS Data.`)
+  }
 
   // Per-day Z-Read validation (never insert a Z-Read with non-zero variance automatically!)
   const exactClosedShifts = []
@@ -803,7 +847,7 @@ async function promoteStagingForStore(store) {
     }
   }
 
-  console.log(`  Staged range: ${allDates[0]} ~ ${allDates[allDates.length - 1]} | ${cancelledCount} REVERSE pairs cancelled`)
+  console.log(`  Staged range: ${allDates[0]} ~ ${allDates[allDates.length - 1]} | ${cancelledCount} REVERSE pairs cancelled | ${orphanReversals.length} orphan afternoon reversal(s)`)
   console.log(`  New receipts: ${newReceipts.length} (skipped ${salesReceipts.filter((r) => !r.voided && r.totalAmount > 0).length - newReceipts.length} dupes)`)
   console.log(`  New drawer ops: ${newOps.length} (skipped ${drawerOps.length - newOps.length} dupes)`)
   console.log(`  Exact new Z-Reads: ${exactClosedShifts.length} | Skipped variance Z-Reads: ${skippedVarianceShifts.length}`)
@@ -813,12 +857,13 @@ async function promoteStagingForStore(store) {
     return
   }
 
-  if (newReceipts.length === 0 && newOps.length === 0 && exactClosedShifts.length === 0) {
+  if (newReceipts.length === 0 && newOps.length === 0 && orphanReversals.length === 0 && exactClosedShifts.length === 0) {
     console.log('  [OK] Main ERP already up to date.')
     return
   }
 
-  // Match / create customers
+  // Match / create customers (lazy-load only when there are new receipts to save)
+  const existingCustomers = newReceipts.length > 0 ? await sbFetchAll('customers', 'id,name,contact_number,branch_id,loyalty_tier') : []
   const custByPhone = new Map()
   const custByName = new Map()
   const custTierById = new Map()
@@ -985,6 +1030,34 @@ async function promoteStagingForStore(store) {
       notes: `[QASHIER-AUTO-SYNC] ${op.notes || op.categoryName}`,
       is_safe_drop: false,
       created_at: op.isoTimestamp,
+    })
+  }
+
+  for (const pair of orphanReversals) {
+    const seq = (maxCshSeq.get(pair.date) || 0) + 1
+    maxCshSeq.set(pair.date, seq)
+    const txNo = `CSH-${pair.date.replace(/-/g, '')}-${String(seq).padStart(4, '0')}`
+    const cat = catMap.get(pair.reverseFlowType === 'inflow' ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal') || catMap.get(pair.reverseFlowType === 'inflow' ? 'Miscellaneous Inflow' : 'Other Store Expenses')
+    if (!cat) continue
+    opsBatch.push({
+      transaction_no: txNo,
+      branch_id: store.branchId,
+      cash_account_id: drawerAcc.id,
+      category_id: cat.id,
+      flow_type: pair.reverseFlowType,
+      accounting_bucket: 'treasury_transfer',
+      sales_order_id: null,
+      dispatch_vehicle: null,
+      staff_name: pair.staff || 'Cashier',
+      amount: round2(pair.amount),
+      payment_method: 'cash',
+      reference_no: txNo,
+      source_module: 'manual',
+      status: 'completed',
+      payee_or_payer: `Reversal: ${pair.reverseNotes || pair.firstNotes}`,
+      notes: `[QASHIER-AUTO-SYNC] Compensating afternoon reversal for prior "${pair.firstNotes}"`,
+      is_safe_drop: false,
+      created_at: pair.reverseIsoTimestamp,
     })
   }
 

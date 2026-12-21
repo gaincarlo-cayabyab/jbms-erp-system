@@ -172,6 +172,11 @@ export function cancelSameDayReversals(entries: ParsedDrawerEntry[]): {
           firstNotes: prev.notes,
           reverseNotes: r.notes,
           amount: Math.abs(r.amount),
+          firstIsoTimestamp: prev.isoTimestamp,
+          firstFlowType: prev.flowType,
+          reverseIsoTimestamp: r.isoTimestamp,
+          reverseFlowType: r.flowType,
+          staff: r.staff || prev.staff,
         })
         break
       }
@@ -232,6 +237,21 @@ function csvReceiptToUnified(rec: ParsedPosReceipt): UnifiedSaleReceipt {
       },
     ],
   }
+}
+
+export function detectImportBranch(params: {
+  xlsxStoreName?: string | null
+  csvDateLabel?: string | null
+  staffLabels?: string[]
+}): 'dagupan_main' | 'manila_branch' | null {
+  const haystack = [params.xlsxStoreName || '', params.csvDateLabel || '', ...(params.staffLabels || [])]
+    .join(' ')
+    .toUpperCase()
+  const hasDagupan = haystack.includes('DAGUPAN')
+  const hasManila = haystack.includes('MANILA')
+  if (hasDagupan && !hasManila) return 'dagupan_main'
+  if (hasManila && !hasDagupan) return 'manila_branch'
+  return null
 }
 
 /**
