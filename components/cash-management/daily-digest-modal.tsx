@@ -118,7 +118,7 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
         } else {
           if (tx.accounting_bucket === 'owner_draw') {
             ownerDraws += amt
-            const person = String(tx.payee_or_payer || 'Belinda Dee (CEO)').trim() || 'Belinda Dee (CEO)'
+            const person = String(tx.payee_or_payer || 'Belinda Dee').trim() || 'Belinda Dee'
             drawByPerson.set(person, (drawByPerson.get(person) || 0) + amt)
           } else if (catName === 'BDO Bank Deposit Out') bdoDeposits += amt
           else opsOut += amt
@@ -210,7 +210,7 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
       `• Z-Read Var:     ${digest.variance !== null ? `${PHP(digest.variance)}${Math.abs(digest.variance) < 0.01 ? ' ✓' : ' !'}` : 'Pending close'}`,
     ]
     if (digest.ownerDrawBreakdown.length > 0) {
-      lines.push(``, `OWNER & FAMILY DRAWS`)
+      lines.push(``, `OWNER / EXECUTIVE DRAWS`)
       digest.ownerDrawBreakdown.forEach((d) => lines.push(`• ${d.person}: ${PHP(d.amt)}`))
     }
     if (digest.topItems.length > 0) {
@@ -298,7 +298,7 @@ export default function DailyDigestModal({ isOpen, branchId, onClose }: Props) {
               {digest.ownerDrawBreakdown.length > 0 && (
                 <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3 space-y-1.5 text-xs">
                   <p className="text-[10px] font-black uppercase tracking-wider text-violet-800">
-                    Owner &amp; Family Draws Breakdown
+                    Owner / Executive Draws Breakdown
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {digest.ownerDrawBreakdown.map((d) => (

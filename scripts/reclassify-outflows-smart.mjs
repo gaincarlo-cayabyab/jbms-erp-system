@@ -57,13 +57,12 @@ function stripTag(notes) {
 
 function resolveOwnerPersonLabel(rawNote) {
   const n = stripTag(rawNote).toUpperCase()
-  if (/JYZXR/.test(n)) return 'JYZXR (Firstborn Son)'
-  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan (Son)'
-  if (/JYJY/.test(n)) return 'JYJY (Family)'
-  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick (Partner)'
-  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel (Family/Guest)'
-  if (/MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|^BD$|TUBOS\s*ALAHAS/.test(n)) return 'Belinda Dee (CEO)'
-  return 'Belinda Dee (CEO)'
+  if (/JYZXR/.test(n)) return 'JYZXR'
+  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan'
+  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick'
+  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel'
+  if (/MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|^BD$|TUBOS\s*ALAHAS/.test(n)) return 'Belinda Dee'
+  return 'Belinda Dee'
 }
 
 function classifyHistoricalNote(rawNote, amount) {
@@ -90,8 +89,8 @@ function classifyHistoricalNote(rawNote, amount) {
   if (/PAMALENGKE|PALENGKE|REKADO|GINILING|EGADO|KALDERETA|LITSON|SPAGHETTI|COKE|CAKE|\bMEAT\b|PRITONG|PANSIT|PALAMAN|TINAPAY|ISDA|BABOY|BAKA|ULAM|BIGAS/.test(n)) {
     return { categoryName: 'Staff Meal & Emergency Allowance', bucket: 'operating_outflow', source: 'opex' }
   }
-  // Missed typo personal / family draws
-  if (/MAM\s*(BDL|EL)|YAN\s*YAN|YANYZN|GROOM\s*(MOOSE|CARAMEL|CRYSTAL)|CASH\s*TO\s*(JYJY|YANYAN|JYZXR)|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|TUBOS\s*ALAHAS/.test(n)) {
+  // Missed typo personal draws (JYJY excluded — unidentified)
+  if (/MAM\s*(BDL|EL)|YAN\s*YAN|YANYZN|GROOM\s*(MOOSE|CARAMEL|CRYSTAL)|CASH\s*TO\s*(?:.*?\bAND\s+)?(YANYAN|JYZXR)|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|TUBOS\s*ALAHAS/.test(n)) {
     return { categoryName: 'Owner / Executive Draw', bucket: 'owner_draw', source: 'manual', payee: resolveOwnerPersonLabel(rawNote) }
   }
   // Note: "Other Store Expenses" rows not matching remain in Other Store Expenses (still flagged by Needs Review tab!)

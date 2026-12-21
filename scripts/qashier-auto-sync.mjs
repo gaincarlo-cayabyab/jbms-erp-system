@@ -345,12 +345,11 @@ function cleanStaffName(raw) {
 }
 
 function resolveOwnerPersonLabel(n) {
-  if (/JYZXR/.test(n)) return 'JYZXR (Firstborn Son)'
-  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan (Son)'
-  if (/JYJY/.test(n)) return 'JYJY (Family)'
-  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick (Partner)'
-  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel (Family/Guest)'
-  return 'Belinda Dee (CEO)'
+  if (/JYZXR/.test(n)) return 'JYZXR'
+  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan'
+  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick'
+  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel'
+  return 'Belinda Dee'
 }
 
 function classifyDrawerEntry(notes, amount) {
@@ -412,7 +411,8 @@ function classifyDrawerEntry(notes, amount) {
   if (/REFUND|CREDIT\s*NOTE|PAYMENT\s*MILSON\s*TSOG/.test(n) && amount < 0) {
     return { entryKind: 'transaction', categoryName: 'Customer Refunds & Credits', accountingBucket: 'operating_outflow', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: null, sourceModule: 'sales' }
   }
-  if (amount < 0 && /^BD$|MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|JYZXR|PARCEL|TUBOS\s*ALAHAS|CASH\s*TO\s*(JYJY|YAN\s*YAN|YANYZN|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING|GROOM|MEDICAL\s*EQUIPMENT).*(YAN\s*YAN|YANYZN|YANYAN|JYJY|JYZXR|MOOSE|CARAMEL|CRYSTAL)/.test(n)) {
+  // Sir Jerwin is Production Manager and JYJY is unidentified — excluded from Owner Draw.
+  if (amount < 0 && /^BD$|MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|JYZXR|PARCEL|TUBOS\s*ALAHAS|CASH\s*TO\s*(?:.*?\bAND\s+)?(YAN\s*YAN|YANYZN|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING|GROOM|MEDICAL\s*EQUIPMENT).*(YAN\s*YAN|YANYZN|YANYAN|JYZXR|MOOSE|CARAMEL|CRYSTAL)/.test(n)) {
     return { entryKind: 'transaction', categoryName: 'Owner / Executive Draw', accountingBucket: 'owner_draw', flowType: 'outflow', dispatchVehicle: null, extractedStaff: null, ownerPersonLabel: resolveOwnerPersonLabel(n), sourceModule: 'manual' }
   }
   if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|PANSIT|JOLLIBEE|MCDO|PANDESAL|BREAD|TINAPAY|PALAMAN|PORK|BABOY|BAKA|ISDA|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE|CHEESE|\bEGG\b|BIGAS|RICE|ULAM|MANTIKA|PAMALENGKE|PALENGKE|REKADO|GINILING|EGADO|KALDERETA|LITSON|SPAGHETTI|COKE|CAKE|\bMEAT\b|PRITONG/.test(n) && amount < 0) {

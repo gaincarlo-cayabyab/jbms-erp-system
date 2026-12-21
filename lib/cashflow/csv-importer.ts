@@ -154,12 +154,11 @@ function cleanStaffName(raw: string): string | null {
 }
 
 function resolveOwnerPersonLabel(n: string): string {
-  if (/JYZXR/.test(n)) return 'JYZXR (Firstborn Son)'
-  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan (Son)'
-  if (/JYJY/.test(n)) return 'JYJY (Family)'
-  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick (Partner)'
-  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel (Family/Guest)'
-  return 'Belinda Dee (CEO)'
+  if (/JYZXR/.test(n)) return 'JYZXR'
+  if (/YAN\s*YAN|YANYZN|YANYAN/.test(n)) return 'Yanyan'
+  if (/SIR\s*PAT(RICK)?/.test(n)) return 'Sir Patrick'
+  if (/SIR\s*ARNE[LK]/.test(n)) return 'Sir Arnel'
+  return 'Belinda Dee'
 }
 
 export function classifyDrawerEntry(notes: string, amount: number): {
@@ -383,11 +382,11 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  // Owner & owner-family personal draws (Belinda Dee CEO, Yanyan, JYZXR, JYJY, Sir Patrick, Sir Arnel)
-  // NOTE: Sir Jerwin is Production Manager — excluded from Owner Draw!
+  // Owner & related personal draws (Belinda Dee, Yanyan, JYZXR, Sir Patrick, Sir Arnel)
+  // NOTE: Sir Jerwin is Production Manager and JYJY is unidentified — both excluded from Owner Draw.
   if (
     amount < 0 &&
-    (/^BD$|MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|JYZXR|PARCEL|TUBOS\s*ALAHAS|CASH\s*TO\s*(JYJY|YAN\s*YAN|YANYZN|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING|GROOM|MEDICAL\s*EQUIPMENT).*(YAN\s*YAN|YANYZN|YANYAN|JYJY|JYZXR|MOOSE|CARAMEL|CRYSTAL)/.test(n))
+    (/^BD$|MAM\s*(B?EL|BDL|EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNE[LK]|SIR\s*PAT(RICK)?|JYZXR|PARCEL|TUBOS\s*ALAHAS|CASH\s*TO\s*(?:.*?\bAND\s+)?(YAN\s*YAN|YANYZN|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING|GROOM|MEDICAL\s*EQUIPMENT).*(YAN\s*YAN|YANYZN|YANYAN|JYZXR|MOOSE|CARAMEL|CRYSTAL)/.test(n))
   ) {
     return {
       entryKind: 'transaction',
