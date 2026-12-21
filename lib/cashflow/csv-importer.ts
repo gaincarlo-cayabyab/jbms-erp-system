@@ -45,6 +45,8 @@ export interface DailyZReadSummary {
   receiptCount: number
   voidedCount: number
   openingBalance: number
+  hasOpening?: boolean
+  hasClosing?: boolean
   posSales: number
   otherCashIn: number
   bankTransfersIn: number
@@ -244,7 +246,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/^BD$|MAM BEL|MAAM BEL|MA\'AM BEL|MAMM BEL|BELINDA|SIR ARNEL|SIR JERWIN|SIR PAT|SIR |JYZXR|PARCEL|CASH TO|TUBOS/.test(n) && amount < 0) {
+  if (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|CASH\s*TO|TUBOS/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Owner / Executive Draw',
@@ -281,7 +283,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE/.test(n) && amount < 0) {
+  if (/MEAL|FOOD|MERIENDA|LUNCH|DINNER|SNACK|WATER|COFFEE|DRINK|ICE|ALMU|KAPE|PANCIT|JOLLIBEE|MCDO|PANDESAL|BREAD|PORK|KAMATIS|WILKINS|MINERAL|ALLOWANCE|TUYO|GULAY|LIEMPO|MANOK|CHICKEN|KARE/.test(n) && amount < 0) {
     return {
       entryKind: 'transaction',
       categoryName: 'Staff Meal & Emergency Allowance',
@@ -303,7 +305,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
 
   return {
     entryKind: 'transaction',
-    categoryName: /TAPE|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC/.test(n)
+    categoryName: /TAPE|DOUBLE\s*SIDED|CLIPBOARD|OIL|NEEDLE|THREAD|BAG|BOOKLET|RESIBO|CLEAN|PAPER|FUSE|PRESSURE FOOT|DESPENSER|ZIPPER|PLASTIC|P!ASTIC|FILON|FABRIC/.test(n)
       ? 'Store & Office Supplies'
       : 'Other Store Expenses',
     accountingBucket: 'operating_outflow',
@@ -338,54 +340,94 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
   const clean = rawCsv.replace(/^\uFEFF/, '')
   const lines = clean.split(/\r?\n/).filter((l) => l.trim().length > 0)
   const firstCols = lines.length > 0 ? parseCSVLine(lines[0]) : []
-  const dateRangeLabel = /\d{2}\/\d{2}\/\d{4}/.test(firstCols[0] || '') ? firstCols[0] : 'CSV Export'
+  const firstLine = (firstCols[0] || '').trim()
+  const dateRangeLabel = /\d{2}\/\d{2}\/\d{4}/.test(firstLine) ? firstLine : 'CSV Export'
+
+  // Extract single-day fallback date (e.g., "Thursday 17/12/2026" or "17/12/2026 ~ 17/12/2026")
+  const singleDateMatch = firstLine.match(/(\d{2}\/\d{2}\/\d{4})/)
+  const fallbackSingleRawDate = singleDateMatch ? singleDateMatch[1] : null
 
   const drawerEntries: ParsedDrawerEntry[] = []
   const posReceipts: ParsedPosReceipt[] = []
   let mode: 0 | 1 | 2 = 0
+  let hasDateCol = true
 
   for (let i = 0; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i])
-    if (cols[0] === 'Date' && cols[2] === 'Amount') {
+    const c0 = (cols[0] || '').trim()
+    const c1 = (cols[1] || '').trim()
+    const c2 = (cols[2] || '').trim()
+
+    if (c0 === 'Date' && c2 === 'Amount') {
       mode = 1
+      hasDateCol = true
       continue
     }
-    if (cols[0] === 'Date' && cols[2] === 'Receipt No.') {
+    if (c0 === 'Time' && c1 === 'Amount') {
+      mode = 1
+      hasDateCol = false
+      continue
+    }
+    if (c0 === 'Date' && c2 === 'Receipt No.') {
       mode = 2
+      hasDateCol = true
       continue
     }
-    if (!cols[0] || !/^(\d{2}\/\d{2}\/\d{4}|\d{4}\/\d{2}\/\d{2})$/.test(cols[0])) continue
+    if (c0 === 'Time' && c1 === 'Receipt No.') {
+      mode = 2
+      hasDateCol = false
+      continue
+    }
+
+    let rawDate = ''
+    let rawTime = ''
+    let offset = 0
+
+    if (hasDateCol) {
+      if (!c0 || !/^(\d{2}\/\d{2}\/\d{4}|\d{4}\/\d{2}\/\d{2})$/.test(c0)) continue
+      rawDate = c0
+      rawTime = c1
+      offset = 0
+    } else {
+      if (!fallbackSingleRawDate || !/^\d{2}:\d{2}:\d{2}$/.test(c0)) continue
+      rawDate = fallbackSingleRawDate
+      rawTime = c0
+      offset = -1
+    }
 
     if (mode === 1) {
-      const { date, time, isoTimestamp } = toIsoDateAndTimestamp(cols[0], cols[1])
-      const amount = parseFloat((cols[2] || '0').replace(/,/g, '')) || 0
-      const notes = cols[4] || ''
+      const { date, time, isoTimestamp } = toIsoDateAndTimestamp(rawDate, rawTime)
+      const amount = parseFloat((cols[2 + offset] || '0').replace(/[₱,\s"]/g, '')) || 0
+      const summary = cols[3 + offset] || (amount >= 0 ? 'Cash In' : 'Cash Out')
+      const notes = cols[4 + offset] || ''
+      const staff = cols[5 + offset] || 'Cashier'
       const cls = classifyDrawerEntry(notes, amount)
       drawerEntries.push({
         rowIndex: i + 1,
         date,
-        rawDate: cols[0],
+        rawDate,
         time,
         isoTimestamp,
         amount,
-        summary: cols[3] || (amount >= 0 ? 'Cash In' : 'Cash Out'),
+        summary,
         notes,
-        staff: cols[5] || 'Cashier',
+        staff,
         ...cls,
       })
     } else if (mode === 2) {
-      const { date, time, isoTimestamp } = toIsoDateAndTimestamp(cols[0], cols[1])
-      const cashAmount = parseFloat((cols[3] || '0').replace(/,/g, '')) || 0
-      const voided = (cols[5] || '').toUpperCase() === 'TRUE'
-      const summary = cols[4] || 'Counter Sale'
+      const { date, time, isoTimestamp } = toIsoDateAndTimestamp(rawDate, rawTime)
+      const receiptNo = cols[2 + offset] || `RCPT-${i + 1}`
+      const cashAmount = parseFloat((cols[3 + offset] || '0').replace(/[₱,\s"]/g, '')) || 0
+      const summary = cols[4 + offset] || 'Counter Sale'
+      const voided = (cols[5 + offset] || '').toUpperCase() === 'TRUE'
       const cls = classifyPosProductBucket(summary)
       posReceipts.push({
         rowIndex: i + 1,
         date,
-        rawDate: cols[0],
+        rawDate,
         time,
         isoTimestamp,
-        receiptNo: cols[2] || `RCPT-${i + 1}`,
+        receiptNo,
         cashAmount,
         summary,
         voided,
@@ -506,6 +548,8 @@ export function parsePosCashCsv(rawCsv: string): ParsedCashCsvResult {
       receiptCount: validS2.length,
       voidedCount: s2.length - validS2.length,
       openingBalance,
+      hasOpening,
+      hasClosing,
       posSales,
       otherCashIn,
       bankTransfersIn,

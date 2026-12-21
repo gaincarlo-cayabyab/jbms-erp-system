@@ -45,6 +45,33 @@ export default function POSView() {
   const [showTransactionModal, setShowTransactionModal] = useState(false)
   const [showReceiptModal, setShowReceiptModal] = useState(false)
   const [drawerCashModalOpen, setDrawerCashModalOpen] = useState(false)
+  const [liveTillBalance, setLiveTillBalance] = useState<number | null>(null)
+  const [liveDrawerId, setLiveDrawerId] = useState<string | undefined>(undefined)
+
+  const branchId = activeBranch === 'JAPA Dagupan (Main Branch)' ? 'dagupan_main' : 'manila_branch'
+
+  const loadTillBalance = useCallback(async () => {
+    try {
+      const supabase = createClient()
+      const { data } = await supabase
+        .from('cash_accounts')
+        .select('id, current_balance')
+        .eq('branch_id', branchId)
+        .eq('account_type', 'cash_drawer')
+        .eq('is_archived', false)
+        .limit(1)
+        .maybeSingle()
+      if (data) {
+        setLiveDrawerId(data.id)
+        setLiveTillBalance(Number(data.current_balance ?? 0))
+      } else {
+        setLiveDrawerId(undefined)
+        setLiveTillBalance(null)
+      }
+    } catch {
+      setLiveTillBalance(null)
+    }
+  }, [branchId])
 
   // ── Load products from Supabase ───────────────────────────────────────────
   const loadProducts = useCallback(async () => {
@@ -120,9 +147,29 @@ export default function POSView() {
     }
   }, [])
 
-  // Realtime sync — refresh POS catalog when inventory or branch stock changes (edits, deletions, stock adjustments, branch sales)
+  // Realtime sync — refresh POS catalog and live Cash Drawer balance on database changes
   useEffect(() => {
+    let active = true
     const supabase = createClient()
+    supabase
+      .from('cash_accounts')
+      .select('id, current_balance')
+      .eq('branch_id', branchId)
+      .eq('account_type', 'cash_drawer')
+      .eq('is_archived', false)
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return
+        if (data) {
+          setLiveDrawerId(data.id)
+          setLiveTillBalance(Number(data.current_balance ?? 0))
+        } else {
+          setLiveDrawerId(undefined)
+          setLiveTillBalance(null)
+        }
+      })
+
     const channel = supabase
       .channel(`pos-inventory-realtime-${activeBranch}`)
       .on(
@@ -135,12 +182,18 @@ export default function POSView() {
         { event: '*', schema: 'public', table: 'inventory_stock' },
         () => { loadProducts() }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cash_accounts', filter: 'account_type=eq.cash_drawer' },
+        () => { void loadTillBalance() }
+      )
       .subscribe()
 
     return () => {
+      active = false
       supabase.removeChannel(channel)
     }
-  }, [loadProducts, activeBranch])
+  }, [loadProducts, loadTillBalance, activeBranch, branchId])
 
   // ── Cart Operations ────────────────────────────────────────────────────────
   function addToCart(product: POSProduct) {
@@ -338,8 +391,9 @@ export default function POSView() {
     clearCart()
     setSelectedCustomer(null)
     setTabletTab('catalog')
-    // Refresh products to reflect deducted stock
+    // Refresh products & live drawer balance to reflect deducted stock and sale inflow
     loadProducts()
+    void loadTillBalance()
   }
 
   function onNewSale() {
@@ -374,10 +428,18 @@ export default function POSView() {
 
             <Link
               href="/cash-management"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-600 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-emerald-700 transition shadow-2xs tabular-nums"
+              title="Live POS Cash Drawer Balance in JBMS ERP (replaces broken QashierHQ drawer figure)"
+            >
+              <Wallet className="h-3.5 w-3.5 text-emerald-100" />
+              <span>Till: {liveTillBalance === null ? '—' : PHP.format(liveTillBalance)}</span>
+            </Link>
+
+            <Link
+              href="/cash-management"
               className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs"
               title="Open Cash Management & Treasury"
             >
-              <Wallet className="h-3.5 w-3.5" />
               <span>Cash & Safe Drop</span>
             </Link>
 
@@ -599,10 +661,13 @@ export default function POSView() {
       {/* Till Cash In / Paid Out Modal */}
       <DrawerCashInOutModal
         isOpen={drawerCashModalOpen}
-        branchId={activeBranch === 'JAPA Dagupan (Main Branch)' ? 'dagupan_main' : 'manila_branch'}
+        drawerId={liveDrawerId}
+        currentBalance={liveTillBalance ?? 0}
+        branchId={branchId}
         onClose={() => setDrawerCashModalOpen(false)}
         onSuccess={() => {
           setDrawerCashModalOpen(false)
+          void loadTillBalance()
           toast.success('Till cash transaction recorded successfully.')
         }}
       />

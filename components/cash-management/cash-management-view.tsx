@@ -738,10 +738,10 @@ export default function CashManagementView() {
                 setCsvImportOpen(true)
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100 active:scale-95 transition"
-              title="Import MultiPrint / POS Cashflow CSV"
+              title="Import Cash Records CSV + Transactions XLSX or promote Qashier Cloud Staging sync"
             >
               <Upload className="h-3.5 w-3.5 text-emerald-700" />
-              <span>Import CSV</span>
+              <span>Import POS Data</span>
             </button>
 
             <Link

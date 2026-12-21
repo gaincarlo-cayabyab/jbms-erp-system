@@ -1,0 +1,60 @@
+name: QashierHQ Headless Auto-Sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days back to sync (Asia/Manila)"
+        required: false
+        default: "3"
+      promote:
+        description: "Also promote exact-variance shifts into main ERP ledger?"
+        type: boolean
+        required: false
+        default: false
+      dry_run:
+        description: "Dry run only (zero writes)"
+        type: boolean
+        required: false
+        default: true
+  # Uncomment the schedule below AFTER adding repository secrets:
+  #   NEXT_PUBLIC_SUPABASE_URL
+  #   SUPABASE_SERVICE_ROLE_KEY
+  #   QASHIER_FIREBASE_API_KEY
+  #   QASHIER_REFRESH_TOKEN
+  # schedule:
+  #   # Every 30 minutes from 08:00 to 21:30 PHT (00:00–13:30 UTC)
+  #   - cron: "*/30 0-13 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run read-only QashierHQ sync worker
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          QASHIER_FIREBASE_API_KEY: ${{ secrets.QASHIER_FIREBASE_API_KEY }}
+          QASHIER_REFRESH_TOKEN: ${{ secrets.QASHIER_REFRESH_TOKEN }}
+          QASHIER_CLIENT_ID: SA0UpMfUUMYBereWjWtf
+        run: |
+          ARGS="--days=${{ github.event.inputs.days || '3' }}"
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ github.event.inputs.promote }}" = "true" ]; then
+            ARGS="$ARGS --promote"
+          fi
+          node scripts/qashier-auto-sync.mjs $ARGS
