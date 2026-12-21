@@ -267,16 +267,7 @@ export function classifyDrawerEntry(notes: string, amount: number): {
     }
   }
 
-  if (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|TUBOS/.test(n) && amount < 0) {
-    return {
-      entryKind: 'transaction',
-      categoryName: 'Owner / Executive Draw',
-      accountingBucket: 'owner_draw',
-      flowType: 'outflow',
-      sourceModule: 'manual',
-    }
-  }
-
+  // Check courier/shipping & fuel BEFORE owner/family names so e.g. "SF LBC ... C/O JYZXR" or "DIESEL YANYAN HILUX" stay OpEx
   if (/\bSF\b|\bSR\b|JNT|J&T|LALAMOVE|VICTORY|FIVESTAR|FIVE\s*STAR|LBC|RIDER|SHIPPING|GRAB|FLASH|NINJA|SOLID|BUS\s|TERMINAL|CARGO|PANDAS/.test(n) && amount < 0 && !/GAS/.test(n)) {
     let vehicle: string = 'courier'
     if (/VICTORY|FIVESTAR|FIVE\s*STAR|SOLID|BUS|TERMINAL/.test(n)) vehicle = 'bus'
@@ -301,6 +292,20 @@ export function classifyDrawerEntry(notes: string, amount: number): {
       flowType: 'outflow',
       dispatchVehicle: vehicle,
       sourceModule: 'opex',
+    }
+  }
+
+  // Owner & owner-family personal draws (keeps food/drinks/rice/salary/fuel/courier separate)
+  if (
+    amount < 0 &&
+    (/^BD$|MAM\s*(B?EL)|MAAM\s*BEL|MA\'AM\s*BEL|MAMM\s*BEL|BELINDA|SIR\s*ARNEL|SIR\s*JERWIN|SIR\s*PAT|SIR\s+|JYZXR|PARCEL|TUBOS|CASH\s*TO\s*(JYJY|YANYAN|JYZXR)|(?:LOAD|CREDIT|GROOMING).*(YANYAN|JYJY|JYZXR)/.test(n))
+  ) {
+    return {
+      entryKind: 'transaction',
+      categoryName: 'Owner / Executive Draw',
+      accountingBucket: 'owner_draw',
+      flowType: 'outflow',
+      sourceModule: 'manual',
     }
   }
 
