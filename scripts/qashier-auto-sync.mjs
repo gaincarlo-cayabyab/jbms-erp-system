@@ -338,7 +338,7 @@ function normalizeSale(rawRow, branchId, qashierStoreId, idx) {
 function cleanStaffName(raw) {
   const cleaned = String(raw || '')
     .replace(/\(.*?\)/g, '')
-    .replace(/FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|SALARY|ADVANCE|BUDGET|INCENTIVES?|LABOR|\bCA\b|\bOT\b|PAYMENT|SEWER/g, '')
+    .replace(/13TH\s*MONTH(\s*PAY)?|FULL SALARY|PARTIAL SALARY|PARTIZL SALARY|PARTIAL PAYMENT TO|PAYMENT TO|SALARY|OVERTIME|PAYROLL|SAHOD|BONUS|ADVANCE|BUDGET|INCENTIVES?|LABOR|\bCA\b|\bOT\b|PAYMENT|SEWER/g, '')
     .replace(/\s+/g, ' ')
     .trim()
   return cleaned || null
@@ -479,7 +479,27 @@ function cancelSameDayReversals(entries) {
       }
     }
   }
-  return { active: sorted.filter((_, idx) => !dropped.has(idx)), cancelledCount: cancelledPairs.length, cancelledPairs }
+  const active = sorted.filter((_, idx) => !dropped.has(idx))
+  // Pair same-day WRONG INPUT reversals with matching blank-note opposite-sign rows so typos don't inflate OpEx
+  const pairedWrongInputIndices = new Set()
+  for (let i = 0; i < active.length; i++) {
+    const r = active[i]
+    if (!/\bWRONG\s*(INPUT|ENTRY|AMOUNT)\b/i.test(r.notes || '')) continue
+    for (let j = i - 1; j >= 0; j--) {
+      if (pairedWrongInputIndices.has(j)) continue
+      const prev = active[j]
+      if (prev.date !== r.date) break
+      if (!String(prev.notes || '').trim() && Math.round((prev.amount + r.amount) * 100) === 0) {
+        pairedWrongInputIndices.add(j)
+        prev.categoryName = prev.amount >= 0 ? 'Cash Count Overage' : 'Cash Count Shortage / Reversal'
+        prev.accountingBucket = 'treasury_transfer'
+        prev.sourceModule = 'manual'
+        prev.notes = `Reversed wrong input (paired with ${r.time || ''} ${String(r.notes || '').trim()})`.trim()
+        break
+      }
+    }
+  }
+  return { active, cancelledCount: cancelledPairs.length, cancelledPairs }
 }
 
 // ── Step A: Qashier Firebase Token Exchange (Zero Browser / Zero Extension) ───
